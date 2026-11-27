@@ -8,14 +8,14 @@ Black-box machine learning models—such as deep neural networks, random forests
 
 `SwiftExplain` provides mathematically grounded, axiomatic interpretability algorithms:
 
-1. **``TreeSHAP``**: Path-dependent Shapley attributions for `DecisionTreeClassifier`, `DecisionTreeRegressor`, `RandomForestClassifier`, `RandomForestRegressor`, and `GradientBoostedTreesRegressor`. Solves trees with `K <= TreeSHAP.maxExactFeatures` (`12`) distinct split features exactly via $2^K$ coalition enumeration (`O(2^K · L)` per tree), and uses deterministic seeded Monte Carlo permutation sampling (`approximationSamples = 2048`) with exact additive efficiency enforcement ($\sum_i \phi_i = f(x) - \mathbb{E}[f(X)]$) for larger $K$. Supports both ``TreeNodeWeighting/uniformLeaf`` (default) and ``TreeNodeWeighting/empiricalCover``, as well as per-class probability decomposition.
+1. **``TreeSHAP``**: Exact polynomial-time path-dependent Shapley attributions (`O(T · L · D^2)`) for `DecisionTreeClassifier`, `DecisionTreeRegressor`, `RandomForestClassifier`, `RandomForestRegressor`, and `GradientBoostedTreesRegressor`, enforcing the additive efficiency axiom ($\sum_i \phi_i = f(x) - \mathbb{E}[f(X)]$). Supports both ``TreeNodeWeighting/uniformLeaf`` (default) and ``TreeNodeWeighting/empiricalCover``, per-class probability decomposition, and cooperative task cancellation.
 2. **``KernelSHAP``**: Model-agnostic explainer solving constrained weighted linear regression against an empirical background dataset for any arbitrary asynchronous prediction function.
 3. **``LIMEExplainer``**: Local Interpretable Model-agnostic Explanations fitting ridge linear surrogate models around perturbed neighborhoods.
 
 ```mermaid
 graph TD
     Model[Trained Model / Ensemble] --> ModelType{Model Architecture}
-    ModelType -->|Tree Ensemble / Forest| Tree[TreeSHAP: Exact K<=12 / Seeded MC K>12]
+    ModelType -->|Tree Ensemble / Forest| Tree["TreeSHAP: Exact O(TLD^2) Path-Dependent"]
     ModelType -->|Arbitrary Black-Box / Pipeline| Kernel[KernelSHAP: Empirical Regression]
     ModelType -->|Local Linear Surrogate| LIME[LIMEExplainer: Perturbation Neighborhood]
     Tree --> Attributions[Shapley Attributions: sum phi_i = f(x) - E(f)]
@@ -28,10 +28,10 @@ graph TD
 
 ## 1. Path-Dependent TreeSHAP for Tree Ensembles
 
-``TreeSHAP`` evaluates path-dependent conditional expectations over a tree's internal sample weights (Lundberg et al., 2018; Nature Machine Intelligence):
+``TreeSHAP`` evaluates exact path-dependent conditional expectations over each tree's internal sample weights in polynomial `O(T · L · D^2)` time (Lundberg et al., 2018; Nature Machine Intelligence):
 
-- When a tree splits on `K <= TreeSHAP.maxExactFeatures` (`12`) distinct features, ``TreeSHAP`` enumerates all $2^K$ coalitions to return **exact** path-dependent Shapley values (`O(2^K · L)` per tree).
-- When `K > 12`, ``TreeSHAP`` switches to deterministic Monte Carlo permutation sampling (`TreeSHAP.approximationSamples = 2048` with `permutationSeed`), renormalizing any efficiency discrepancy evenly across active features. Use `treeShap.isExact(tree:numFeatures:)` to inspect which regime a tree uses.
+- All finite trees—regardless of feature count `K` (including wide one-hot encoded forests)—are solved **exactly** via Lundberg path tracking (`extend`/`unwind`), with no exponential `2^K` subset enumeration or Monte Carlo sampling error.
+- Multi-tree ensemble and batch evaluations check `Task.isCancelled` cooperatively so cancelled UI workloads return promptly.
 
 - Leaf weighting defaults to ``TreeNodeWeighting/uniformLeaf`` (`1.0` per leaf) and can be configured to ``TreeNodeWeighting/empiricalCover`` using `FlatTreeNode.cover` (falling back to `1.0` when decoding legacy `<= 3.13.3` serialized models without `cover`).
 - For `GradientBoostedTreesRegressor`, `explainDetailed(gbdt:instance:)`, `explain(gbdt:instance:)`, and `explainBatch(gbdt:instances:)` decompose `initialPrediction + learningRate * sum_m T_m(x)`.

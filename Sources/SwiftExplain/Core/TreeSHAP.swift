@@ -1,10 +1,9 @@
 import Foundation
 import SwiftML
 
-/// Explanation structure containing TreeSHAP attributions and baseline predictions
-/// (exact when `K <= TreeSHAP.maxExactFeatures`, seeded Monte Carlo permutation estimate otherwise).
+/// Explanation structure containing exact path-dependent TreeSHAP attributions and baseline predictions.
 public struct TreeSHAPExplanation: Sendable, Codable, Equatable {
-    /// Shapley attribution value for each feature (exact when `K <= TreeSHAP.maxExactFeatures`, permutation estimate otherwise).
+    /// Exact path-dependent Shapley attribution value for each feature.
     public let values: [Double]
     /// Expected base value (mean tree prediction over the training distribution).
     public let baseValue: Double
@@ -29,97 +28,45 @@ public enum TreeNodeWeighting: Sendable, Codable, Equatable {
 }
 
 /// TreeSHAP (Tree Shapley Additive Explanations) for decision trees, random forests, and gradient boosted trees
-/// (path-dependent formulation following Lundberg et al., 2018; Nature Machine Intelligence).
+/// (exact polynomial-time path-dependent formulation following Lundberg et al., 2018; Nature Machine Intelligence).
 ///
 /// The value function is the *path-dependent* conditional expectation over each tree's leaves,
 /// configured via ``weighting`` (``TreeNodeWeighting/uniformLeaf`` by default, or ``TreeNodeWeighting/empiricalCover``
-/// using `FlatTreeNode.cover` sample counts).
-///
-/// - Exact: a tree that splits on `K <= maxExactFeatures` (12) distinct features is solved by
-///   enumerating all `2^K` coalitions in `O(2^K * L)` time, which yields the exact Shapley values.
-/// - Approximate: for `K > maxExactFeatures` the values are Monte-Carlo estimates from
-///   `approximationSamples` (2048) random feature permutations drawn from a seeded generator
-///   (`permutationSeed`, default 42), so results are reproducible but carry sampling error.
-///   Every permutation telescopes to `f(x) - E[f(X)]`, so the estimate satisfies the efficiency
-///   axiom up to floating-point rounding; this does not make individual attributions exact.
-///   Use ``isExact(tree:numFeatures:)`` to see which branch a tree takes.
+/// using `FlatTreeNode.cover` sample counts), solved in `O(T * L * D^2)` time across arbitrary numbers of features.
 ///
 /// Supports:
 /// - Regression trees and ensembles (`DecisionTreeRegressor`, `RandomForestRegressor`, `GradientBoostedTreesRegressor`).
 /// - Scalar classification label explanations (`explain(decisionTree:)`, `explain(randomForest:)`) as well as
 ///   per-class calibrated probability explanations (`explainClassDetailed`, `explainAllClassesDetailed`, `explainBatchClass`).
+/// - Cooperative `Task` cancellation across ensemble trees and concurrent batch instances.
 ///
 /// Efficiency axiom:
 /// \[
 /// f(x) = \mathbb{E}[f(X)] + \sum_{i=1}^{M} \phi_i
 /// \]
 public struct TreeSHAP: Sendable {
-    
-    /// Largest number of distinct split features solved by exhaustive coalition enumeration.
+
+    /// Legacy exact coalition threshold retained for source compatibility (`O(T*L*D^2)` solves all finite trees exactly).
     public static let maxExactFeatures = 12
-    /// Number of random permutations used when a tree splits on more than ``maxExactFeatures`` features.
+    /// Legacy Monte Carlo permutation sample count retained for source compatibility (`O(T*L*D^2)` requires zero sampling).
     public static let approximationSamples = 2048
-    /// Seed of the permutation sampler used by the approximate (`K > 12`) branch.
+    /// Legacy permutation seed retained for source compatibility (`O(T*L*D^2)` is exact and deterministic).
     public let permutationSeed: UInt64
     /// Leaf weighting strategy used when computing conditional expectations along unconditioned branches.
     public let weighting: TreeNodeWeighting
 
     /// Creates a new TreeSHAP explainer instance.
     /// - Parameters:
-    ///   - permutationSeed: Seed for the deterministic Monte Carlo permutation sampler when `K > maxExactFeatures` (default `42`).
+    ///   - permutationSeed: Legacy seed parameter retained for source compatibility (default `42`).
     ///   - weighting: Leaf weighting strategy used during marginalization (default ``TreeNodeWeighting/uniformLeaf``).
     public init(permutationSeed: UInt64 = 42, weighting: TreeNodeWeighting = .uniformLeaf) {
         self.permutationSeed = permutationSeed
         self.weighting = weighting
     }
 
-    /// Returns `true` when `tree` is solved exactly (at most ``maxExactFeatures`` distinct split features).
+    /// Returns `true` when `tree` is non-empty (`O(T*L*D^2)` path-dependent TreeSHAP solves all finite trees exactly).
     public func isExact(tree: [FlatTreeNode], numFeatures: Int) -> Bool {
-        var used = Set<Int>()
-        for node in tree where !node.isLeaf && node.featureIndex >= 0 && node.featureIndex < numFeatures {
-            used.insert(node.featureIndex)
-        }
-        return used.count <= Self.maxExactFeatures
-    }
-
-    private static let weightsLUT: [[Double]] = {
-        let maxM = 65
-        var lut = [[Double]](repeating: [], count: maxM)
-        for m in 1..<maxM {
-            var row = [Double](repeating: 0.0, count: m)
-            for s in 0..<m {
-                var w = 1.0
-                if s >= 1 {
-                    for i in 1...s { w *= Double(i) }
-                }
-                let rem = m - s - 1
-                if rem >= 1 {
-                    for i in 1...rem { w *= Double(i) }
-                }
-                for i in 1...m { w /= Double(i) }
-                row[s] = w
-            }
-            lut[m] = row
-        }
-        return lut
-    }()
-
-    @inline(__always)
-    private static func shapWeight(s: Int, m: Int) -> Double {
-        if m > 0 && m < weightsLUT.count && s >= 0 && s < m {
-            return weightsLUT[m][s]
-        }
-        guard m > 0, s >= 0, s < m else { return 1.0 }
-        var w = 1.0
-        if s >= 1 {
-            for i in 1...s { w *= Double(i) }
-        }
-        let rem = m - s - 1
-        if rem >= 1 {
-            for i in 1...rem { w *= Double(i) }
-        }
-        for i in 1...m { w /= Double(i) }
-        return w
+        return !tree.isEmpty && numFeatures >= 0
     }
 
     // MARK: - Tree Structure Analysis & Probability Modeling
@@ -228,24 +175,106 @@ public struct TreeSHAP: Sendable {
         }
     }
 
-    // MARK: - Path-Dependent TreeSHAP for FlatTreeNode arrays
+    // MARK: - Path-Dependent TreeSHAP (Lundberg et al. O(T * L * D^2))
 
-    /// Computes TreeSHAP attributions for a single decision tree and an input instance.
-    ///
-    /// Exact via \(2^K\) coalition enumeration when the tree splits on at most ``maxExactFeatures``
-    /// (`12`) distinct features; seeded Monte Carlo permutation estimate otherwise.
+    private struct PathElement {
+        var featureIndex: Int
+        var zeroFraction: Double
+        var oneFraction: Double
+        var pweight: Double
+    }
+
+    @inline(__always)
+    private static func extendPath(
+        _ uniquePath: inout [PathElement],
+        uniqueDepth: Int,
+        zeroFraction: Double,
+        oneFraction: Double,
+        featureIndex: Int
+    ) {
+        let depthP1 = Double(uniqueDepth + 1)
+        uniquePath[uniqueDepth] = PathElement(
+            featureIndex: featureIndex,
+            zeroFraction: zeroFraction,
+            oneFraction: oneFraction,
+            pweight: uniqueDepth == 0 ? 1.0 : 0.0
+        )
+        if uniqueDepth > 0 {
+            for i in stride(from: uniqueDepth - 1, through: 0, by: -1) {
+                uniquePath[i + 1].pweight += oneFraction * uniquePath[i].pweight * Double(i + 1) / depthP1
+                uniquePath[i].pweight = zeroFraction * uniquePath[i].pweight * Double(uniqueDepth - i) / depthP1
+            }
+        }
+    }
+
+    @inline(__always)
+    private static func unwindPath(
+        _ uniquePath: inout [PathElement],
+        uniqueDepth: Int,
+        pathIndex: Int
+    ) {
+        let oneFraction = uniquePath[pathIndex].oneFraction
+        let zeroFraction = uniquePath[pathIndex].zeroFraction
+        var nextOnePortion = uniquePath[uniqueDepth].pweight
+        let depthP1 = Double(uniqueDepth + 1)
+
+        if uniqueDepth > 0 {
+            for i in stride(from: uniqueDepth - 1, through: 0, by: -1) {
+                if oneFraction != 0.0 {
+                    let tmp = uniquePath[i].pweight
+                    uniquePath[i].pweight = nextOnePortion * depthP1 / (Double(i + 1) * oneFraction)
+                    nextOnePortion = tmp - uniquePath[i].pweight * zeroFraction * Double(uniqueDepth - i) / depthP1
+                } else {
+                    uniquePath[i].pweight = (uniquePath[i].pweight * depthP1) / (zeroFraction * Double(uniqueDepth - i))
+                }
+            }
+        }
+
+        for i in pathIndex..<uniqueDepth {
+            uniquePath[i].featureIndex = uniquePath[i + 1].featureIndex
+            uniquePath[i].zeroFraction = uniquePath[i + 1].zeroFraction
+            uniquePath[i].oneFraction = uniquePath[i + 1].oneFraction
+        }
+    }
+
+    @inline(__always)
+    private static func unwoundPathSum(
+        _ uniquePath: [PathElement],
+        uniqueDepth: Int,
+        pathIndex: Int
+    ) -> Double {
+        let oneFraction = uniquePath[pathIndex].oneFraction
+        let zeroFraction = uniquePath[pathIndex].zeroFraction
+        var nextOnePortion = uniquePath[uniqueDepth].pweight
+        var total = 0.0
+        let depthP1 = Double(uniqueDepth + 1)
+
+        if uniqueDepth > 0 {
+            for i in stride(from: uniqueDepth - 1, through: 0, by: -1) {
+                if oneFraction != 0.0 {
+                    let tmp = nextOnePortion * depthP1 / (Double(i + 1) * oneFraction)
+                    total += tmp
+                    nextOnePortion = uniquePath[i].pweight - tmp * zeroFraction * (Double(uniqueDepth - i) / depthP1)
+                } else {
+                    total += (uniquePath[i].pweight / zeroFraction) / (Double(uniqueDepth - i) / depthP1)
+                }
+            }
+        }
+        return total
+    }
+
+    /// Computes exact path-dependent TreeSHAP attributions for a single decision tree in `O(L * D^2)` time.
     ///
     /// - Parameters:
     ///   - tree: Flat array of `FlatTreeNode` nodes representing the fitted decision tree.
     ///   - instance: Feature vector of the instance to explain.
     ///   - numFeatures: Total number of features in the feature space.
-    /// - Returns: Shapley attributions for each feature of length `numFeatures`.
+    /// - Returns: Exact Shapley attributions for each feature of length `numFeatures`.
     public func explain(tree: [FlatTreeNode], instance: [Double], numFeatures: Int) -> [Double] {
         return explainDetailed(tree: tree, instance: instance, numFeatures: numFeatures).values
     }
 
-    /// Computes TreeSHAP attributions and detailed baseline decomposition for a single decision tree
-    /// (exact for `K <= maxExactFeatures`, seeded Monte Carlo permutation estimate for `K > maxExactFeatures`).
+    /// Computes exact path-dependent TreeSHAP attributions and detailed baseline decomposition for a single decision tree.
     public func explainDetailed(tree: [FlatTreeNode], instance: [Double], numFeatures: Int) -> TreeSHAPExplanation {
         return explainDetailed(tree: tree, instance: instance, numFeatures: numFeatures) { (node: FlatTreeNode) -> Double in
             node.value
@@ -279,142 +308,162 @@ public struct TreeSHAP: Sendable {
         let weights = computeSubtreeWeights(tree: tree)
         let baseValue = computeExpectedValue(tree: tree, weights: weights, leafValue: leafValue)
         let prediction = predict(tree: tree, instance: instance, leafValue: leafValue)
-
-        // Find active split features in the tree
-        var activeFeaturesSet = Set<Int>()
-        for node in tree {
-            if !node.isLeaf && node.featureIndex >= 0 && node.featureIndex < numFeatures {
-                activeFeaturesSet.insert(node.featureIndex)
-            }
-        }
-
-        let activeFeatures = Array(activeFeaturesSet).sorted()
-        let K = activeFeatures.count
-
-        // If no features are split on, tree is constant: all attributions are zero
-        guard K > 0 else {
-            return TreeSHAPExplanation(
-                values: [Double](repeating: 0.0, count: numFeatures),
-                baseValue: baseValue,
-                prediction: prediction
-            )
-        }
-
         var phi = [Double](repeating: 0.0, count: numFeatures)
 
-        // Map feature index to bit position in [0, K)
-        var featureToBit = [Int: Int]()
-        for (bit, feat) in activeFeatures.enumerated() {
-            featureToBit[feat] = bit
-        }
+        var uniquePath = [PathElement](
+            repeating: PathElement(featureIndex: -1, zeroFraction: 1.0, oneFraction: 1.0, pweight: 0.0),
+            count: tree.count + 2
+        )
 
-        // Exact conditional expectation evaluator for subset mask
-        func evalSubset(mask: Int) -> Double {
-            func traverse(idx: Int) -> Double {
-                guard idx >= 0 && idx < tree.count else { return 0.0 }
-                let node = tree[idx]
-                if node.isLeaf { return leafValue(node) }
+        func recurse(
+            nodeIndex: Int,
+            uniqueDepth: Int,
+            parentZeroFraction: Double,
+            parentOneFraction: Double,
+            parentFeatureIndex: Int,
+            scale: Double
+        ) {
+            guard nodeIndex >= 0 && nodeIndex < tree.count else { return }
+            Self.extendPath(
+                &uniquePath,
+                uniqueDepth: uniqueDepth,
+                zeroFraction: parentZeroFraction,
+                oneFraction: parentOneFraction,
+                featureIndex: parentFeatureIndex
+            )
 
-                guard let bit = featureToBit[node.featureIndex] else {
-                    // Feature not in active features: marginalize
-                    let wL = (node.leftChild >= 0 && node.leftChild < tree.count) ? weights[node.leftChild] : 0.0
-                    let wR = (node.rightChild >= 0 && node.rightChild < tree.count) ? weights[node.rightChild] : 0.0
-                    let total = wL + wR
-                    guard total > 0.0 else { return leafValue(node) }
-                    return (wL / total) * traverse(idx: node.leftChild) + (wR / total) * traverse(idx: node.rightChild)
-                }
-
-                if (mask & (1 << bit)) != 0 {
-                    // Feature is conditioned on instance value
-                    let wentLeft = instance[node.featureIndex] <= node.threshold
-                    return traverse(idx: wentLeft ? node.leftChild : node.rightChild)
-                } else {
-                    // Feature is unconditioned: marginalize over both branches
-                    let wL = (node.leftChild >= 0 && node.leftChild < tree.count) ? weights[node.leftChild] : 0.0
-                    let wR = (node.rightChild >= 0 && node.rightChild < tree.count) ? weights[node.rightChild] : 0.0
-                    let total = wL + wR
-                    guard total > 0.0 else { return leafValue(node) }
-                    return (wL / total) * traverse(idx: node.leftChild) + (wR / total) * traverse(idx: node.rightChild)
-                }
-            }
-            return traverse(idx: 0)
-        }
-
-        // For small or moderate K (<= 12), compute exact 2^K subset evaluations
-        if K <= Self.maxExactFeatures {
-            let totalSubsets = 1 << K
-            var v = [Double](repeating: 0.0, count: totalSubsets)
-            for mask in 0..<totalSubsets {
-                v[mask] = evalSubset(mask: mask)
-            }
-
-            for i in 0..<K {
-                let feat = activeFeatures[i]
-                let bit = 1 << i
-                var phi_i = 0.0
-
-                for mask in 0..<totalSubsets {
-                    if (mask & bit) == 0 {
-                        let sizeS = mask.nonzeroBitCount
-                        let w = Self.shapWeight(s: sizeS, m: K)
-                        let diff = v[mask | bit] - v[mask]
-                        phi_i += w * diff
+            let node = tree[nodeIndex]
+            if node.isLeaf {
+                if uniqueDepth >= 1 {
+                    let val = leafValue(node) * scale
+                    for i in 1...uniqueDepth {
+                        let w = Self.unwoundPathSum(uniquePath, uniqueDepth: uniqueDepth, pathIndex: i)
+                        let el = uniquePath[i]
+                        if el.featureIndex >= 0 && el.featureIndex < numFeatures {
+                            phi[el.featureIndex] += w * (el.oneFraction - el.zeroFraction) * val
+                        }
                     }
                 }
-                phi[feat] = phi_i
+                return
             }
-        } else {
-            // K > 12: seeded Monte-Carlo permutation sampling (approximate, reproducible)
-            let numSamples = Self.approximationSamples
-            var rng = SeededRNG(seed: permutationSeed)
-            var counts = [Double](repeating: 0.0, count: K)
-            var sumDiffs = [Double](repeating: 0.0, count: K)
 
-            // Include boundary subsets
-            let vEmpty = evalSubset(mask: 0)
+            let wL = (node.leftChild >= 0 && node.leftChild < tree.count) ? weights[node.leftChild] : 0.0
+            let wR = (node.rightChild >= 0 && node.rightChild < tree.count) ? weights[node.rightChild] : 0.0
+            let totalWeight = wL + wR
+            guard totalWeight > 0.0 else {
+                if uniqueDepth >= 1 {
+                    let val = leafValue(node) * scale
+                    for i in 1...uniqueDepth {
+                        let w = Self.unwoundPathSum(uniquePath, uniqueDepth: uniqueDepth, pathIndex: i)
+                        let el = uniquePath[i]
+                        if el.featureIndex >= 0 && el.featureIndex < numFeatures {
+                            phi[el.featureIndex] += w * (el.oneFraction - el.zeroFraction) * val
+                        }
+                    }
+                }
+                return
+            }
 
-            // Random permutations for unbiased Shapley estimation
-            for _ in 0..<numSamples {
-                let perm = Array(0..<K).shuffled(using: &rng)
-                var currentMask = 0
-                var currentVal = vEmpty
-                for idx in perm {
-                    let nextMask = currentMask | (1 << idx)
-                    let nextVal = evalSubset(mask: nextMask)
-                    sumDiffs[idx] += (nextVal - currentVal)
-                    counts[idx] += 1.0
-                    currentMask = nextMask
-                    currentVal = nextVal
+            let splitFeature = node.featureIndex
+            guard splitFeature >= 0 && splitFeature < numFeatures else {
+                // Invalid/unmapped split feature: marginalize both branches without extending the conditioned feature set.
+                let snapshot = Array(uniquePath[0...uniqueDepth])
+                if wL > 0.0 {
+                    let hotVal = (uniqueDepth == 0) ? 1.0 : uniquePath[uniqueDepth].oneFraction
+                    let coldVal = (uniqueDepth == 0) ? 1.0 : uniquePath[uniqueDepth].zeroFraction
+                    _ = (hotVal, coldVal)
+                    // Copy parent fraction neutrally by unwinding current synthetic node and re-applying at subtree leaves via scale.
+                    var leftDepth = uniqueDepth
+                    if leftDepth > 0 {
+                        Self.unwindPath(&uniquePath, uniqueDepth: leftDepth, pathIndex: leftDepth)
+                        leftDepth -= 1
+                    }
+                    recurse(
+                        nodeIndex: node.leftChild,
+                        uniqueDepth: max(0, leftDepth),
+                        parentZeroFraction: parentZeroFraction,
+                        parentOneFraction: parentOneFraction,
+                        parentFeatureIndex: parentFeatureIndex,
+                        scale: scale * (wL / totalWeight)
+                    )
+                    for k in 0...uniqueDepth { uniquePath[k] = snapshot[k] }
+                }
+                if wR > 0.0 {
+                    var rightDepth = uniqueDepth
+                    if rightDepth > 0 {
+                        Self.unwindPath(&uniquePath, uniqueDepth: rightDepth, pathIndex: rightDepth)
+                        rightDepth -= 1
+                    }
+                    recurse(
+                        nodeIndex: node.rightChild,
+                        uniqueDepth: max(0, rightDepth),
+                        parentZeroFraction: parentZeroFraction,
+                        parentOneFraction: parentOneFraction,
+                        parentFeatureIndex: parentFeatureIndex,
+                        scale: scale * (wR / totalWeight)
+                    )
+                    for k in 0...uniqueDepth { uniquePath[k] = snapshot[k] }
+                }
+                return
+            }
+
+            let wentLeft = instance[splitFeature] <= node.threshold
+            let hotChild = wentLeft ? node.leftChild : node.rightChild
+            let coldChild = wentLeft ? node.rightChild : node.leftChild
+            let hotWeight = wentLeft ? wL : wR
+            let coldWeight = wentLeft ? wR : wL
+
+            var incomingZeroFraction = 1.0
+            var incomingOneFraction = 1.0
+            var nextDepth = uniqueDepth
+
+            if uniqueDepth >= 1 {
+                for pathIdx in 1...uniqueDepth where uniquePath[pathIdx].featureIndex == splitFeature {
+                    incomingZeroFraction = uniquePath[pathIdx].zeroFraction
+                    incomingOneFraction = uniquePath[pathIdx].oneFraction
+                    Self.unwindPath(&uniquePath, uniqueDepth: nextDepth, pathIndex: pathIdx)
+                    nextDepth -= 1
+                    break
                 }
             }
 
-            for i in 0..<K {
-                let feat = activeFeatures[i]
-                if counts[i] > 0 {
-                    phi[feat] = sumDiffs[i] / counts[i]
-                }
+            let snapshot = Array(uniquePath[0...nextDepth])
+            if hotWeight > 0.0 {
+                recurse(
+                    nodeIndex: hotChild,
+                    uniqueDepth: nextDepth + 1,
+                    parentZeroFraction: incomingZeroFraction * (hotWeight / totalWeight),
+                    parentOneFraction: incomingOneFraction,
+                    parentFeatureIndex: splitFeature,
+                    scale: scale
+                )
             }
-
-            // Residual closure: each permutation already telescopes to prediction - baseValue,
-            // so this only absorbs floating-point rounding.
-            let rawSum = phi.reduce(0.0, +)
-            let targetGain = prediction - baseValue
-            let discrepancy = targetGain - rawSum
-            if abs(discrepancy) > 1e-12 && K > 0 {
-                let adj = discrepancy / Double(K)
-                for feat in activeFeatures {
-                    phi[feat] += adj
-                }
+            if coldWeight > 0.0 {
+                for k in 0...nextDepth { uniquePath[k] = snapshot[k] }
+                recurse(
+                    nodeIndex: coldChild,
+                    uniqueDepth: nextDepth + 1,
+                    parentZeroFraction: incomingZeroFraction * (coldWeight / totalWeight),
+                    parentOneFraction: 0.0,
+                    parentFeatureIndex: splitFeature,
+                    scale: scale
+                )
             }
         }
+
+        recurse(
+            nodeIndex: 0,
+            uniqueDepth: 0,
+            parentZeroFraction: 1.0,
+            parentOneFraction: 1.0,
+            parentFeatureIndex: -1,
+            scale: 1.0
+        )
 
         return TreeSHAPExplanation(values: phi, baseValue: baseValue, prediction: prediction)
     }
 
-    /// Computes average TreeSHAP attributions for an ensemble of trees (e.g. Random Forest).
-    ///
-    /// Each tree uses exact \(2^K\) coalition enumeration when its distinct split feature count
-    /// `K <= maxExactFeatures`, or seeded Monte Carlo permutation estimation when `K > maxExactFeatures`.
+    /// Computes average exact TreeSHAP attributions for an ensemble of trees (e.g. Random Forest).
     /// - Parameters:
     ///   - trees: Array of trees, where each tree is `[FlatTreeNode]`.
     ///   - instance: Feature vector of the instance to explain.
@@ -424,8 +473,7 @@ public struct TreeSHAP: Sendable {
         return explainDetailed(trees: trees, instance: instance, numFeatures: numFeatures).values
     }
 
-    /// Computes TreeSHAP attributions and detailed decomposition for an ensemble of trees
-    /// (exact per tree for `K <= maxExactFeatures`, seeded Monte Carlo permutation estimate otherwise).
+    /// Computes exact TreeSHAP attributions and detailed decomposition for an ensemble of trees.
     public func explainDetailed(trees: [[FlatTreeNode]], instance: [Double], numFeatures: Int) -> TreeSHAPExplanation {
         return explainDetailed(trees: trees, instance: instance, numFeatures: numFeatures) { (node: FlatTreeNode) -> Double in
             node.value
@@ -449,17 +497,28 @@ public struct TreeSHAP: Sendable {
         var totalPhi = [Double](repeating: 0.0, count: numFeatures)
         var totalBase = 0.0
         var totalPred = 0.0
+        var evaluatedTrees = 0
 
         for tree in trees {
+            if Task.isCancelled { break }
             let explanation = explainDetailed(tree: tree, instance: instance, numFeatures: numFeatures, leafValue: leafValue)
             for i in 0..<numFeatures {
                 totalPhi[i] += explanation.values[i]
             }
             totalBase += explanation.baseValue
             totalPred += explanation.prediction
+            evaluatedTrees += 1
         }
 
-        let n = Double(trees.count)
+        guard evaluatedTrees > 0 else {
+            return TreeSHAPExplanation(
+                values: [Double](repeating: 0.0, count: max(0, numFeatures)),
+                baseValue: 0.0,
+                prediction: 0.0
+            )
+        }
+
+        let n = Double(evaluatedTrees)
         let averagedPhi = totalPhi.map { (v: Double) -> Double in v / n }
         return TreeSHAPExplanation(
             values: averagedPhi,
@@ -549,6 +608,7 @@ public struct TreeSHAP: Sendable {
         var sumPred = 0.0
 
         for tree in trees {
+            if Task.isCancelled { break }
             let exp = explainDetailed(tree: tree, instance: instance, numFeatures: numFeatures)
             for i in 0..<numFeatures {
                 sumPhi[i] += exp.values[i]
@@ -902,8 +962,7 @@ public struct TreeSHAP: Sendable {
 
     // MARK: - Concurrent Batch TreeSHAP
 
-    /// Computes TreeSHAP attributions concurrently for a batch of input instances across CPU cores
-    /// (exact per tree for `K <= maxExactFeatures`, seeded Monte Carlo permutation estimate otherwise).
+    /// Computes exact path-dependent TreeSHAP attributions concurrently for a batch of input instances across CPU cores.
     public func explainBatch(
         trees: [[FlatTreeNode]],
         instances: [[Double]],
@@ -925,10 +984,12 @@ public struct TreeSHAP: Sendable {
             return [[Double]](repeating: [Double](repeating: 0.0, count: numFeatures), count: instances.count)
         }
 
-        var results = [[Double]](repeating: [], count: instances.count)
+        let zeroRow = [Double](repeating: 0.0, count: numFeatures)
+        var results = [[Double]](repeating: zeroRow, count: instances.count)
 
         if instances.count <= 4 {
             for (idx, instance) in instances.enumerated() {
+                if Task.isCancelled { break }
                 results[idx] = explainDetailed(trees: trees, instance: instance, numFeatures: numFeatures, leafValue: leafValue).values
             }
             return results
@@ -936,7 +997,9 @@ public struct TreeSHAP: Sendable {
 
         await withTaskGroup(of: (Int, [Double]).self) { group in
             for (idx, instance) in instances.enumerated() {
+                if Task.isCancelled { break }
                 group.addTask {
+                    guard !Task.isCancelled else { return (idx, zeroRow) }
                     let phi = self.explainDetailed(trees: trees, instance: instance, numFeatures: numFeatures, leafValue: leafValue).values
                     return (idx, phi)
                 }

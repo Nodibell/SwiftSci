@@ -6,6 +6,9 @@ Apply training-fitted imputation and standard scaling while filling a Core ML mo
 
 Create a `StandardPreprocessingPlan` from the training batch. Reuse the plan for held-out and incoming batches. Keep their feature names and order identical to training.
 
+<!-- docc-snippet-setup
+let trainingBatch = try PreparedNumericBatch(columnNames: ["temperature", "pressure"], columns: [[20, 25, .nan], [1.0, 1.1, 0.9]])
+-->
 ```swift
 import SwiftDataFrame
 import SwiftPreprocessing
@@ -20,6 +23,13 @@ The default imputation strategy is mean. Pass `strategy:` to select another `Imp
 
 Inside an existing `CoreMLMatrixPool.withPool` operation, capture its input preparation value. Call `prepare` from the caller task, then pass the resulting owner to the pool.
 
+<!-- docc-snippet-setup
+// Supplied by the enclosing `CoreMLMatrixPool.withPool { pool in ... }` operation
+let pool: CoreMLMatrixPool = placeholder()
+let plan = try StandardPreprocessingPlan(training: try PreparedNumericBatch(columnNames: ["temperature", "pressure"], columns: [[20, 25], [1.0, 1.1]]))
+let incomingBatch = try PreparedNumericBatch(columnNames: ["temperature", "pressure"], columns: [[22], [1.05]])
+let inputBudget = try MemoryBudget(limit: 8 << 20)
+-->
 ```swift
 let preparation = try await pool.inputPreparation()
 let prepared = try await preparation.prepare(

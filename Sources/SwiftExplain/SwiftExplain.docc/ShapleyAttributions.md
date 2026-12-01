@@ -67,6 +67,12 @@ for (name, phi) in ranked {
 
 For dataset-wide interpretability or global summary plots, compute attributions concurrently across Apple Silicon CPU cores:
 
+<!-- docc-snippet-setup
+let featureNames = ["x1", "x2"]
+let rf = RandomForestClassifier(nEstimators: 10, maxDepth: 4)
+try await rf.fit(features: X_train, targets: y_train)
+let treeShap = TreeSHAP()
+-->
 ```swift
 let flatTrees = await rf.flatTrees
 let batchAttributions = await treeShap.explainBatch(
@@ -83,6 +89,13 @@ print("Computed SHAP matrix for \(batchAttributions.count) instances.")
 
 When interpreting models without tree structures—such as support vector machines, neural decoders, or multi-stage pipelines—``KernelSHAP`` estimates Shapley values through weighted linear regression over coalition permutations:
 
+<!-- docc-snippet-setup
+// Any model exposing an async prediction for one feature vector
+struct TinyNetwork: Sendable { func predict(_ x: [Double]) async -> Double { 0.3 * x[0] - 0.2 * x[1] } }
+let myNeuralNetwork = TinyNetwork()
+let testInstance: [Double] = [1.0, 2.0]
+let backgroundSampleData: [[Double]] = [[0, 0], [1, 1], [2, 0.5]]
+-->
 ```swift
 import SwiftExplain
 
@@ -109,6 +122,11 @@ print("KernelSHAP Attributions: \(attributions)")
 
 ``LIMEExplainer`` perturbs the target instance with Gaussian noise, queries the black-box model on the neighborhood, and trains an interpretable, locally-weighted ridge linear surrogate:
 
+<!-- docc-snippet-setup
+struct ScoringPipeline: Sendable { func predictScore(_ x: [Double]) async -> Double { 0.4 * x[0] + x[1] * x[1] } }
+let complexPipeline = ScoringPipeline()
+let testInstance: [Double] = [1.0, 2.0]
+-->
 ```swift
 import SwiftExplain
 

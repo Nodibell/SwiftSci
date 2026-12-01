@@ -173,6 +173,10 @@ ended. It yields `GenerationEvent.chunk` values followed by one `.info` record o
 normal termination. The text-only `generate` and `generateStream` methods use the
 same generation loop and omit this record.
 
+<!-- docc-snippet-setup
+// A decoder loaded with `TransformerDecoder.load(directory:)`
+let decoder: TransformerDecoder = placeholder()
+-->
 ```swift
 for try await event in decoder.generateDetails(
     prompt: "Hello", options: LLMOptions(maxTokens: 50)
@@ -312,6 +316,10 @@ A tied decoder has no independent output module or output-weight parameter. It c
 
 `TransformerDecoder.lmHead` is now `Linear?`. Callers that access the independent head directly must unwrap it. A `nil` head selects projection through the embedding; it does not disable output logits. This represents the absence of a separate module and avoids keeping an unused vocabulary-sized matrix merely to preserve the old property type.
 
+<!-- docc-snippet-setup
+// A decoder loaded with `TransformerDecoder.load(directory:)`
+let decoder: TransformerDecoder = placeholder()
+-->
 ```swift
 if let independentHead = decoder.lmHead {
     // Inspect or use the independent projection in an untied model.
@@ -355,7 +363,7 @@ print(decoder.tokenizer.decode(tokens: Array(generatedTokens.dropFirst(promptTok
 
 ## 4. Structured JSON Grammar Decoding
 
-Enforce strict output conformance to Swift `Codable` schemas using `JSONGrammarDecoder`:
+Constrain generation to syntactically valid JSON with `JSONGrammarDecoder`, then decode the completed object into a Swift `Codable` type. The grammar guarantees JSON syntax only; field names and types are checked by `JSONDecoder`:
 
 ```swift
 import SwiftLLM
@@ -365,6 +373,18 @@ struct SentimentResponse: Codable {
     let confidence: Double
 }
 
-let grammarDecoder = JSONGrammarDecoder(schema: SentimentResponse.self)
-let constrainedTokens = try grammarDecoder.constrainSampling(logits: logits, validTokens: vocabulary)
+// Token ID → token text for the model's vocabulary (normally built from the tokenizer)
+let vocab: [Int: String] = [0: "{", 1: "\"label\"", 2: ":", 3: "\"positive\"", 4: ",",
+                            5: "\"confidence\"", 6: "0.93", 7: "}", 8: "Hello"]
+let grammar = JSONGrammarDecoder()
+
+while grammar.state != .completed {
+    // In practice, `logits` is the last row of `decoder.forward(_:caches:offset:)`
+    let logits = MLXRandom.normal([vocab.count])
+    let masked = grammar.maskLogits(logits, vocab: vocab)   // invalid tokens get -1e9
+    let token = MLX.argMax(masked).item(Int.self)
+    grammar.advance(with: vocab[token]!)
+}
+
+let response = try JSONDecoder().decode(SentimentResponse.self, from: Data(grammar.accumulatedText.utf8))
 ```

@@ -19,8 +19,11 @@ Vectorized Statistical Computing & Inferential Analytics.
 import SwiftStats
 
 let data: [Double] = [12.5, 14.2, 15.8, 11.0, 16.3]
-let mean = data.mean()
-let tTest = try Stats.tTest(sample1: groupA, sample2: groupB)
+let mean = try Stats.mean(data)
+
+let groupA: [Double] = [12.1, 14.3, 11.8, 13.5, 15.0]
+let groupB: [Double] = [9.8, 10.5, 11.2, 10.1, 9.4]
+let tTest = try Stats.tTest(sample1: groupA, sample2: groupB)   // Welch's t-test
 ```
 
 ## Topics

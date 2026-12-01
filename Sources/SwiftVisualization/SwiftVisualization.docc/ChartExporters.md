@@ -20,23 +20,19 @@ import SwiftVisualization
 
 struct ModelDiagnosticsView: View {
     let lossHistory: [Double] = [0.85, 0.62, 0.45, 0.38, 0.29, 0.22, 0.18, 0.15]
-    let epochLabels: [String] = (1...8).map { "Ep \($0)" }
-    
+
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Training Loss Convergence")
-                .font(.headline)
-            
             // 1. Line Chart with custom options
             SwiftSciChartView(
+                title: "Training Loss Convergence",
                 type: .line,
-                data: lossHistory,
-                labels: epochLabels,
+                series: [ChartSeries(x: (1...8).map(Double.init), y: lossHistory, color: .blue)],
                 options: ChartOptions(
-                    accentColor: .blue,
                     showAxes: true,
                     lineWidth: 3.0,
-                    customYAxisLabel: "Loss (Cross-Entropy)"
+                    xAxisLabel: "Epoch",
+                    yAxisLabel: "Loss (Cross-Entropy)"
                 )
             )
             .frame(height: 250)
@@ -66,13 +62,13 @@ struct CorrelationMatrixView: View {
         [ 0.82,  1.00, -0.30],
         [-0.45, -0.30,  1.00]
     ]
-    let featureNames = ["Revenue", "Profit", "Expenses"]
-    
+
     var body: some View {
+        // Each series is one heatmap row: Revenue, Profit, Expenses
         SwiftSciChartView(
-            type: .heatmap2D(matrix2D),
-            data: [],
-            labels: featureNames,
+            title: "Revenue / Profit / Expenses Correlation",
+            type: .heatmap,
+            series: matrix2D.map { row in ChartSeries(x: [0, 1, 2], y: row, color: .purple) },
             options: ChartOptions(showAxes: true)
         )
         .frame(width: 320, height: 320)
@@ -94,13 +90,15 @@ import SwiftVisualization
 let yTrue = [0, 0, 1, 1, 0, 1]
 let yScores = [0.1, 0.35, 0.8, 0.92, 0.2, 0.75]
 
-let rocHTML = ChartExporter.plotROCCurve(yScores: yScores, yTrue: yTrue)
+let rocHTML = ChartExporter.plotROCCurve(yTrue: yTrue, yScores: yScores)
 let outputURL = URL(fileURLWithPath: "roc_curve_report.html")
 try rocHTML.write(to: outputURL, atomically: true, encoding: .utf8)
 
 print("Saved interactive ROC report with trapezoidal AUC title.")
 
 // 2. Export Feature Importance bar chart
-let featureImportances = ["age": 0.35, "income": 0.45, "education": 0.20]
-let featHTML = ChartExporter.plotFeatureImportances(featureImportances)
+let featHTML = ChartExporter.plotFeatureImportances(
+    featureNames: ["age", "income", "education"],
+    importances: [0.35, 0.45, 0.20]
+)
 ```

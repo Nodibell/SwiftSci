@@ -71,9 +71,9 @@ import SwiftDataFrame
 let pgConn = PostgreSQLConnection(
     host: "localhost",
     port: 5432,
-    database: "production_db",
     user: "postgres",
     password: "secure_password",
+    database: "production_db",
     sslMode: .disable
 )
 
@@ -92,6 +92,10 @@ print("Fetched \(salesDF.shape.rows) orders from PostgreSQL.")
 
 Bulk export in-memory `DataFrame` objects back into database tables with configurable append, replace, or fail-if-exists modes:
 
+<!-- docc-snippet-setup
+let sqlite = SQLiteConnection(databasePath: "analytics.sqlite")
+let salesDF = try DataFrame(columns: [TypedColumn<Double>(name: "total_amount", values: [10, 20])])
+-->
 ```swift
 // Write transformed DataFrame to database
 try await salesDF.toSQL(

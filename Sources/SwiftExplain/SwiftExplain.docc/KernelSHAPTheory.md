@@ -18,26 +18,30 @@ Shapley values are the only attribution method that uniquely satisfies all four 
 
 ## 2. Explaining Predictions in SwiftSci
 
+<!-- docc-snippet-setup
+let backgroundSamples: [[Double]] = [[30, 50000, 650, 0], [45, 90000, 700, 1], [28, 40000, 600, 0], [52, 120000, 780, 1]]
+let rf = RandomForestClassifier(nEstimators: 10, maxDepth: 3)
+try await rf.fit(features: backgroundSamples, targets: [0, 1, 0, 1])
+-->
 ```swift
 import SwiftExplain
 import SwiftML
 
-// Initialize KernelSHAP with background dataset
-let explainer = try KernelSHAP(
+let explainer = KernelSHAP()
+
+// Compute Shapley values for an instance against a background dataset
+let instance = [35.0, 75000.0, 720.0, 1.0]
+let values = await explainer.explain(
     model: { features in
-        // Arbitrary inference closure
-        return try await rf.predictProba(features: features).map { $0[1] }
+        // Arbitrary inference closure: probability of class 1 for one feature vector
+        (try? await rf.predictProbability(features: [features]))?.first?[1] ?? 0
     },
+    instance: instance,
     background: backgroundSamples,
-    nSamples: 100
+    numCoalitions: 100
 )
 
-// Compute Shapley values for an instance
-let instance = [35.0, 75000.0, 720.0, 1.0]
-let explanation = try await explainer.explain(instance: instance)
-
-print("Base Value: \(explanation.baseValue)")
-print("Feature Attributions: \(explanation.values)")
+print("Feature Attributions: \(values)")
 ```
 
 ## Topics

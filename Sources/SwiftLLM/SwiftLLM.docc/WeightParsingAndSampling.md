@@ -75,7 +75,8 @@ let sampling = SamplingConfiguration(
 )
 
 let pastTokens = [128000, 791, 7453, 374]
-let nextLogits: MLXArray = ... // Shape [vocab_size] from decoder.forward
+// Shape [vocab_size]; in practice the last row of decoder.forward(_:caches:offset:)
+let nextLogits = MLXRandom.normal([32_000])
 
 // 2. Sample next token ID applying penalty, temperature, top-k, and top-p
 let nextToken = Sampler.sample(

@@ -38,6 +38,9 @@ See <doc:LlamaTokenizer> for the checkpoint-specific template, supported message
 
 ### Formatting to Prompt String
 
+<!-- docc-snippet-setup
+let conversation: [ChatMessage] = [.system("You are a helpful assistant."), .user("Hi")]
+-->
 ```swift
 let template = ChatTemplate.llama3
 let formattedPrompt = template.render(messages: conversation, addGenerationPrompt: true)
@@ -49,9 +52,15 @@ print(formattedPrompt)
 
 Use the high-level `encode` convenience to tokenize rendered chats directly into token IDs:
 
+<!-- docc-snippet-setup
+let conversation: [ChatMessage] = [.system("You are a helpful assistant."), .user("Hi")]
+let template = ChatTemplate.llama3
+-->
 ```swift
-let tokenizer = BPETokenizer(...)
-let tokenIDs = try template.encode(
+// Load the checkpoint's Llama 3 tokenizer.json
+let tokenizerJSON = try Data(contentsOf: URL(fileURLWithPath: "/path/to/checkpoint/tokenizer.json"))
+let tokenizer = try BPETokenizer(llama3TokenizerJSON: tokenizerJSON)
+let tokenIDs = template.encode(
     messages: conversation,
     using: tokenizer,
     addGenerationPrompt: true

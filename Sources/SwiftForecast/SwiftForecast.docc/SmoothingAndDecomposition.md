@@ -27,22 +27,17 @@ let series = (0..<36).map { t in
     return trend + seasonal + Double.random(in: -0.2...0.2)
 }
 
-// 2. Configure Triple Exponential Smoothing (Holt-Winters)
-let model = ExponentialSmoothing(
-    trend: .additive,
-    seasonal: .additive,
-    seasonalPeriods: 12
-)
+// 2. Configure additive Holt-Winters (ETS(A,A,A)) with a 12-month season
+let model = ETSModel(error: .additive, trend: .additive, seasonal: .additive, period: 12)
 
-// 3. Fit parameters via continuous Nelder-Mead Simplex search
-try model.fit(series: series)
+// 3. Fit smoothing parameters via Nelder-Mead simplex search
+try await model.fit(series: series)
 
-if let alpha = model.alpha, let beta = model.beta, let gamma = model.gamma {
-    print("Optimized Parameters: alpha=\(String(format: "%.3f", alpha)), beta=\(String(format: "%.3f", beta)), gamma=\(String(format: "%.3f", gamma))")
-}
+let (alpha, beta, gamma) = (await model.alpha, await model.beta, await model.gamma)
+print("Optimized Parameters: alpha=\(String(format: "%.3f", alpha)), beta=\(String(format: "%.3f", beta)), gamma=\(String(format: "%.3f", gamma))")
 
 // 4. Forecast future periods
-let forecast = try model.forecast(steps: 12)
+let forecast = try await model.forecast(steps: 12)
 print("12-Month Out-of-Sample Forecast: \(forecast)")
 ```
 
@@ -63,50 +58,28 @@ import SwiftForecast
 let stateDim = 2
 let obsDim = 1
 
-// State Transition Matrix F: position += dt * velocity
-let F: [Double] = [
-    1.0, 1.0,  // row 0: pos = 1.0*pos + 1.0*vel
-    0.0, 1.0   // row 1: vel = 0.0*pos + 1.0*vel
-]
+let kf = try KalmanFilter(stateSize: stateDim, observationSize: obsDim)
 
-// Observation Matrix H: we measure position
-let H: [Double] = [1.0, 0.0]
+// State transition F: position += dt * velocity
+try await kf.setTransitionMatrix([[1.0, 1.0],
+                                  [0.0, 1.0]])
+// Observation H: we measure position only
+try await kf.setObservationMatrix([[1.0, 0.0]])
+// Process noise Q and measurement noise R
+try await kf.setProcessNoise([[0.01, 0.0],
+                              [0.0, 0.01]])
+try await kf.setMeasurementNoise([[0.1]])
+// Initial state and covariance
+try await kf.setInitialState(mean: [0.0, 1.0], covariance: [[1.0, 0.0],
+                                                             [0.0, 1.0]])
 
-// Process Noise Q and Measurement Noise R
-let Q: [Double] = [
-    0.01, 0.0,
-    0.0,  0.01
-]
-let R: [Double] = [0.1]
-
-// Initial State and Covariance
-let x0: [Double] = [0.0, 1.0]
-let P0: [Double] = [
-    1.0, 0.0,
-    0.0, 1.0
-]
-
-var kf = try KalmanFilter(
-    stateDim: stateDim,
-    obsDim: obsDim,
-    transitionMatrix: F,
-    observationMatrix: H,
-    processNoise: Q,
-    measurementNoise: R,
-    initialState: x0,
-    initialCovariance: P0
-)
-
-// 2. Track real-time noisy trajectory
+// 2. Filter a noisy trajectory (predict + update per observation)
 let noisyMeasurements: [[Double]] = [[0.95], [2.05], [2.98], [4.12], [5.01]]
+let states = try await kf.filter(observations: noisyMeasurements)
 
 print("=== Kalman Filtering Updates ===")
-for (step, z) in noisyMeasurements.enumerated() {
-    try kf.predict()
-    try kf.update(observation: z)
-    
-    let state = kf.state
-    print("Step \(step + 1): Position=\(String(format: "%.3f", state[0])), Velocity=\(String(format: "%.3f", state[1]))")
+for (step, state) in states.enumerated() {
+    print("Step \(step + 1): Position=\(String(format: "%.3f", state.mean[0])), Velocity=\(String(format: "%.3f", state.mean[1]))")
 }
 ```
 
@@ -116,9 +89,15 @@ for (step, z) in noisyMeasurements.enumerated() {
 
 Separate series into Trend, Seasonal, and Residual components using a centered finite-impulse-response moving-average trend filter and equal-phase seasonal averaging (classical decomposition, **not** LOESS-based STL):
 
+<!-- docc-snippet-setup
+let series: [Double] = (0..<36).map { (t: Int) -> Double in
+    let trend = 10.0 + Double(t) * 0.5
+    return trend + 3.0 * sin(2.0 * Double.pi * Double(t % 12) / 12.0)
+}
+-->
 ```swift
-let decomp = TimeSeriesDecomposition.decompose(series: series, period: 12, type: .additive)
+let decomp = try TimeSeriesDecomposition.decompose(series: series, period: 12, model: .additive)
 
-print("Extracted Trend Component count: \(decomp.trend.compactMap { $0 }.count)")
+print("Extracted Trend Component count: \(decomp.trend.filter { !$0.isNaN }.count)")
 print("Seasonal Component Cycle: \(decomp.seasonal.prefix(12))")
 ```

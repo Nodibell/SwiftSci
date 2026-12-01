@@ -34,4 +34,7 @@ swift package generate-documentation \
 echo "📊 5. Verifying Public API Documentation Coverage..."
 python3 scripts/verify_doc_coverage.py
 
+echo "🧪 6. Type-checking DocC article code snippets..."
+python3 scripts/verify_docc_snippets.py
+
 echo "✅ All CI checks + GPU Metal suites passed cleanly on your local Mac!"

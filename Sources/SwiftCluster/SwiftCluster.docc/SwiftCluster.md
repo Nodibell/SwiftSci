@@ -18,7 +18,8 @@ PCA Dimensionality Reduction & Unsupervised Clustering.
 ```swift
 import SwiftCluster
 
-let pca = PCA(nComponents: 2)
+let X: [[Double]] = [[2.5, 2.4, 0.5], [0.5, 0.7, 1.9], [2.2, 2.9, 0.4], [1.9, 2.2, 0.8]]
+let pca = try PCA(nComponents: 2)
 let X_pca = try await pca.fitTransform(X)
 ```
 

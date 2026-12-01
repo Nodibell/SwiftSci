@@ -23,7 +23,7 @@ let mean = try Stats.mean(observations)
 let variance = try Stats.variance(observations, ddof: 1) // Sample variance (ddof = 1)
 let std = try Stats.standardDeviation(observations, ddof: 1)
 let median = try Stats.median(observations)
-let p90 = try Stats.percentile(observations, p: 90.0)
+let p90 = try Stats.percentile(observations, q: 0.90)   // q is a probability in [0, 1]
 
 print("=== Descriptive Statistics Summary ===")
 print("Mean: \(String(format: "%.2f", mean))")
@@ -74,6 +74,6 @@ Execute formal statistical hypothesis tests:
 let groupA = [22.5, 24.1, 23.8, 25.0, 21.9]
 let groupB = [28.2, 29.5, 27.8, 31.0, 30.2]
 
-let tResult = try Stats.independentTTest(groupA, groupB)
+let tResult = try Stats.tTest(sample1: groupA, sample2: groupB, equalVariances: true)
 print("t-Statistic: \(String(format: "%.3f", tResult.statistic)), p-value: \(String(format: "%.5f", tResult.pValue))")
 ```

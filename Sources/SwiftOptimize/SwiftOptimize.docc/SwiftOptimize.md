@@ -18,7 +18,8 @@ AutoML, Cross-Validation Folds & Hyperparameter Tuning.
 ```swift
 import SwiftOptimize
 
-let skf = try StratifiedKFold(nSplits: 5)
+// Module-qualified when SwiftPreprocessing (which also declares `StratifiedKFold`) is imported
+let skf = try SwiftOptimize.StratifiedKFold(nSplits: 5)
 let grid = GridSearchCV(maxDepthValues: [3, 5], criterionValues: [.gini])
 ```
 

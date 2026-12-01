@@ -45,16 +45,11 @@ The ``AppleSentenceEmbeddingEngine`` leverages Apple Silicon's Neural Engine to 
 ```swift
 import SwiftNLP
 
-// Initialize native Apple sentence embedder
-let engine = AppleSentenceEmbeddingEngine()
-
-// Verify availability for current device and locale
-guard engine.isAvailable(for: .english) else {
-    fatalError("Apple sentence embedding model not available for English on this system.")
-}
+// Initialize native Apple sentence embedder; throws when the model is unavailable on this system
+let engine = try AppleSentenceEmbeddingEngine(language: .english)
 
 // Generate a 512-dimensional embedding
-let embedding = try await engine.embed("Retrieval-Augmented Generation with SwiftSci")
+let embedding = try engine.embed("Retrieval-Augmented Generation with SwiftSci")
 print("Vector length: \(embedding.count)") // 512
 
 // Batch asynchronous embedding generation
@@ -103,8 +98,9 @@ func cosineSimilarity(_ a: [Double], _ b: [Double]) -> Double {
     return dot
 }
 
-let queryVec = try await engine.embed("Vector mathematics on Mac")
-let docVec = try await engine.embed("Apple Accelerate linear algebra")
+let engine = try AppleSentenceEmbeddingEngine(language: .english)
+let queryVec = try engine.embed("Vector mathematics on Mac")
+let docVec = try engine.embed("Apple Accelerate linear algebra")
 let similarity = cosineSimilarity(queryVec, docVec)
 print("Semantic similarity score: \(similarity)")
 ```
@@ -120,7 +116,7 @@ import SwiftNLP
 
 // Initialize classifier with Apple embeddings
 let classifier = ZeroShotTextClassifier(
-    embeddingEngine: AppleSentenceEmbeddingEngine(),
+    embeddingProvider: try AppleSentenceEmbeddingEngine(language: .english),
     hypothesisTemplate: "This text is about {}."
 )
 
@@ -131,7 +127,7 @@ let result = try await classifier.classify(
     multiLabel: false
 )
 
-print("Top label: \(result.topLabel ?? "") (confidence: \(result.topScore))")
+print("Top label: \(result.predictedLabel) (confidence: \(result.scores[result.predictedLabel] ?? 0))")
 for (label, score) in result.scores {
     print("  • \(label): \(String(format: "%.3f", score))")
 }
@@ -141,6 +137,9 @@ for (label, score) in result.scores {
 
 For documents that can belong to multiple categories simultaneously, set `multiLabel: true` to compute independent sigmoid activations:
 
+<!-- docc-snippet-setup
+let classifier = ZeroShotTextClassifier(embeddingProvider: try AppleSentenceEmbeddingEngine(language: .english))
+-->
 ```swift
 let multiResult = try await classifier.classify(
     text: "Quarterly corporate earnings and federal interest rate decisions.",
@@ -159,7 +158,7 @@ Classify entire columns of tabular data directly within a [`SwiftDataFrame`](htt
 import SwiftDataFrame
 import SwiftNLP
 
-var feedbackDF = DataFrame(columns: [
+let feedbackDF = try DataFrame(columns: [
     TypedColumn(name: "FeedbackID", values: [1, 2, 3]),
     TypedColumn(name: "ReviewText", values: [
         "The app crashed when opening the PDF export screen.",
@@ -170,12 +169,12 @@ var feedbackDF = DataFrame(columns: [
 
 // Classify ReviewText column into sentiment and topic categories
 let classifiedDF = try await feedbackDF.zeroShotClassify(
-    textColumn: "ReviewText",
+    column: "ReviewText",
     candidateLabels: ["Bug Report", "Pricing", "User Interface"],
-    outputColumn: "Category"
+    targetColumn: "Category"
 )
 
-print(classifiedDF.summary())
+print(classifiedDF.head())
 ```
 
 ---

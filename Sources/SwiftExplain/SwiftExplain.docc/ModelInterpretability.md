@@ -38,10 +38,10 @@ import SwiftExplain
 
 // 1. Train a Random Forest Classifier
 let X = [[1.0, 2.0], [2.0, 1.0], [5.0, 4.0], [6.0, 5.0]]
-let y = [0, 0, 1, 1]
+let y: [Double] = [0, 0, 1, 1]
 
-let forest = try RandomForestClassifier(nEstimators: 10, maxDepth: 4)
-try await forest.fit(features: X, labels: y)
+let forest = RandomForestClassifier(nEstimators: 10, maxDepth: 4)
+try await forest.fit(features: X, targets: y)
 
 // 2. Explain prediction on a target instance
 let treeSHAP = TreeSHAP()
@@ -96,6 +96,12 @@ for (d, weight) in explanation.featureWeights.enumerated() {
 
 Measure global model dependence by quantifying score drop when a single feature column is randomly permuted:
 
+<!-- docc-snippet-setup
+let X = [[1.0, 2.0], [2.0, 1.0], [5.0, 4.0], [6.0, 5.0]]
+let y = [0, 0, 1, 1]
+let forest = RandomForestClassifier(nEstimators: 10, maxDepth: 4)
+try await forest.fit(features: X, targets: y.map(Double.init))
+-->
 ```swift
 import SwiftExplain
 

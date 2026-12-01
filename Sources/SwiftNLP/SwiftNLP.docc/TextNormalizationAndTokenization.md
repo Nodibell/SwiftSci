@@ -30,12 +30,12 @@ let tags = posTagger.tag(text: "SwiftSci runs fast")
 
 // Lemmatization (base canonical form)
 let lemmaTagger = AppleLemmaTagger()
-let lemmas = lemmaTagger.lemmatize(text: "running faster")
+let lemmas = try lemmaTagger.lemmatize(text: "running faster")
 // ["run", "fast"]
 
 // Named Entity Recognition
 let ner = AppleNamedEntityRecognizer()
-let entities = ner.extractEntities(text: "Tim Cook visited Apple in Cupertino.")
+let entities = try ner.extractEntities(from: "Tim Cook visited Apple in Cupertino.")
 ```
 
 ### 3. Sentiment Analysis (VADER & NLSentiment)
@@ -48,5 +48,5 @@ print(score.compound) // > 0.5 (positive)
 
 // Apple OS ML Sentiment Analyzer
 let nlSentiment = NLSentimentAnalyzer()
-let sentimentScore = nlSentiment.score(text: "I love coding in Swift!")
+let sentimentScore = try nlSentiment.score(text: "I love coding in Swift!")
 ```

@@ -57,6 +57,9 @@ for box in detections {
 
 To keep only the classes a task defines, run the detector through ``NeuralObjectDetector`` and pass `targetClasses`:
 
+<!-- docc-snippet-setup
+let detector = YOLOv8Detector(confidenceThreshold: 0.4, iouThreshold: 0.45)
+-->
 ```swift
 let neural = NeuralObjectDetector(yoloDetector: detector)
 let cars = try await neural.detect(imageURL: URL(fileURLWithPath: "street_scene.jpg"), targetClasses: ["car"])

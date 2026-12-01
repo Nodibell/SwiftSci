@@ -53,31 +53,28 @@ for entry in await autoML.leaderboard {
 
 ## 2. Exhaustive Grid Search (`GridSearchCV`)
 
-`GridSearchCV` exhaustively tests all Cartesian combinations of hyperparameter discrete values.
+`GridSearchCV` exhaustively tests all combinations of `DecisionTreeClassifier` depth and split criterion with stratified k-fold cross-validation.
 
+<!-- docc-snippet-setup
+let X: [[Double]] = (0..<60).map { i in [Double(i % 7), sin(Double(i)), Double(i % 3)] }
+let y: [Double] = (0..<60).map { Double($0 % 2) }
+-->
 ```swift
 import SwiftOptimize
 import SwiftML
 
-// Define hyperparameter search grid for DecisionTreeClassifier
-let paramGrid: [String: [Any]] = [
-    "maxDepth": [3, 5, 8],
-    "minSamplesSplit": [2, 5, 10],
-    "criterion": ["gini", "entropy"]
-]
-
+// Search grid for DecisionTreeClassifier
 let gridSearch = GridSearchCV(
-    estimator: DecisionTreeClassifier(maxDepth: 3),
-    paramGrid: paramGrid,
-    cv: 5,
-    scoring: .accuracy
+    maxDepthValues: [3, 5, 8],
+    criterionValues: [.gini, .entropy],
+    nSplits: 5,
+    seed: 42
 )
 
-try await gridSearch.fit(features: X, targets: y)
-
-if let bestParams = gridSearch.bestParams {
-    print("Optimal Depth: \(bestParams["maxDepth"] ?? "default")")
-    print("Peak CV Accuracy: \(String(format: "%.4f", gridSearch.bestScore ?? 0.0))")
+let results = try await gridSearch.search(features: X, targets: y)   // best-first
+if let best = results.first {
+    print("Optimal Depth: \(best.maxDepth), criterion: \(best.criterion)")
+    print("Peak CV Score: \(String(format: "%.4f", best.meanScore))")
 }
 ```
 
@@ -85,26 +82,24 @@ if let bestParams = gridSearch.bestParams {
 
 ## 3. Randomized Search (`RandomizedSearchCV`)
 
-When searching through large continuous or discrete combinatorial spaces, `RandomizedSearchCV` samples $N$ random configurations, finding near-optimal solutions in a fraction of the compute time.
+When the grid is large, `RandomizedSearchCV` samples `nIter` random `DecisionTreeClassifier` configurations instead of evaluating every combination.
 
+<!-- docc-snippet-setup
+let X: [[Double]] = (0..<60).map { i in [Double(i % 7), sin(Double(i)), Double(i % 3)] }
+let y: [Double] = (0..<60).map { Double($0 % 2) }
+-->
 ```swift
 import SwiftOptimize
 import SwiftML
 
-let distributions: [String: [Any]] = [
-    "learningRate": [0.001, 0.005, 0.01, 0.05, 0.1],
-    "epochs": [100, 200, 500, 1000],
-    "l2Penalty": [0.0, 0.0001, 0.001, 0.01]
-]
-
 let randomSearch = RandomizedSearchCV(
-    estimator: LogisticRegression(learningRate: 0.01),
-    paramDistributions: distributions,
+    maxDepthValues: Array(2...20),
+    criterionValues: [.gini, .entropy],
     nIter: 20,
-    cv: 3,
-    randomSeed: 42
+    nSplits: 3,
+    seed: 42
 )
 
-try await randomSearch.fit(features: X, targets: y)
-print("Top Configuration Score: \(randomSearch.bestScore ?? 0.0)")
+let sampled = try await randomSearch.search(features: X, targets: y)   // best-first
+print("Top Configuration Score: \(sampled.first?.meanScore ?? 0.0)")
 ```

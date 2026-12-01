@@ -14,12 +14,14 @@ Transforms categorical variables into binary indicator vectors:
 import SwiftPreprocessing
 import SwiftDataFrame
 
-let categories = ["Red", "Green", "Blue", "Red"]
+// One row per observation, one column per categorical feature
+let categories: [[String]] = [["Red"], ["Green"], ["Blue"], ["Red"]]
 let encoder = OneHotEncoder()
-try await encoder.fit(categories)
+try encoder.fit(categories)
 
-let encodedMatrix = try await encoder.transform(["Blue", "Red"])
-// Returns [[0, 0, 1], [1, 0, 0]]
+// Categories are sorted per column: Blue, Green, Red
+let encodedMatrix = try encoder.transform([["Blue"], ["Red"]])
+// Returns [[1, 0, 0], [0, 0, 1]]
 ```
 
 ## 2. Standard Scaling & Robust Scaling
@@ -28,9 +30,14 @@ let encodedMatrix = try await encoder.transform(["Blue", "Red"])
 > **Robust Scaling:** `z_robust = (x - Median) / IQR`
 
 ```swift
-let scaler = StandardScaler()
-try await scaler.fit(features: X_train)
-let X_scaled = try await scaler.transform(features: X_train)
+let X_train: [[Double]] = [[1.0, 10.0], [2.0, 11.0], [3.0, 1000.0]]
+
+var scaler = StandardScaler()
+try scaler.fit(X_train)
+let X_scaled = try scaler.transform(X_train)
+
+var robust = RobustScaler()
+let X_robust = try robust.fitTransform(X_train)   // median/IQR, resistant to the 1000.0 outlier
 ```
 
 ## Topics

@@ -21,6 +21,17 @@ These batch and matrix prediction paths use CPU Double arithmetic. Representatio
 
 Configure the existing regressor and call `fitStandardized`. The method fits imputation and standard scaling on training features, trains with those transformed Double values, and returns an immutable `FittedMLPPredictor`.
 
+<!-- docc-snippet-article-setup
+let trainingBatch = try PreparedNumericBatch(
+    columnNames: ["x1", "x2"], columns: [[0, 1, 2, 3, 4, 5], [1, 0, 1, 0, 1, 0]])
+let trainingTargets: [Double] = [0.5, 1.0, 2.5, 3.0, 4.5, 5.0]
+let incomingBatch = try PreparedNumericBatch(columnNames: ["x1", "x2"], columns: [[1, 2, 3], [0, 1, 0]])
+let selectedOccurrences = [0, 2, 2]
+let featureColumn = 0
+let editedOccurrences = [1]
+let replacements: [Double?] = [nil]
+let applicationMemoryAllowance = 64 * 1024 * 1024
+-->
 ```swift
 import SwiftDataFrame
 import SwiftPreprocessing
@@ -65,6 +76,11 @@ Use `MLPPredictionRequest(source:)` for all rows. A small selection retains the 
 
 Create a budget from the application's memory policy. Preparation quotes include participating source storage, request arrays, edited columns, ordering, finite-value validation, and workspace.
 
+<!-- docc-snippet-setup
+let fitted = try await MLPRegressor(hiddenLayerSizes: [8], seed: 42)
+    .fitStandardized(features: trainingBatch, targets: trainingTargets)
+let request = try MLPPredictionRequest(source: incomingBatch, selectingRows: selectedOccurrences)
+-->
 ```swift
 let budget = try MemoryBudget(limit: applicationMemoryAllowance)
 let preparation = try fitted.preparationEstimate(for: request)

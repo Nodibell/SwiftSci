@@ -23,6 +23,10 @@ if result.isSignificant {
 
 ### 2. One-Way ANOVA
 
+<!-- docc-snippet-setup
+let groupA: [Double] = [12.1, 14.3, 11.8, 13.5, 15.0]
+let groupB: [Double] = [9.8, 10.5, 11.2, 10.1, 9.4]
+-->
 ```swift
 let samples: [[Double]] = [groupA, groupB, [8.5, 9.0, 8.8]]
 let anova = try Stats.oneWayANOVA(groups: samples)

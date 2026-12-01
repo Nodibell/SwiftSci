@@ -21,6 +21,10 @@ $$\text{Logits} \xrightarrow{\text{Repetition Penalty}} \xrightarrow{\text{Tempe
 
 Generation options are unified within `SamplingConfiguration`, serving as the single source of truth inside `LLMOptions`:
 
+<!-- docc-snippet-setup
+// A decoder loaded with `TransformerDecoder.load(directory:)`
+let model: TransformerDecoder = placeholder()
+-->
 ```swift
 import SwiftLLM
 
@@ -34,9 +38,9 @@ let sampling = SamplingConfiguration(
 
 // 2. Configure model generation options
 let options = LLMOptions(
+    sampling: sampling,
     maxTokens: 128,
-    stopTokens: [128001, 128009],
-    sampling: sampling
+    stopTokenIDs: [128001, 128009]
 )
 
 // 3. Stream generated tokens asynchronously

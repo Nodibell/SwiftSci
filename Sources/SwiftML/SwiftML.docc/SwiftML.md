@@ -17,6 +17,11 @@ Supervised Machine Learning Estimators & Neural Networks.
 
 ### Example Usage
 
+<!-- docc-snippet-article-setup
+let X_train: [[Double]] = [[0.0, 1.0], [1.0, 0.0], [0.2, 0.9], [0.9, 0.1], [0.1, 0.7], [0.8, 0.3]]
+let y_train: [Double] = [0, 1, 0, 1, 0, 1]
+let X_test: [[Double]] = [[0.15, 0.85], [0.85, 0.2]]
+-->
 ```swift
 import SwiftML
 

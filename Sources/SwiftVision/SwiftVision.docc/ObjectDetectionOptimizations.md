@@ -24,7 +24,10 @@ let candidate = BoundingBoxSIMD(
     classId: 0 // e.g. "person"
 )
 
-// Filter detections with zero-heap NMS:
+let overlapping = BoundingBoxSIMD(xMin: 14.0, yMin: 36.0, xMax: 148.0, yMax: 218.0, confidence: 0.81, classId: 0)
+let candidates = [candidate, overlapping]
+
+// Filter detections with zero-heap NMS (keeps the 0.92 box; the overlap is suppressed):
 let detections = NonMaximumSuppression.filter(
     boxes: candidates,
     iouThreshold: 0.45,

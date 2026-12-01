@@ -52,8 +52,8 @@ Access typed columns by name or iterate through rows using `DataFrameRowSequence
 ```swift
 // 1. O(1) Typed Column Subscript
 if let ageCol = df[column: "Age", as: Double.self] {
-    let meanAge = ageCol.mean
-    print("Mean Age: \(meanAge ?? 0.0)")
+    let meanAge = ageCol.mean()   // ignores null entries
+    print("Mean Age: \(meanAge)")
 }
 
 // 2. Zero-Allocation Row Iteration (Bypasses heap dictionary creation)

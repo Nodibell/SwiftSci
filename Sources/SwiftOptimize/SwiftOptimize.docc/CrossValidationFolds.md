@@ -56,7 +56,7 @@ for (foldIndex, fold) in splits.enumerated() {
     let valX = fold.valFeatures
     let valY = fold.valTargets
     
-    let model = LinearRegression(learningRate: 0.01, epochs: 200)
+    let model = LinearRegression(device: .cpu)
     try await model.fit(features: trainX, targets: trainY)
     
     let predictions = try await model.predict(features: valX)
@@ -85,7 +85,8 @@ let features = (0..<100).map { i in [Double(i), Double(i * 2)] }
 let labels = (0..<100).map { $0 < 80 ? 0.0 : 1.0 }
 
 // 2. Initialize Stratified K-Fold
-let stratifiedKF = try StratifiedKFold(nSplits: 5, shuffle: true, seed: 123)
+// Module-qualified: SwiftPreprocessing also declares a `StratifiedKFold`
+let stratifiedKF = try SwiftOptimize.StratifiedKFold(nSplits: 5, shuffle: true, seed: 123)
 let folds = try stratifiedKF.split(features: features, targets: labels)
 
 for (idx, fold) in folds.enumerated() {

@@ -19,7 +19,8 @@ Feature Scaling, Categorical Encoders & Preprocessing Pipelines.
 ```swift
 import SwiftPreprocessing
 
-let scaler = StandardScaler()
+let X: [[Double]] = [[1.0, 200.0], [2.0, 300.0], [3.0, 400.0]]
+var scaler = StandardScaler()
 let X_scaled = try scaler.fitTransform(X)
 ```
 

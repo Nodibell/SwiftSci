@@ -11,18 +11,17 @@ Real-world datasets require extensive preprocessing before model training. `Swif
 ```swift
 import SwiftDataFrame
 
-var df = try DataFrame(columns: [
-    TypedColumn<Double>(name: "temperature", values: [21.5, nil, 23.0, nil, 25.5]),
-    TypedColumn<String>(name: "station", values: ["A", "B", "A", nil, "B"])
-])
+let temperature = TypedColumn<Double>(name: "temperature", values: [21.5, nil, 23.0, nil, 25.5])
+let station = TypedColumn<String>(name: "station", values: ["A", "B", "A", nil, "B"])
+let df = try DataFrame(columns: [temperature, station])
 
-// Fill null values with a constant or column mean
+// Fill null values per column with a constant
 let filledDF = try df
-    .fillNulls(column: "temperature", with: 20.0)
-    .fillNulls(column: "station", with: "Unknown")
+    .withColumn("temperature", column: temperature.fillNull(with: 20.0))
+    .withColumn("station", column: station.fillNull(with: "Unknown"))
 
 // Drop rows with any null values
-let cleanDF = try df.dropNulls()
+let cleanDF = df.filter { row in !row.isNull(column: "temperature") && !row.isNull(column: "station") }
 ```
 
 ## 2. Long-to-Wide Pivoting & Wide-to-Long Melting
@@ -33,15 +32,15 @@ let wideDF = try df.pivot(
     index: "station",
     columns: "date",
     values: "temperature",
-    aggregate: .mean
+    aggFunc: .mean
 )
 
 // Melt wide format back to long format
 let longDF = try wideDF.melt(
-    idVariables: ["station"],
-    valueVariables: ["2026-01-01", "2026-01-02"],
-    variableColumnName: "date",
-    valueColumnName: "temperature"
+    idVars: ["station"],
+    valueVars: ["2026-01-01", "2026-01-02"],
+    varName: "date",
+    valueName: "temperature"
 )
 ```
 
@@ -68,6 +67,9 @@ Under `CSVReadOptions.default`, unquoted configured null tokens (`"NA"`, `"null"
 - `writeCSV(to:)` automatically quotes string values that are empty (`""`) or match an active null token after whitespace trimming.
 - `DataFrame(csv:options:)` and streaming readers preserve quoted empty strings and quoted null tokens as literal `String` values across eager, streaming, and chunked paths, while interpreting unquoted tokens and unquoted empty fields as missing (`nil`).
 
+<!-- docc-snippet-setup
+let csvURL = URL(fileURLWithPath: "/tmp/tokens.csv")
+-->
 ```swift
 let original = try DataFrame(columns: [
     TypedColumn<String>(name: "token", values: ["text", "NA", "null", "NaN", "", nil, "None"])

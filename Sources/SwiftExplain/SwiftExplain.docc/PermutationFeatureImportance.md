@@ -10,20 +10,24 @@ Measure true feature importance by evaluating loss degradation after shuffling f
 
 ## 1. Computing Permutation Importance
 
+<!-- docc-snippet-setup
+let trainedModel = LinearRegression(device: .cpu)
+try await trainedModel.fit(features: X_train, targets: y_train)
+-->
 ```swift
 import SwiftExplain
 import SwiftML
 
-let importance = try await PermutationImportance.compute(
-    model: trainedModel,
+let importance = try await PermutationImportance().computeImportance(
     features: X_val,
     targets: y_val,
-    metric: .meanSquaredError,
-    nRepeats: 10
-)
+    repeats: 10
+) { matrix in
+    try await trainedModel.predict(features: matrix)
+}
 
-for (idx, score) in importance.enumerated() {
-    print("Feature \(idx): Mean drop = \(score.mean), Std = \(score.std)")
+for (feature, drop) in importance.sorted(by: { $0.value > $1.value }) {
+    print("\(feature): mean score drop = \(drop)")
 }
 ```
 

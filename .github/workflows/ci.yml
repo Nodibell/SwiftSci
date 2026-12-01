@@ -195,6 +195,9 @@ jobs:
         run: |
           python3 scripts/verify_doc_coverage.py
 
+      - name: Type-check DocC article code snippets
+        run: python3 scripts/verify_docc_snippets.py
+
 
   # ─────────────────────────────────────────────────────────────
   # 5. Performance Regression Check

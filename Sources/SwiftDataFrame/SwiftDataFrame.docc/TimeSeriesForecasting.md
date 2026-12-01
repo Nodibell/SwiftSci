@@ -11,32 +11,36 @@ Perform classical time series decomposition, SARIMA forecasting, and Kalman filt
 ```swift
 import SwiftForecast
 
-let values: [Double] = [...] // Monthly sales data
+// Four years of synthetic monthly sales: trend + yearly seasonality
+let values: [Double] = (0..<48).map { 100 + Double($0) + 10 * sin(2 * .pi * Double($0) / 12) }
 let decomp = try TimeSeriesDecomposition.decompose(
-    values,
+    series: values,
     period: 12,
     model: .additive
 )
 
 print("Trend:", decomp.trend)
 print("Seasonal:", decomp.seasonal)
-print("Residuals:", decomp.resid)
+print("Residuals:", decomp.residual)
 ```
 
 ### 2. Auto-Regressive Integrated Moving Average (ARIMA)
 
 ```swift
-let arima = ARIMA(p: 1, d: 1, q: 1)
-try arima.fit(series: values)
+let values: [Double] = (0..<48).map { 100 + Double($0) + 10 * sin(2 * .pi * Double($0) / 12) }
+let arima = try ARIMAModel(p: 1, d: 1, q: 1)
+try await arima.fit(series: values)
 
-let forecasts = try arima.forecast(steps: 6)
+let forecasts = try await arima.forecast(horizon: 6).forecast.predictions
 print("6-Month Forecast:", forecasts)
 ```
 
 ### 3. GARCH Volatility Modeling
 
 ```swift
-let garch = GARCH(p: 1, q: 1)
-try garch.fit(returns: stockReturns)
-let volatility = garch.conditionalVolatility
+// Daily log returns
+let stockReturns: [Double] = (0..<250).map { 0.01 * sin(Double($0) * 0.7) + 0.004 * cos(Double($0) * 2.3) }
+let garch = try GARCHModel(p: 1, q: 1)
+try await garch.fit(series: stockReturns)
+let volatility = try await garch.forecastVolatility(steps: 5)
 ```

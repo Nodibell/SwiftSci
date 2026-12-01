@@ -456,7 +456,7 @@ let package = Package(
 
         .target(
             name: "SwiftWorkflow",
-            dependencies: ["SwiftDataFrame", "SwiftPreprocessing", "SwiftCluster", "SwiftML"],
+            dependencies: ["SwiftDataFrame", "SwiftPreprocessing", "SwiftCluster", "SwiftML", "SwiftOptimize"],
             path: "Sources/SwiftWorkflow",
             resources: [
                 .process("SwiftWorkflow.docc")
@@ -466,7 +466,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SwiftWorkflowTests",
-            dependencies: ["SwiftWorkflow", "SwiftDataFrame", "SwiftPreprocessing", "SwiftCluster", "SwiftML"],
+            dependencies: ["SwiftWorkflow", "SwiftDataFrame", "SwiftPreprocessing", "SwiftCluster", "SwiftML", "SwiftOptimize"],
             path: "Tests/SwiftWorkflowTests",
             cSettings: globalCSettings,
             swiftSettings: globalSwiftSettings

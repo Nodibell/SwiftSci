@@ -1,6 +1,6 @@
 # SwiftWorkflow: Composable Supervised Pipelines — Design Proposal
 
-**Status:** Proposal for discussion. Out of scope for `3.15.0`; implementation only after approval (`3.16.0`+).
+**Status:** First iteration implemented in `3.15.0` as `PipelineCrossValidation` (leakage-safe k-fold model selection over `PipelineCandidate` factories, classification and regression, seeded/stratified folds, cancellation, progress). Persistence of fitted chains and whole-pipeline Core ML export (goal 5) remain open.
 **Scope note:** the earlier plan called this "SwiftWorkflow 2.0". A new major-sounding name inside a 3.x minor release is misleading, and the work is additive, so this document uses "composable pipelines".
 
 ## 1. What exists today

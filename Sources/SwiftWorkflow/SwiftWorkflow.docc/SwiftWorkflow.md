@@ -15,6 +15,13 @@ Production Machine Learning Pipelines, Preprocessing Composition, and Artifact S
 
 ### Example Usage
 
+<!-- docc-snippet-setup
+let rawDF = try DataFrame(columns: [
+    TypedColumn<Double>(name: "signal", values: [-2, -1, 1, 2, -1.5, 1.5]),
+    TypedColumn<Double>(name: "companion", values: [-1, -0.5, 0.5, 1, -0.7, 0.8]),
+    TypedColumn<Double>(name: "noise", values: [0.1, -0.2, 0.05, 0.3, -0.1, 0.2]),
+    TypedColumn<Double>(name: "target", values: [0, 0, 1, 1, 0, 1])])
+-->
 ```swift
 import Foundation
 import SwiftDataFrame
@@ -26,6 +33,7 @@ let supervised = try PreparedSupervisedBatch(batch, targetColumn: "target")
 
 // 2. Train workflow strictly on training partition
 let trainingBatch = try supervised.selectingRows([0, 1, 2, 4, 5])
+let heldOutBatch = try supervised.selectingRows([3])
 let workflow = try await PCAClassificationWorkflow.train(
     training: trainingBatch,
     components: 2,
@@ -47,6 +55,11 @@ let predictions = try await loadedWorkflow.predict(heldOutBatch.features)
 ### Workflows
 - ``PCAClassificationWorkflow``
 
+### Model selection
+- ``PipelineCrossValidation``
+- ``PipelineCandidate``
+
 ### Articles
 - <doc:WorkflowPersistence>
+- <doc:LeakageSafeModelSelection>
 

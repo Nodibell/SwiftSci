@@ -15,16 +15,19 @@ struct LoaderMemoryTests {
                   maxSeqLen: maxSeqLen, positionalEncoding: learned ? .learned : .rope())
     }
 
-    @Test("RoPE models allocate an empty position table; learned models keep maxSeqLen rows")
-    func positionTableSize() {
+    @Test("Position table keeps its [maxSeqLen, hiddenDim] shape so saved parameter sets stay loadable")
+    func positionTableShapeIsCompatible() throws {
         let tokenizer = BPETokenizer(vocab: ["a": 0], merges: [])
-        let rope = TransformerDecoder(config: config(learned: false), tokenizer: tokenizer)
-        #expect(rope.posEmbedding.weight.shape == [0, 16])
-        let learned = TransformerDecoder(config: config(learned: true), tokenizer: tokenizer)
-        #expect(learned.posEmbedding.weight.shape == [4096, 16])
+        for learned in [false, true] {
+            let source = TransformerDecoder(config: config(learned: learned, maxSeqLen: 64), tokenizer: tokenizer)
+            #expect(source.posEmbedding.weight.shape == [64, 16])
+            // A full, shape-verified parameter round trip (as used by persisted models) must succeed.
+            let target = TransformerDecoder(config: config(learned: learned, maxSeqLen: 64), tokenizer: tokenizer)
+            try target.update(parameters: source.parameters(), verify: .all)
+        }
     }
 
-    @Test("RoPE forward pass and cached decoding are unaffected by the empty position table")
+    @Test("RoPE forward pass and cached decoding match without reading the position table")
     func ropeForwardStillWorks() {
         let model = TransformerDecoder(config: config(learned: false, maxSeqLen: 32),
                                        tokenizer: BPETokenizer(vocab: ["a": 0], merges: []))

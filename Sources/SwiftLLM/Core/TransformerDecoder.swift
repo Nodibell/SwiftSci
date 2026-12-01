@@ -781,15 +781,9 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
 
         self.embedding    = Embedding(embeddingCount: config.vocabSize,  dimensions: config.hiddenDim)
         // Keep invalid limits in config for typed generation errors, without allocating an invalid tensor.
-        // Only learned absolute positions read this table; RoPE models get an empty `[0, hiddenDim]` table instead
-        // of a `maxSeqLen × hiddenDim` random tensor that `eval(decoder)` would otherwise materialize (G-057).
-        let positionRows: Int
-        if case .learned = config.positionalEncoding {
-            positionRows = max(0, config.maxSeqLen)
-        } else {
-            positionRows = 0
-        }
-        self.posEmbedding = Embedding(embeddingCount: positionRows, dimensions: config.hiddenDim)
+        // The table keeps its `[maxSeqLen, hiddenDim]` shape for every architecture so saved parameter sets stay
+        // compatible. RoPE models never read it; `load(directory:)` leaves it unevaluated (lazy) for them (G-057).
+        self.posEmbedding = Embedding(embeddingCount: max(0, config.maxSeqLen), dimensions: config.hiddenDim)
         self.layers       = (0..<config.numLayers).map { TransformerBlock(config: config, layerIndex: $0) }
         self.finalNorm    = config.makeNorm()
         self.lmHead       = config.tieWordEmbeddings ? nil : Linear(config.hiddenDim, config.vocabSize, bias: false)

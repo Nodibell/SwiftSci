@@ -21,8 +21,11 @@ import SwiftML
 // 1. Synthetic classification dataset
 let N = 120
 let D = 4
-let X = (0..<N).map { i in
-    (0..<D).map { d in Double(i * D + d) * 0.05 + sin(Double(i + d)) }
+let X: [[Double]] = (0..<N).map { (i: Int) -> [Double] in
+    (0..<D).map { (d: Int) -> Double in
+        let base: Double = Double(i * D + d) * 0.05
+        return base + sin(Double(i + d))
+    }
 }
 let y = (0..<N).map { i in Double(i % 2) }
 
@@ -56,7 +59,7 @@ for entry in await autoML.leaderboard {
 `GridSearchCV` exhaustively tests all combinations of `DecisionTreeClassifier` depth and split criterion with stratified k-fold cross-validation.
 
 <!-- docc-snippet-setup
-let X: [[Double]] = (0..<60).map { i in [Double(i % 7), sin(Double(i)), Double(i % 3)] }
+let X: [[Double]] = (0..<60).map { (i: Int) -> [Double] in [Double(i % 7), sin(Double(i)), Double(i % 3)] }
 let y: [Double] = (0..<60).map { Double($0 % 2) }
 -->
 ```swift
@@ -85,7 +88,7 @@ if let best = results.first {
 When the grid is large, `RandomizedSearchCV` samples `nIter` random `DecisionTreeClassifier` configurations instead of evaluating every combination.
 
 <!-- docc-snippet-setup
-let X: [[Double]] = (0..<60).map { i in [Double(i % 7), sin(Double(i)), Double(i % 3)] }
+let X: [[Double]] = (0..<60).map { (i: Int) -> [Double] in [Double(i % 7), sin(Double(i)), Double(i % 3)] }
 let y: [Double] = (0..<60).map { Double($0 % 2) }
 -->
 ```swift

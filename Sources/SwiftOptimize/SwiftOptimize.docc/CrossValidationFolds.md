@@ -108,7 +108,10 @@ For temporal and sequential datasets, standard random cross-validation introduce
 import SwiftOptimize
 import SwiftForecast
 
-let timeSeriesData = (0..<120).map { i in Double(i) * 1.2 + sin(Double(i) * 0.2) }
+let timeSeriesData: [Double] = (0..<120).map { (i: Int) -> Double in
+    let t: Double = Double(i)
+    return t * 1.2 + sin(t * 0.2)
+}
 
 let tsSplit = try TimeSeriesSplit(nSplits: 4, maxTrainSize: nil)
 let temporalFolds = try tsSplit.split(features: timeSeriesData.map { [$0] }, targets: timeSeriesData)

@@ -12,7 +12,7 @@ End-to-end Machine Learning pipelines using `SwiftML`, `SwiftPreprocessing`, and
 import SwiftDataFrame
 import SwiftPreprocessing
 
-let features: [[Double]] = (0..<20).map { i in [Double(i), Double(i % 4), sin(Double(i))] }
+let features: [[Double]] = (0..<20).map { (i: Int) -> [Double] in [Double(i), Double(i % 4), sin(Double(i))] }
 let targets: [Double] = (0..<20).map { Double($0 % 2) }
 
 var scaler = StandardScaler()

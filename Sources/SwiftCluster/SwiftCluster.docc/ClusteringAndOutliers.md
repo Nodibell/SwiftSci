@@ -50,7 +50,8 @@ print("DBSCAN identified \(clusterCount) clusters and \(noiseCount) noise outlie
 Fast centroid-based clustering using D² weighted probabilistic initialization for accelerated convergence:
 
 <!-- docc-snippet-setup
-let points: [[Double]] = (0..<50).map { i in [Double(i % 5), Double(i / 5)] } + [[40.0, 40.0]]
+var points: [[Double]] = (0..<50).map { (i: Int) -> [Double] in [Double(i % 5), Double(i / 5)] }
+points.append([40.0, 40.0])
 -->
 ```swift
 import SwiftCluster
@@ -73,7 +74,8 @@ print("Within-Cluster Sum of Squares (Inertia): \(String(format: "%.2f", inertia
 `LocalOutlierFactor` measures local density deviation of an observation relative to its K-nearest neighbors:
 
 <!-- docc-snippet-setup
-let points: [[Double]] = (0..<50).map { i in [Double(i % 5), Double(i / 5)] } + [[40.0, 40.0]]
+var points: [[Double]] = (0..<50).map { (i: Int) -> [Double] in [Double(i % 5), Double(i / 5)] }
+points.append([40.0, 40.0])
 -->
 ```swift
 import SwiftCluster
@@ -93,7 +95,8 @@ print("LOF detected anomalies at indices: \(anomalies)")
 `IsolationForest` recursively partitions feature subspaces using random split hyperplanes. Anomalies require significantly fewer splits to isolate:
 
 <!-- docc-snippet-setup
-let points: [[Double]] = (0..<50).map { i in [Double(i % 5), Double(i / 5)] } + [[40.0, 40.0]]
+var points: [[Double]] = (0..<50).map { (i: Int) -> [Double] in [Double(i % 5), Double(i / 5)] }
+points.append([40.0, 40.0])
 -->
 ```swift
 import SwiftCluster

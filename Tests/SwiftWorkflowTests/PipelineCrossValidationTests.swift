@@ -50,9 +50,12 @@ struct PipelineCrossValidationTests {
     /// 40 rows, two separable classes on `signal`, plus `noise`.
     private func classificationData() throws -> PreparedSupervisedBatch {
         let n = 40
-        let signal = (0..<n).map { i in i < 20 ? -2.0 - Double(i % 5) * 0.1 : 2.0 + Double(i % 5) * 0.1 }
-        let noise = (0..<n).map { sin(Double($0)) }
-        let label = (0..<n).map { $0 < 20 ? 0.0 : 1.0 }
+        let signal: [Double] = (0..<n).map { (i: Int) -> Double in
+            let offset: Double = Double(i % 5) * 0.1
+            return i < 20 ? -2.0 - offset : 2.0 + offset
+        }
+        let noise: [Double] = (0..<n).map { (i: Int) -> Double in sin(Double(i)) }
+        let label: [Double] = (0..<n).map { (i: Int) -> Double in i < 20 ? 0.0 : 1.0 }
         return try PreparedSupervisedBatch(
             try PreparedNumericBatch(columnNames: ["signal", "noise", "label"], columns: [signal, noise, label]),
             targetColumn: "label")

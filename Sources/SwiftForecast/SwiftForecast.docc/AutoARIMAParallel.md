@@ -39,7 +39,10 @@ Task 1                  Task 2                  Task 3
 ## Example Usage
 
 <!-- docc-snippet-setup
-let historicalPrices: [Double] = (0..<60).map { 100 + Double($0) * 0.8 + 5 * sin(Double($0) / 3) }
+let historicalPrices: [Double] = (0..<60).map { (t: Int) -> Double in
+    let day: Double = Double(t)
+    return 100 + day * 0.8 + 5 * sin(day / 3)
+}
 -->
 ```swift
 import SwiftForecast

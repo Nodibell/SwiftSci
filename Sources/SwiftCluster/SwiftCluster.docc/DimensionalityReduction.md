@@ -30,9 +30,10 @@ Principal Component Analysis finds orthogonal projection axes (principal compone
 ### Fitting and Transforming
 
 <!-- docc-snippet-article-setup
-let featureMatrix: [[Double]] = (0..<60).map { i in
-    let t = Double(i) / 10
-    return [t, 2 * t + 0.1 * sin(t), cos(t), 0.5 * t]
+let featureMatrix: [[Double]] = (0..<60).map { (i: Int) -> [Double] in
+    let t: Double = Double(i) / 10
+    let wave: Double = 2 * t + 0.1 * sin(t)
+    return [t, wave, cos(t), 0.5 * t]
 }
 -->
 ```swift
@@ -79,7 +80,7 @@ for (index, ratio) in (await pca.explainedVarianceRatio ?? []).enumerated() {
 When factorizing large matrices where $k \ll \min(M, N)$, full deterministic LAPACK SVD ($O(M N \cdot \min(M, N))$) can be compute-intensive. ``RandomizedSVD`` computes an approximate rank-$k$ factorization $X \approx U \cdot \text{diag}(S) \cdot V^T$ with sketching cost $O(M N l (q + 1))$ where $l = \min(\min(M, N), k + p)$ (plus QR and small $l \times N$ SVD); approximation quality depends on the matrix's singular-value decay, oversampling `nOversamples` (`p`), and power iterations `nPowerIter` (`q`):
 
 <!-- docc-snippet-setup
-let largeMatrix: [[Double]] = (0..<200).map { i in (0..<50).map { j in sin(Double(i * j) / 100) } }
+let largeMatrix: [[Double]] = (0..<200).map { (i: Int) -> [Double] in (0..<50).map { (j: Int) -> Double in sin(Double(i * j) / 100) } }
 -->
 ```swift
 import SwiftCluster

@@ -24,6 +24,77 @@ public struct ONNXWeightReader {
         return results
     }
 
+    /// Reads the model's `metadata_props` (for example Ultralytics' `names`, `imgsz`, and `task`).
+    /// - Parameter data: Raw `.onnx` binary Protobuf data.
+    /// - Returns: Metadata key-value pairs; empty when the model has none.
+    public static func metadata(data: Data) -> [String: String] {
+        var result: [String: String] = [:]
+        var index = 0
+        while index < data.count {
+            let (fieldNumber, wireType) = readTag(data: data, index: &index)
+            if fieldNumber == 14 && wireType == 2 { // Field 14: metadata_props (StringStringEntryProto)
+                let entry = readBytes(data: data, index: &index)
+                var key = "", value = "", entryIndex = 0
+                while entryIndex < entry.count {
+                    let (entryField, entryWire) = readTag(data: entry, index: &entryIndex)
+                    if (entryField == 1 || entryField == 2) && entryWire == 2 {
+                        let text = String(decoding: readBytes(data: entry, index: &entryIndex), as: UTF8.self)
+                        if entryField == 1 { key = text } else { value = text }
+                    } else {
+                        skipField(wireType: entryWire, data: entry, index: &entryIndex)
+                    }
+                }
+                if !key.isEmpty { result[key] = value }
+            } else {
+                skipField(wireType: wireType, data: data, index: &index)
+            }
+        }
+        return result
+    }
+
+    /// Parses an Ultralytics `names` metadata value (a Python dict literal such as `{0: 'person', 1: "potter's"}`).
+    /// - Parameter literal: The metadata value.
+    /// - Returns: Class names ordered by index, or `nil` when the literal is malformed or indices are not `0..<n`.
+    public static func classNames(fromNamesMetadata literal: String) -> [String]? {
+        var names: [Int: String] = [:]
+        let chars = Array(literal)
+        var i = 0
+        func skipSpaces() { while i < chars.count, chars[i] == " " || chars[i] == "\n" { i += 1 } }
+        skipSpaces()
+        guard i < chars.count, chars[i] == "{" else { return nil }
+        i += 1
+        while true {
+            skipSpaces()
+            if i < chars.count, chars[i] == "}" { break }
+            var digits = ""
+            while i < chars.count, chars[i].isNumber { digits.append(chars[i]); i += 1 }
+            guard let key = Int(digits) else { return nil }
+            skipSpaces()
+            guard i < chars.count, chars[i] == ":" else { return nil }
+            i += 1
+            skipSpaces()
+            guard i < chars.count, chars[i] == "'" || chars[i] == "\"" else { return nil }
+            let quote = chars[i]
+            i += 1
+            var value = ""
+            while i < chars.count, chars[i] != quote {
+                if chars[i] == "\\", i + 1 < chars.count { i += 1 }
+                value.append(chars[i])
+                i += 1
+            }
+            guard i < chars.count else { return nil }
+            i += 1
+            names[key] = value
+            skipSpaces()
+            if i < chars.count, chars[i] == "," { i += 1; continue }
+            skipSpaces()
+            guard i < chars.count, chars[i] == "}" else { return nil }
+            break
+        }
+        guard !names.isEmpty, Set(names.keys) == Set(0..<names.count) else { return nil }
+        return (0..<names.count).map { names[$0]! }
+    }
+
     private static func parseGraph(data: Data, results: inout [String: MLXArray]) {
         var index = 0
         while index < data.count {

@@ -21,6 +21,8 @@ struct YOLOReferenceParityTests {
             let detections: [Detection]
         }
         let onnx: String
+        /// YOLOv8 variant of `onnx` (`n` when absent).
+        let size: YOLOv8Size?
         let confidenceThreshold: Double
         let iouThreshold: Double
         let images: [Image]
@@ -35,6 +37,7 @@ struct YOLOReferenceParityTests {
         let reference = try JSONDecoder().decode(Reference.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
 
         let detector = YOLOv8Detector(
+            scale: .detection(reference.size ?? .n),
             confidenceThreshold: reference.confidenceThreshold,
             iouThreshold: reference.iouThreshold
         )

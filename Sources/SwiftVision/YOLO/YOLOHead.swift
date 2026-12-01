@@ -57,14 +57,27 @@ public class YOLOHead: Module {
     /// - Parameters:
     ///   - numClasses: Target category count (default 80).
     ///   - regMax: Regression bin count (default 16).
-    public init(numClasses: Int = 80, regMax: Int = 16) {
+    public convenience init(numClasses: Int = 80, regMax: Int = 16) {
+        self.init(numClasses: numClasses, regMax: regMax, inputChannels: [64, 128, 256])
+    }
+
+    /// Creates a detection head for neck outputs with the given channel counts (P3, P4, P5).
+    ///
+    /// Branch widths follow Ultralytics `Detect`: regression `max(16, ch0 / 4, 4 × regMax)` and classification
+    /// `max(ch0, min(numClasses, 100))`.
+    /// - Parameters:
+    ///   - numClasses: Number of object classes.
+    ///   - regMax: Distribution Focal Loss bins per box side.
+    ///   - inputChannels: Channels of the P3, P4, and P5 feature maps, e.g. `scale.channels(256)`, `(512)`, `(1024)`.
+    public init(numClasses: Int, regMax: Int = 16, inputChannels: [Int]) {
+        precondition(inputChannels.count == 3, "YOLOHead expects P3, P4, and P5 channel counts")
         self.numClasses = numClasses
         self.regMax = regMax
         self.dflProj = MLXArray(Array(0..<regMax).map { Float($0) })
 
-        let ch = [64, 128, 256]
-        let cReg = 64
-        let cCls = max(numClasses, ch[0])
+        let ch = inputChannels
+        let cReg = max(16, ch[0] / 4, regMax * 4)
+        let cCls = max(ch[0], min(numClasses, 100))
 
         // P3 Branch
         self.cv2_0_0 = ConvBlock(cIn: ch[0], cOut: cReg, k: 3, s: 1)

@@ -67,9 +67,32 @@ let cars = try await neural.detect(imageURL: URL(fileURLWithPath: "street_scene.
 
 ---
 
-## 2. Hardware-Accelerated Letterbox Preprocessing (`vImage`)
+## Model sizes and image classification
 
-`YOLOPreprocessor` uses Apple Accelerate's `vImageScale_PlanarF` with `kvImageHighQualityResampling`, performing aspect-ratio preserving letterboxing with gray (`114/255`) padding:
+`YOLOv8Detector` and `YOLOv8Classifier` support every Ultralytics size (`n`, `s`, `m`, `l`, `x`) through ``YOLOv8Scale``. Pass the scale that matches the exported weights; loading weights of another size throws a shape-mismatch `VisionError`. Classifiers read class names from the ONNX export's metadata.
+
+```swift
+import Foundation
+import SwiftVision
+
+// Detection with a larger model
+let detector = YOLOv8Detector(scale: .detection(.s), confidenceThreshold: 0.25)
+try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8s.onnx"))
+
+// Image classification (`yolo export model=yolov8n-cls.pt format=onnx imgsz=224`)
+let classifier = YOLOv8Classifier(scale: .classification(.n))
+try await classifier.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n-cls.onnx"))
+let prediction = try await classifier.classify(imageURL: URL(fileURLWithPath: "photo.jpg"), topK: 5)
+print("\(prediction.label): \(prediction.confidence)")
+```
+
+Preprocessing reproduces the reference pipelines to within one 8-bit level: detection letterboxing samples like OpenCV `INTER_LINEAR`, and classification resizes the shorter side with Pillow's antialiased bilinear filter before a center crop.
+
+---
+
+## 2. Hardware-Accelerated Letterbox Preprocessing 
+
+`YOLOPreprocessor` performs aspect-ratio preserving letterboxing with gray (`114/255`) padding, sampling like OpenCV `INTER_LINEAR` as Ultralytics does:
 
 ```swift
 import SwiftVision

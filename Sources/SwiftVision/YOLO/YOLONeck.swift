@@ -34,14 +34,22 @@ public class YOLONeck: Module {
     @ModuleInfo public var c2f_n5: C2fBlock   // 384 -> 256, n=1
 
     /// Initializes a new YOLONeck feature pyramid module.
-    public override init() {
+    /// Creates the YOLOv8n neck.
+    public override convenience init() {
+        self.init(scale: .detection(.n))
+    }
+
+    /// Creates a YOLOv8 PANet neck for any Ultralytics scale.
+    /// - Parameter scale: Depth and width multipliers matching the backbone.
+    public init(scale: YOLOv8Scale) {
+        let c = scale.channels, r = scale.repeats
         self.upsample = Upsample(scaleFactor: 2.0, mode: .nearest)
-        self.c2f_p4 = C2fBlock(cIn: 384, cOut: 128, n: 1, shortcut: false)
-        self.c2f_p3 = C2fBlock(cIn: 192, cOut: 64, n: 1, shortcut: false)
-        self.conv_p4 = ConvBlock(cIn: 64, cOut: 64, k: 3, s: 2)
-        self.c2f_n4 = C2fBlock(cIn: 192, cOut: 128, n: 1, shortcut: false)
-        self.conv_p5 = ConvBlock(cIn: 128, cOut: 128, k: 3, s: 2)
-        self.c2f_n5 = C2fBlock(cIn: 384, cOut: 256, n: 1, shortcut: false)
+        self.c2f_p4 = C2fBlock(cIn: c(1024) + c(512), cOut: c(512), n: r(3), shortcut: false)
+        self.c2f_p3 = C2fBlock(cIn: c(512) + c(256), cOut: c(256), n: r(3), shortcut: false)
+        self.conv_p4 = ConvBlock(cIn: c(256), cOut: c(256), k: 3, s: 2)
+        self.c2f_n4 = C2fBlock(cIn: c(256) + c(512), cOut: c(512), n: r(3), shortcut: false)
+        self.conv_p5 = ConvBlock(cIn: c(512), cOut: c(512), k: 3, s: 2)
+        self.c2f_n5 = C2fBlock(cIn: c(512) + c(1024), cOut: c(1024), n: r(3), shortcut: false)
         super.init()
     }
 

@@ -187,17 +187,25 @@ public class YOLOBackbone: Module {
     @ModuleInfo public var b9: SPPFBlock  // 256 -> 256, k=5
 
     /// Initializes a new CSPDarknet YOLOBackbone instance.
-    public override init() {
-        self.b0 = ConvBlock(cIn: 3, cOut: 16, k: 3, s: 2)
-        self.b1 = ConvBlock(cIn: 16, cOut: 32, k: 3, s: 2)
-        self.b2 = C2fBlock(cIn: 32, cOut: 32, n: 1)
-        self.b3 = ConvBlock(cIn: 32, cOut: 64, k: 3, s: 2)
-        self.b4 = C2fBlock(cIn: 64, cOut: 64, n: 2)
-        self.b5 = ConvBlock(cIn: 64, cOut: 128, k: 3, s: 2)
-        self.b6 = C2fBlock(cIn: 128, cOut: 128, n: 2)
-        self.b7 = ConvBlock(cIn: 128, cOut: 256, k: 3, s: 2)
-        self.b8 = C2fBlock(cIn: 256, cOut: 256, n: 1)
-        self.b9 = SPPFBlock(cIn: 256, cOut: 256, k: 5)
+    /// Creates the YOLOv8n backbone.
+    public override convenience init() {
+        self.init(scale: .detection(.n))
+    }
+
+    /// Creates a YOLOv8 detection backbone for any Ultralytics scale (`n`, `s`, `m`, `l`, `x`).
+    /// - Parameter scale: Depth and width multipliers; outputs have `scale.channels(256)`, `(512)`, `(1024)` channels.
+    public init(scale: YOLOv8Scale) {
+        let c = scale.channels, r = scale.repeats
+        self.b0 = ConvBlock(cIn: 3, cOut: c(64), k: 3, s: 2)
+        self.b1 = ConvBlock(cIn: c(64), cOut: c(128), k: 3, s: 2)
+        self.b2 = C2fBlock(cIn: c(128), cOut: c(128), n: r(3))
+        self.b3 = ConvBlock(cIn: c(128), cOut: c(256), k: 3, s: 2)
+        self.b4 = C2fBlock(cIn: c(256), cOut: c(256), n: r(6))
+        self.b5 = ConvBlock(cIn: c(256), cOut: c(512), k: 3, s: 2)
+        self.b6 = C2fBlock(cIn: c(512), cOut: c(512), n: r(6))
+        self.b7 = ConvBlock(cIn: c(512), cOut: c(1024), k: 3, s: 2)
+        self.b8 = C2fBlock(cIn: c(1024), cOut: c(1024), n: r(3))
+        self.b9 = SPPFBlock(cIn: c(1024), cOut: c(1024), k: 5)
         super.init()
     }
 

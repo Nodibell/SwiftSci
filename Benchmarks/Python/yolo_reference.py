@@ -1,12 +1,15 @@
-"""Reference detections for SwiftSci's YOLOv8 parity test (`YOLOReferenceParityTests`).
+"""Reference outputs for SwiftSci's YOLOv8 parity tests (`YOLOReferenceParityTests`).
 
 Runs Ultralytics' own pipeline on an ONNX export and writes the detections that the env-gated Swift test compares
 against `YOLOv8Detector.loadWeights(contentsOf:)` + `detect(imageURL:)`.
 
     pip install ultralytics onnxruntime
     yolo export model=yolov8n.pt format=onnx imgsz=640 opset=12
-    python Benchmarks/Python/yolo_reference.py --onnx yolov8n.onnx --images bus.jpg zidane.jpg --out yolo_reference.json
+    python Benchmarks/Python/yolo_reference.py --onnx yolov8n.onnx --size n --images bus.jpg zidane.jpg --out yolo_reference.json
     SWIFTSCI_YOLO_REFERENCE_JSON=$PWD/yolo_reference.json swift test --filter YOLOReferenceParityTests
+
+Classification (`yolov8n-cls.pt`, `imgsz=224`): pass `--task classify`; the output feeds
+`SWIFTSCI_YOLO_CLS_REFERENCE_JSON`.
 
 Ultralytics YOLOv8 weights are AGPL-3.0. They are used here only as an external test fixture and are never bundled
 with SwiftSci.
@@ -22,10 +25,25 @@ def main() -> None:
     parser.add_argument("--images", nargs="+", required=True, help="Images to run")
     parser.add_argument("--conf", type=float, default=0.25)
     parser.add_argument("--iou", type=float, default=0.45)
+    parser.add_argument("--task", default="detect", choices=["detect", "classify"])
+    parser.add_argument("--size", default="n", choices=["n", "s", "m", "l", "x"], help="YOLOv8 variant of --onnx")
     parser.add_argument("--out", required=True)
     args = parser.parse_args()
 
     from ultralytics import YOLO  # imported lazily so --help works without the dependency
+
+    if args.task == "classify":
+        model = YOLO(args.onnx, task="classify")
+        images = []
+        for image_path in args.images:
+            probs = model.predict(image_path, imgsz=224, verbose=False)[0].probs
+            top5 = [int(i) for i in probs.top5]
+            images.append({"path": str(Path(image_path).resolve()),
+                           "top5": [{"label": model.names[i], "probability": float(probs.data[i])} for i in top5]})
+        payload = {"onnx": str(Path(args.onnx).resolve()), "size": args.size, "images": images}
+        Path(args.out).write_text(json.dumps(payload, indent=2))
+        print(f"Wrote {args.out}: {len(images)} image(s)")
+        return
 
     model = YOLO(args.onnx, task="detect")
     images = []
@@ -46,6 +64,7 @@ def main() -> None:
 
     payload = {
         "onnx": str(Path(args.onnx).resolve()),
+        "size": args.size,
         "confidenceThreshold": args.conf,
         "iouThreshold": args.iou,
         "images": images,

@@ -344,6 +344,8 @@ public actor YOLOv8Detector {
     private let preprocessor: YOLOPreprocessor
     /// Category class label names for predictions.
     public let classLabels: [String]
+    /// Architecture scale (`n`, `s`, `m`, `l`, `x`).
+    public nonisolated let scale: YOLOv8Scale
 
     /// Creates a new YOLOv8 Detector instance.
     /// - Parameters:
@@ -355,11 +357,29 @@ public actor YOLOv8Detector {
         iouThreshold: Double = 0.45,
         classLabels: [String]? = nil
     ) {
+        self.init(scale: .detection(.n), confidenceThreshold: confidenceThreshold, iouThreshold: iouThreshold,
+                  classLabels: classLabels)
+    }
+
+    /// Creates a YOLOv8 detector of any Ultralytics size.
+    /// - Parameters:
+    ///   - scale: Architecture scale, e.g. `.detection(.s)`; it must match the weights you load.
+    ///   - confidenceThreshold: Confidence threshold filter.
+    ///   - iouThreshold: Non-Maximum Suppression IoU threshold.
+    ///   - classLabels: Optional custom class names (defaults to 80 COCO classes).
+    public init(
+        scale: YOLOv8Scale,
+        confidenceThreshold: Double = 0.25,
+        iouThreshold: Double = 0.45,
+        classLabels: [String]? = nil
+    ) {
+        self.scale = scale
         self.confidenceThreshold = confidenceThreshold
         self.iouThreshold = iouThreshold
-        self.backbone = YOLOBackbone()
-        self.neck = YOLONeck()
-        self.head = YOLOHead(numClasses: classLabels?.count ?? 80)
+        self.backbone = YOLOBackbone(scale: scale)
+        self.neck = YOLONeck(scale: scale)
+        self.head = YOLOHead(numClasses: classLabels?.count ?? 80,
+                             inputChannels: [scale.channels(256), scale.channels(512), scale.channels(1024)])
         self.preprocessor = YOLOPreprocessor(targetWidth: 640, targetHeight: 640)
         // Inference only: BatchNorm must use running statistics and must not update them while detecting.
         backbone.train(false)

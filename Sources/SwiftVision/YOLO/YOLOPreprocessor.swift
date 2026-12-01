@@ -4,8 +4,8 @@ import Accelerate.vImage
 import MLX
 
 /// Letterbox image preprocessor for YOLOv8 neural network inference.
-/// Preserves aspect ratio, resizes using Apple Accelerate `vImageScale_PlanarF` high-performance
-/// bilinear resampling, pads with gray `(114, 114, 114)` pixels, and normalizes to `[0, 1]` tensor shape `[1, 640, 640, 3]`.
+/// Preserves aspect ratio, resizes with the same two-tap bilinear sampling as OpenCV's `INTER_LINEAR` (the Ultralytics
+/// letterbox), pads with gray `(114, 114, 114)` pixels, and normalizes to `[0, 1]` tensor shape `[1, 640, 640, 3]`.
 public struct YOLOPreprocessor: Sendable {
     /// Target image tensor width in pixels (default 640).
     public let targetWidth: Int
@@ -64,9 +64,9 @@ public struct YOLOPreprocessor: Sendable {
             var gDst = [Float](repeating: 0, count: newW * newH)
             var bDst = [Float](repeating: 0, count: newW * newH)
             
-            scalePlanar(src: &rSrc, srcW: image.width, srcH: image.height, dst: &rDst, dstW: newW, dstH: newH)
-            scalePlanar(src: &gSrc, srcW: image.width, srcH: image.height, dst: &gDst, dstW: newW, dstH: newH)
-            scalePlanar(src: &bSrc, srcW: image.width, srcH: image.height, dst: &bDst, dstW: newW, dstH: newH)
+            rDst = ImageResampling.resizeLinear(rSrc, width: image.width, height: image.height, toWidth: newW, toHeight: newH)
+            gDst = ImageResampling.resizeLinear(gSrc, width: image.width, height: image.height, toWidth: newW, toHeight: newH)
+            bDst = ImageResampling.resizeLinear(bSrc, width: image.width, height: image.height, toWidth: newW, toHeight: newH)
             
             // Scatter into letterboxed NHWC buffer
             for ty in 0..<newH {
@@ -88,7 +88,7 @@ public struct YOLOPreprocessor: Sendable {
             }
             
             var dstPlanar = [Float](repeating: 0, count: newW * newH)
-            scalePlanar(src: &srcPlanar, srcW: image.width, srcH: image.height, dst: &dstPlanar, dstW: newW, dstH: newH)
+            dstPlanar = ImageResampling.resizeLinear(srcPlanar, width: image.width, height: image.height, toWidth: newW, toHeight: newH)
             
             // Scatter grayscale into 3-channel letterbox buffer
             for ty in 0..<newH {
@@ -107,24 +107,5 @@ public struct YOLOPreprocessor: Sendable {
         return MLXArray(buffer, [1, targetHeight, targetWidth, 3])
     }
     
-    private func scalePlanar(src: inout [Float], srcW: Int, srcH: Int, dst: inout [Float], dstW: Int, dstH: Int) {
-        src.withUnsafeMutableBufferPointer { srcPtr in
-            dst.withUnsafeMutableBufferPointer { dstPtr in
-                var srcBuffer = vImage_Buffer(
-                    data: srcPtr.baseAddress,
-                    height: vImagePixelCount(srcH),
-                    width: vImagePixelCount(srcW),
-                    rowBytes: srcW * MemoryLayout<Float>.stride
-                )
-                var dstBuffer = vImage_Buffer(
-                    data: dstPtr.baseAddress,
-                    height: vImagePixelCount(dstH),
-                    width: vImagePixelCount(dstW),
-                    rowBytes: dstW * MemoryLayout<Float>.stride
-                )
-                _ = vImageScale_PlanarF(&srcBuffer, &dstBuffer, nil, vImage_Flags(kvImageHighQualityResampling))
-            }
-        }
-    }
 }
 

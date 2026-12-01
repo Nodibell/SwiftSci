@@ -197,8 +197,8 @@ public class YOLOHead: Module {
             if let b = loader.get("\(srcPfx).conv.bias") { params["\(dstName).conv.bias"] = b }
             if let w = loader.get("\(srcPfx).bn.weight") { params["\(dstName).bn.weight"] = w }
             if let b = loader.get("\(srcPfx).bn.bias") { params["\(dstName).bn.bias"] = b }
-            if let rm = loader.get("\(srcPfx).bn.running_mean") { params["\(dstName).bn.runningMean"] = rm }
-            if let rv = loader.get("\(srcPfx).bn.running_var") { params["\(dstName).bn.runningVar"] = rv }
+            if let rm = loader.get("\(srcPfx).bn.running_mean") { params["\(dstName).bn.running_mean"] = rm }
+            if let rv = loader.get("\(srcPfx).bn.running_var") { params["\(dstName).bn.running_var"] = rv }
         }
 
         func mapConv2d(srcPfx: String, dstName: String) {

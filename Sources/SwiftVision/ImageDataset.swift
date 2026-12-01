@@ -361,6 +361,10 @@ public actor YOLOv8Detector {
         self.neck = YOLONeck()
         self.head = YOLOHead(numClasses: classLabels?.count ?? 80)
         self.preprocessor = YOLOPreprocessor(targetWidth: 640, targetHeight: 640)
+        // Inference only: BatchNorm must use running statistics and must not update them while detecting.
+        backbone.train(false)
+        neck.train(false)
+        head.train(false)
         self.classLabels = classLabels ?? [
             "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light",
             "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
@@ -377,9 +381,20 @@ public actor YOLOv8Detector {
     /// Binds pre-trained model weights into the neural network layers.
     /// - Parameter loader: Mapped tensor weight loader.
     public func loadWeights(_ loader: YOLOWeightLoader) {
-        backbone.loadWeights(from: loader, prefix: "model")
-        neck.loadWeights(from: loader, prefix: "model")
-        head.loadWeights(from: loader, prefix: "model.22")
+        // Lenient by contract: missing tensors keep their current values. Fused exports are unfolded into BatchNorm
+        // and parameters this architecture does not have are skipped instead of trapping inside MLXNN.
+        let components: [(module: Module, params: [String: MLXArray])] = [
+            (backbone, backbone.weightParameters(from: loader, prefix: "model")),
+            (neck, neck.weightParameters(from: loader, prefix: "model")),
+            (head, head.weightParameters(from: loader, prefix: "model.22")),
+        ]
+        for component in components {
+            let current = Dictionary(uniqueKeysWithValues: component.module.parameters().flattened())
+            let known = Self.foldingFusedConvBias(component.params, into: current).filter { current[$0.key] != nil }
+            if !known.isEmpty {
+                component.module.update(parameters: NestedDictionary.unflattened(known))
+            }
+        }
     }
 
     /// Loads and validates pretrained weights from an Ultralytics YOLOv8 ONNX export (`yolo export format=onnx`).
@@ -431,21 +446,55 @@ public actor YOLOv8Detector {
                 "(\(loader.weights.count) tensors in checkpoint).")
         }
         var mismatches: [String] = []
+        var unknown: [String] = []
+        var resolved: [(module: Module, params: [String: MLXArray])] = []
         for component in components {
             let current = Dictionary(uniqueKeysWithValues: component.module.parameters().flattened())
-            for (key, value) in component.params.sorted(by: { $0.key < $1.key }) {
-                if let existing = current[key], existing.shape != value.shape {
+            let params = Self.foldingFusedConvBias(component.params, into: current)
+            for (key, value) in params.sorted(by: { $0.key < $1.key }) {
+                guard let existing = current[key] else {
+                    unknown.append("\(component.name) \(key)")
+                    continue
+                }
+                if existing.shape != value.shape {
                     mismatches.append("\(component.name) \(key): expected \(existing.shape), got \(value.shape)")
                 }
             }
+            resolved.append((component.module, params))
+        }
+        guard unknown.isEmpty else {
+            throw VisionError.invalidInput(
+                "YOLOv8 weights contain parameters this architecture does not have (\(unknown.count)): " +
+                unknown.prefix(5).joined(separator: "; "))
         }
         guard mismatches.isEmpty else {
             throw VisionError.invalidInput(
                 "YOLOv8 weight shape mismatch (\(mismatches.count)): " + mismatches.prefix(5).joined(separator: "; "))
         }
-        for component in components {
+        for component in resolved {
             component.module.update(parameters: NestedDictionary.unflattened(component.params))
         }
+    }
+
+    /// Exported checkpoints (Ultralytics ONNX) fuse BatchNorm into the convolution, shipping `X.conv.bias` without
+    /// `X.bn.*`. A `ConvBlock` has a bias-free convolution followed by BatchNorm, so the fused bias is expressed as an
+    /// identity BatchNorm: `weight = 1`, `bias = conv.bias`, `running_mean = 0`, `running_var = 1 − eps`, which yields
+    /// `conv(x) + bias` up to Float32 rounding.
+    static func foldingFusedConvBias(_ params: [String: MLXArray], into current: [String: MLXArray]) -> [String: MLXArray] {
+        var result = params
+        for (key, bias) in params where key.hasSuffix(".conv.bias") && current[key] == nil {
+            let block = String(key.dropLast(".conv.bias".count))
+            let bn = block + ".bn."
+            guard current[bn + "weight"] != nil, current[bn + "running_var"] != nil,
+                  params[bn + "weight"] == nil, params[bn + "bias"] == nil else { continue }
+            let eps: Float = 1e-3   // ConvBlock's BatchNorm epsilon
+            result[key] = nil
+            result[bn + "weight"] = MLXArray.ones(bias.shape, dtype: .float32)
+            result[bn + "bias"] = bias.asType(.float32)
+            result[bn + "running_mean"] = MLXArray.zeros(bias.shape, dtype: .float32)
+            result[bn + "running_var"] = MLXArray.full(bias.shape, values: MLXArray(1 - eps))
+        }
+        return result
     }
 
     /// Detects object bounding boxes in an input image dataset using real neural network forward pass.

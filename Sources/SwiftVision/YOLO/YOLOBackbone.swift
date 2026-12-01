@@ -232,32 +232,15 @@ public class YOLOBackbone: Module {
     /// Maps checkpoint tensors under `prefix` to this module's parameter paths without applying them.
     func weightParameters(from loader: YOLOWeightLoader, prefix: String) -> [String: MLXArray] {
         var params: [String: MLXArray] = [:]
-        for i in 0...9 {
-            let pfx = "\(prefix).\(i)"
-            let bName = "b\(i)"
-            if let w = loader.get("\(pfx).conv.weight") { params["\(bName).conv.weight"] = w }
-            if let b = loader.get("\(pfx).conv.bias") { params["\(bName).conv.bias"] = b }
-            if let w = loader.get("\(pfx).bn.weight") { params["\(bName).bn.weight"] = w }
-            if let b = loader.get("\(pfx).bn.bias") { params["\(bName).bn.bias"] = b }
-            if let rm = loader.get("\(pfx).bn.running_mean") { params["\(bName).bn.runningMean"] = rm }
-            if let rv = loader.get("\(pfx).bn.running_var") { params["\(bName).bn.runningVar"] = rv }
-
-            if let w = loader.get("\(pfx).cv1.conv.weight") { params["\(bName).cv1.conv.weight"] = w }
-            if let w = loader.get("\(pfx).cv1.bn.weight") { params["\(bName).cv1.bn.weight"] = w }
-            if let b = loader.get("\(pfx).cv1.bn.bias") { params["\(bName).cv1.bn.bias"] = b }
-            if let w = loader.get("\(pfx).cv2.conv.weight") { params["\(bName).cv2.conv.weight"] = w }
-            if let w = loader.get("\(pfx).cv2.bn.weight") { params["\(bName).cv2.bn.weight"] = w }
-            if let b = loader.get("\(pfx).cv2.bn.bias") { params["\(bName).cv2.bn.bias"] = b }
-
-            for mIdx in 0..<10 {
-                if let w = loader.get("\(pfx).m.\(mIdx).cv1.conv.weight") { params["\(bName).bottleneckList.\(mIdx).cv1.conv.weight"] = w }
-                if let w = loader.get("\(pfx).m.\(mIdx).cv1.bn.weight") { params["\(bName).bottleneckList.\(mIdx).cv1.bn.weight"] = w }
-                if let b = loader.get("\(pfx).m.\(mIdx).cv1.bn.bias") { params["\(bName).bottleneckList.\(mIdx).cv1.bn.bias"] = b }
-                if let w = loader.get("\(pfx).m.\(mIdx).cv2.conv.weight") { params["\(bName).bottleneckList.\(mIdx).cv2.conv.weight"] = w }
-                if let w = loader.get("\(pfx).m.\(mIdx).cv2.bn.weight") { params["\(bName).bottleneckList.\(mIdx).cv2.bn.weight"] = w }
-                if let b = loader.get("\(pfx).m.\(mIdx).cv2.bn.bias") { params["\(bName).bottleneckList.\(mIdx).cv2.bn.bias"] = b }
-            }
+        for index in [0, 1, 3, 5, 7] {   // strided ConvBlocks
+            loader.mapConvBlock("\(prefix).\(index)", to: "b\(index)", into: &params)
         }
+        for index in [2, 4, 6, 8] {      // C2f blocks
+            loader.mapC2f("\(prefix).\(index)", to: "b\(index)", into: &params)
+        }
+        // SPPF (cv1, cv2; the max-pool has no parameters)
+        loader.mapConvBlock("\(prefix).9.cv1", to: "b9.cv1", into: &params)
+        loader.mapConvBlock("\(prefix).9.cv2", to: "b9.cv2", into: &params)
         return params
     }
 }

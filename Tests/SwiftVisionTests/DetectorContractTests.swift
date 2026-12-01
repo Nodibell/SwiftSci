@@ -125,4 +125,67 @@ struct DetectorContractTests {
             try await detector.loadWeights(contentsOf: dir.appendingPathComponent("absent.onnx"))
         }
     }
+
+    // MARK: - Exported (fused) checkpoints
+
+    @Test("A fused conv bias becomes an identity BatchNorm carrying the bias")
+    func fusedBiasFolding() {
+        let current: [String: MLXArray] = [
+            "b0.conv.weight": MLXArray.zeros([2, 3, 3, 3]),
+            "b0.bn.weight": MLXArray.zeros([2]), "b0.bn.bias": MLXArray.zeros([2]),
+            "b0.bn.running_mean": MLXArray.zeros([2]), "b0.bn.running_var": MLXArray.zeros([2]),
+        ]
+        let folded = YOLOv8Detector.foldingFusedConvBias(
+            ["b0.conv.weight": MLXArray.ones([2, 3, 3, 3]), "b0.conv.bias": MLXArray([0.5, -1.5] as [Float])],
+            into: current)
+        #expect(folded["b0.conv.bias"] == nil)
+        #expect(folded["b0.bn.bias"]?.asArray(Float.self) == [0.5, -1.5])
+        #expect(folded["b0.bn.weight"]?.asArray(Float.self) == [1, 1])
+        #expect(folded["b0.bn.running_mean"]?.asArray(Float.self) == [0, 0])
+        let variance = folded["b0.bn.running_var"]!.asArray(Float.self)
+        #expect(variance.allSatisfy { abs(($0 + 1e-3).squareRoot() - 1) < 1e-6 })
+    }
+
+    /// Ultralytics YOLOv8n checkpoint names for one fused ConvBlock.
+    private func fusedConv(_ name: String, _ shapes: [String: [Int]], into weights: inout [String: MLXArray],
+                           module: [String: MLXArray], destination: String) {
+        guard let w = module["\(destination).conv.weight"] else { return }
+        weights["\(name).conv.weight"] = MLXArray.zeros(w.shape)
+        weights["\(name).conv.bias"] = MLXArray.zeros([w.dim(0)])
+    }
+
+    @Test("Backbone and neck mappers cover every parameter of a fused YOLOv8n checkpoint")
+    func mapperCoverage() {
+        let backbone = YOLOBackbone()
+        let neck = YOLONeck()
+        let bParams = Dictionary(uniqueKeysWithValues: backbone.parameters().flattened())
+        let nParams = Dictionary(uniqueKeysWithValues: neck.parameters().flattened())
+        var weights: [String: MLXArray] = [:]
+        func c2f(_ src: String, _ dst: String, _ module: [String: MLXArray], bottlenecks: Int) {
+            fusedConv("\(src).cv1", [:], into: &weights, module: module, destination: "\(dst).cv1")
+            fusedConv("\(src).cv2", [:], into: &weights, module: module, destination: "\(dst).cv2")
+            for m in 0..<bottlenecks {
+                fusedConv("\(src).m.\(m).cv1", [:], into: &weights, module: module, destination: "\(dst).bottleneckList.\(m).cv1")
+                fusedConv("\(src).m.\(m).cv2", [:], into: &weights, module: module, destination: "\(dst).bottleneckList.\(m).cv2")
+            }
+        }
+        for i in [0, 1, 3, 5, 7] { fusedConv("model.\(i)", [:], into: &weights, module: bParams, destination: "b\(i)") }
+        c2f("model.2", "b2", bParams, bottlenecks: 1)
+        c2f("model.4", "b4", bParams, bottlenecks: 2)
+        c2f("model.6", "b6", bParams, bottlenecks: 2)
+        c2f("model.8", "b8", bParams, bottlenecks: 1)
+        fusedConv("model.9.cv1", [:], into: &weights, module: bParams, destination: "b9.cv1")
+        fusedConv("model.9.cv2", [:], into: &weights, module: bParams, destination: "b9.cv2")
+        for (i, name) in [(12, "c2f_p4"), (15, "c2f_p3"), (18, "c2f_n4"), (21, "c2f_n5")] {
+            c2f("model.\(i)", name, nParams, bottlenecks: 1)
+        }
+        fusedConv("model.16", [:], into: &weights, module: nParams, destination: "conv_p4")
+        fusedConv("model.19", [:], into: &weights, module: nParams, destination: "conv_p5")
+        let loader = YOLOWeightLoader(weights: weights)
+
+        let mappedBackbone = YOLOv8Detector.foldingFusedConvBias(backbone.weightParameters(from: loader, prefix: "model"), into: bParams)
+        let mappedNeck = YOLOv8Detector.foldingFusedConvBias(neck.weightParameters(from: loader, prefix: "model"), into: nParams)
+        #expect(Set(mappedBackbone.keys) == Set(bParams.keys), "unloaded: \(Set(bParams.keys).subtracting(mappedBackbone.keys).sorted().prefix(5))")
+        #expect(Set(mappedNeck.keys) == Set(nParams.keys), "unloaded: \(Set(nParams.keys).subtracting(mappedNeck.keys).sorted().prefix(5))")
+    }
 }

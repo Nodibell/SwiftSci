@@ -95,6 +95,78 @@ public struct NeuralObjectDetector: Sendable {
         }
     }
 
+    // MARK: - Class-Filtered Detection
+
+    /// Detects objects in an image file and keeps only boxes whose `classLabel` is in `targetClasses`.
+    ///
+    /// Use this when the task defines its own label set, for example to drop `person` boxes from
+    /// ``Engine/systemVision`` on a `car`-only dataset. Matching is exact and case-sensitive.
+    /// - Parameters:
+    ///   - imageURL: Local file URL to the target image.
+    ///   - targetClasses: Labels to keep; `nil` keeps every box and an empty set keeps none.
+    /// - Throws: `VisionError.invalidInput` if the image cannot be read or processed.
+    /// - Returns: Detected boxes restricted to `targetClasses`.
+    public func detect(imageURL: URL, targetClasses: Set<String>?) async throws -> [BoundingBox] {
+        Self.filter(try await detect(imageURL: imageURL), to: targetClasses)
+    }
+
+    /// Detects objects in an in-memory image and keeps only boxes whose `classLabel` is in `targetClasses`.
+    /// - Parameters:
+    ///   - image: Source image dataset.
+    ///   - targetClasses: Labels to keep; `nil` keeps every box and an empty set keeps none.
+    /// - Throws: `VisionError.invalidInput` if image dimensions are non-positive.
+    /// - Returns: Detected boxes restricted to `targetClasses`.
+    public func detect(image: ImageDataset, targetClasses: Set<String>?) async throws -> [BoundingBox] {
+        Self.filter(try await detect(image: image), to: targetClasses)
+    }
+
+    /// Evaluates detection on an annotated dataset after restricting predictions to `targetClasses`.
+    ///
+    /// Predictions outside `targetClasses` are removed before matching, so they no longer count as false positives.
+    /// Ground truth is not filtered. Pass the dataset's own class names, for example
+    /// `Set(dataset.flatMap { $0.groundTruth.map(\.classLabel) })` or the names from `data.yaml`.
+    /// - Parameters:
+    ///   - dataset: Array of paired image URLs and ground-truth bounding boxes.
+    ///   - targetClasses: Labels to keep; `nil` keeps every prediction.
+    /// - Throws: An error if inference fails on any image.
+    /// - Returns: `DetectionMetrics` including mAP@50, mAP@50:95, and mean IoU.
+    public func evaluate(
+        dataset: [(imageURL: URL, groundTruth: [BoundingBox])],
+        targetClasses: Set<String>?
+    ) async throws -> DetectionMetrics {
+        var allPredictions: [[BoundingBox]] = []
+        var allGroundTruths: [[BoundingBox]] = []
+        allPredictions.reserveCapacity(dataset.count)
+        allGroundTruths.reserveCapacity(dataset.count)
+        for pair in dataset {
+            allPredictions.append(try await detect(imageURL: pair.imageURL, targetClasses: targetClasses))
+            allGroundTruths.append(pair.groundTruth)
+        }
+        return try ObjectDetectionEvaluator.evaluate(
+            predictions: allPredictions,
+            groundTruths: allGroundTruths,
+            iouThreshold: 0.50
+        )
+    }
+
+    /// Evaluates detection on YOLO dataset samples (including negative images) after restricting predictions.
+    /// - Parameters:
+    ///   - samples: Samples from ``YOLOAnnotationParser/parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)``.
+    ///   - targetClasses: Labels to keep; `nil` keeps every prediction.
+    /// - Throws: An error if inference fails on any image.
+    /// - Returns: `DetectionMetrics` including mAP@50, mAP@50:95, and mean IoU.
+    public func evaluate(samples: [YOLODatasetSample], targetClasses: Set<String>?) async throws -> DetectionMetrics {
+        try await evaluate(
+            dataset: samples.map { (imageURL: $0.imageURL, groundTruth: $0.groundTruth) },
+            targetClasses: targetClasses
+        )
+    }
+
+    static func filter(_ boxes: [BoundingBox], to targetClasses: Set<String>?) -> [BoundingBox] {
+        guard let targetClasses else { return boxes }
+        return boxes.filter { targetClasses.contains($0.classLabel) }
+    }
+
     // MARK: - Empirical Dataset Evaluation (mAP@50)
 
     /// Evaluates object detection performance across an annotated dataset, returning empirical mAP@50.

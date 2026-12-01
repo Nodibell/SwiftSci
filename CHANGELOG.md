@@ -4,6 +4,42 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - 3.15.0
+
+### Added
+
+- **YOLO dataset samples, sampling cap & stratified splits (`G-054`)**: `YOLOAnnotationParser.parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)` returns `YOLODatasetSample` values with `labelURL`, `hasLabelFile`, and `isNegativeExample`, so empty `.txt` background images are distinguished from images without a label file. `maxImages` draws a seeded uniform sample before any annotation file is read. `YOLOAnnotationParser.splitDataset(_:validationFraction:seed:)` returns a deterministic `YOLODatasetSplit` stratified by positive, negative, and unannotated images. `parseDataset(imagesDirectory:labelsDirectory:classLabels:)` output is unchanged.
+- **Detector class filtering (`G-055`)**: `NeuralObjectDetector.detect(imageURL:targetClasses:)`, `detect(image:targetClasses:)`, `evaluate(dataset:targetClasses:)`, and `evaluate(samples:targetClasses:)` keep only boxes whose label is in `targetClasses` (`nil` keeps all), so off-domain detections such as `person` on a `car` dataset are dropped before mAP evaluation.
+- **Validated YOLOv8 weight loading (`G-055`)**: `YOLOv8Detector.loadWeights(contentsOf:)` loads an ONNX export, converts convolution kernels from ONNX `[out, in, kH, kW]` to MLX `[out, kH, kW, in]`, and throws `VisionError.invalidInput` instead of keeping random weights when the backbone, neck, or head receives no tensors or any tensor shape mismatches. `YOLOv8Detector.loadWeights(validating:)` applies the same checks to a `YOLOWeightLoader`. Nothing is applied unless every check passes. SwiftSci still does not bundle pretrained YOLO weights.
+
+### Changed
+
+- **Polynomial path-dependent `TreeSHAP` (`G-058`)**: `TreeSHAP` now solves every finite tree exactly with Lundberg's path-tracking recursion (`extend`/`unwind`) in `O(T · L · D²)`, replacing `2^K` coalition enumeration (`K ≤ 12`) and the seeded `2,048`-permutation Monte Carlo fallback (`K > 12`). Wide one-hot encoded forests no longer hang. Applies to `DecisionTreeClassifier`, `DecisionTreeRegressor`, `RandomForestClassifier`, `RandomForestRegressor`, `GradientBoostedTreesRegressor`, per-class probability explanations, and both `TreeNodeWeighting` modes. No public symbols were added, removed, or changed.
+- **Generation memory (`G-056`)**: `KVCache` stores four-dimensional attention keys and values in buffers that grow in `256`-token blocks instead of concatenating the full history on every step (amortized `O(T)` instead of `O(T²)` copying). `keys`, `values`, `count`, and the tensors returned by `update(keys:values:axis:)` are unchanged; other layouts still concatenate. `TransformerDecoder` generation releases MLX's buffer cache after prefill, every `256` decoded tokens, and at the end of generation, wraps each decoding step in `autoreleasepool`, and prefills in `512`-token chunks instead of `2048`. `Sampler` finds the top-K threshold by partial selection instead of a full sort and masks with a broadcast `-inf` scalar instead of `[vocab_size]` tensors; masked logits are identical to `3.14.0`.
+- **Model loading memory (`G-057`)**: `TransformerDecoder` allocates `posEmbedding` with `maxSeqLen` rows only for learned absolute positions; RoPE models now get an empty `[0, hiddenDim]` table instead of a random `maxSeqLen × hiddenDim` tensor that loading materialized. `SafeTensorsParser` reads the header and tensor payloads through slices of the memory-mapped file instead of `subdata(in:)` heap copies.
+
+### Fixed
+
+- **`Sampler` no longer modifies the caller's logits**: with a repetition penalty, `Sampler.sample(logits:config:pastTokens:)` wrote penalized values into a one-dimensional `logits` argument because `MLXArray` has reference semantics. The penalty is now applied to a new array.
+- **SwiftVision DocC**: the YOLO article used a nonexistent `YOLOv8Detector(weightsURL:)`, `detect(imageURL:confidenceThreshold:iouThreshold:)`, `YOLOPreprocessor.preprocess(imageURL:targetSize:)`, and `ImageDataset(directoryURL:targetSize:normalize:)`; examples now use the real APIs.
+- **SwiftExplain DocC**: `ModelInterpretability` now describes the exact `O(T · L · D²)` algorithm.
+- **Package manifest warnings**: `SwiftLLM` excludes the reference copy `Kernels/QuantizedGEMM.metal` (the quantized kernel is compiled from inline source), and `SwiftWorkflow` declares `SwiftWorkflow.docc` as a resource like the other modules, removing two "unhandled file" warnings.
+- **SwiftLLM DocC**: generation examples used a nonexistent `KVCache(config:)`, `TransformerDecoder(config:)`, `forward(tokens:cache:isPrefill:)`, `LLMConfig.llama3_8B`, and `RoPEEmbedding` `positionOffset`, and decoded the last prompt token twice; examples now use `TransformerDecoder.load(directory:)`, `forward(_:caches:offset:)`, and `KVCache.count` as the position offset.
+
+### Changed behavior
+
+- For trees that split on more than `12` distinct features, `TreeSHAP` attributions are now exact instead of Monte Carlo approximations, so they differ from `3.14.0` output. Results for trees with `K ≤ 12` are unchanged up to floating-point rounding.
+- `TreeSHAP.isExact(tree:numFeatures:)` now returns `true` for every non-empty tree.
+- `TreeSHAP.maxExactFeatures`, `TreeSHAP.approximationSamples`, and `permutationSeed` are retained for source compatibility but no longer affect results.
+- `TransformerDecoder.posEmbedding.weight` has shape `[0, hiddenDim]` for RoPE architectures (it was never read for them).
+- `KVCache.keys` and `KVCache.values` are now computed properties (still read-only to clients).
+
+### Known limitations
+
+- Peak-memory reductions from `G-056` / `G-057` and the `TreeSHAP` speed-up have not yet been measured against `3.14.0` on AC power.
+- `YOLOv8Detector.loadWeights(contentsOf:)` is verified with synthetic ONNX files only, not with a real Ultralytics export.
+- `G-041` (trainable object detector) is a design proposal only: see `Documentation/Design/G-041-TrainableObjectDetector.md`.
+
 ## [3.14.0] - 2026-11-27
 
 ### Added & Fixed

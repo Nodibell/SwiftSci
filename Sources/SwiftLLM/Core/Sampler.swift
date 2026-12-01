@@ -21,6 +21,29 @@ public struct Sampler: Sendable {
         config: SamplingConfiguration,
         pastTokens: [Int] = []
     ) -> Int {
+        switch filtered(logits: logits, config: config, pastTokens: pastTokens) {
+        case .greedy(let token):
+            return token
+        case .logits(let filteredLogits):
+            // 5. Sample from the categorical distribution
+            return MLXRandom.categorical(filteredLogits).item(Int.self)
+        }
+    }
+
+    /// Result of the deterministic part of the sampling pipeline.
+    enum FilterResult {
+        /// Greedy decoding (`temperature == 0`) selected this token.
+        case greedy(Int)
+        /// Temperature-scaled logits with top-K / top-P exclusions set to `-inf`, ready for categorical sampling.
+        case logits(MLXArray)
+    }
+
+    /// Applies repetition penalty, temperature, top-K and top-P without drawing a random sample.
+    static func filtered(
+        logits: MLXArray,
+        config: SamplingConfiguration,
+        pastTokens: [Int]
+    ) -> FilterResult {
         var filteredLogits = logits.ndim > 1 ? logits.squeezed() : logits
         if filteredLogits.dtype == .float64 {
             filteredLogits = filteredLogits.asType(.float32)
@@ -36,6 +59,9 @@ public struct Sampler: Sendable {
                 let pastLogits = filteredLogits[idx]
                 let penalty = MLXArray(config.repetitionPenalty)
                 let penalized = MLX.where(pastLogits .> 0, pastLogits / penalty, pastLogits * penalty)
+                // `MLXArray` has reference semantics and subscript assignment rebinds the receiver, so write into
+                // a fresh handle: a 1-D `logits` argument would otherwise be modified in the caller.
+                filteredLogits = filteredLogits[0...]
                 filteredLogits[idx] = penalized
             }
         }
@@ -43,7 +69,7 @@ public struct Sampler: Sendable {
         // 2. Temperature:
         if config.temperature == 0.0 {
             // Greedy search: return argmax
-            return MLX.argMax(filteredLogits, keepDims: false).item(Int.self)
+            return .greedy(MLX.argMax(filteredLogits, keepDims: false).item(Int.self))
         }
 
         if config.temperature != 1.0 {
@@ -53,12 +79,14 @@ public struct Sampler: Sendable {
         let vocabSize = filteredLogits.shape[0]
 
         // 3. Top-K Masking (on logits before softmax):
+        // A broadcast scalar replaces full `[vocab_size]` -inf tensors in the masks below (G-056).
+        let negativeInfinity = MLXArray(-Float.infinity)
         if config.topK > 0 && config.topK < vocabSize {
-            let sortedLogits = MLX.sorted(filteredLogits)
+            // Partial selection (O(V)) yields the same k-th largest value as a full sort.
             let thresholdIndex = vocabSize - config.topK
-            let threshold = sortedLogits[thresholdIndex]
+            let threshold = MLX.partitioned(filteredLogits, kth: thresholdIndex)[thresholdIndex]
             let mask = MLX.greaterEqual(filteredLogits, threshold)
-            filteredLogits = MLX.where(mask, filteredLogits, MLX.full(filteredLogits.shape, values: -Float.infinity))
+            filteredLogits = MLX.where(mask, filteredLogits, negativeInfinity)
         }
 
         // 4. Top-P (Nucleus) Masking (on logits before softmax):
@@ -74,12 +102,10 @@ public struct Sampler: Sendable {
 
             let maskOriginal = MLX.zeros(filteredLogits.shape, dtype: .bool)
             maskOriginal[sortedIndices] = shiftedMask
-            filteredLogits = MLX.where(maskOriginal, MLX.full(filteredLogits.shape, values: -Float.infinity), filteredLogits)
+            filteredLogits = MLX.where(maskOriginal, negativeInfinity, filteredLogits)
         }
 
-        // 5. Sample from the categorical distribution
-        let sampled = MLXRandom.categorical(filteredLogits)
-        return sampled.item(Int.self)
+        return .logits(filteredLogits)
     }
 
     /// Samples a token ID from logits using LLMOptions.

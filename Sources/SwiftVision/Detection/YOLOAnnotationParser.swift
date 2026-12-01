@@ -501,6 +501,30 @@ public enum YOLOAnnotationParser {
         labelsDirectory: URL? = nil,
         classLabels: [String] = []
     ) throws -> [(imageURL: URL, groundTruth: [BoundingBox])] {
+        try scanDataset(
+            imagesDirectory: imagesDirectory,
+            labelsDirectory: labelsDirectory,
+            classLabels: classLabels,
+            maxImages: nil,
+            seed: 0
+        ).map { (imageURL: $0.imageURL, groundTruth: $0.groundTruth) }
+    }
+
+    /// Shared implementation of ``parseDataset(imagesDirectory:labelsDirectory:classLabels:)`` and
+    /// ``parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)``.
+    ///
+    /// When `maxImages` is set, images are sampled uniformly without replacement (seeded) **before** any
+    /// annotation file is read, and the sample keeps the deterministic path order of the full scan.
+    static func scanDataset(
+        imagesDirectory: URL,
+        labelsDirectory: URL?,
+        classLabels: [String],
+        maxImages: Int?,
+        seed: UInt64
+    ) throws -> [YOLODatasetSample] {
+        if let maxImages, maxImages < 0 {
+            throw VisionError.invalidInput("maxImages must be non-negative, received \(maxImages).")
+        }
         let fileManager = FileManager.default
         var isDir: ObjCBool = false
         guard fileManager.fileExists(atPath: imagesDirectory.path, isDirectory: &isDir), isDir.boolValue else {
@@ -515,7 +539,7 @@ public enum YOLOAnnotationParser {
         }
 
         let supportedImageExts: Set<String> = ["jpg", "jpeg", "png", "bmp", "heic", "webp"]
-        var results: [(imageURL: URL, groundTruth: [BoundingBox])] = []
+        var results: [YOLODatasetSample] = []
 
         guard let enumerator = fileManager.enumerator(
             at: imagesDirectory,
@@ -538,6 +562,10 @@ public enum YOLOAnnotationParser {
                 return lhs.lastPathComponent < rhs.lastPathComponent
             }
             return lhs.path < rhs.path
+        }
+
+        if let maxImages, maxImages < imageURLs.count {
+            imageURLs = YOLODatasetSampling.sample(imageURLs, count: maxImages, seed: seed)
         }
 
         let standardizedImagesDir = imagesDirectory.standardizedFileURL
@@ -617,16 +645,18 @@ public enum YOLOAnnotationParser {
             }
 
             var groundTruthBoxes: [BoundingBox] = []
+            var resolvedLabelURL: URL?
             for labelURL in candidateLabelURLs {
                 if fileManager.fileExists(atPath: labelURL.path) {
                     if let boxes = try? parse(fileURL: labelURL, classLabels: resolvedClassLabels) {
                         groundTruthBoxes = boxes
+                        resolvedLabelURL = labelURL
                         break
                     }
                 }
             }
 
-            results.append((imageURL: imgURL, groundTruth: groundTruthBoxes))
+            results.append(YOLODatasetSample(imageURL: imgURL, labelURL: resolvedLabelURL, groundTruth: groundTruthBoxes))
         }
 
         return results

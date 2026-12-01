@@ -182,6 +182,14 @@ public class YOLOHead: Module {
     ///   - loader: The YOLO weight loader providing tensors.
     ///   - prefix: The key prefix in the weight dictionary.
     public func loadWeights(from loader: YOLOWeightLoader, prefix: String = "model.22") {
+        let params = weightParameters(from: loader, prefix: prefix)
+        if !params.isEmpty {
+            self.update(parameters: NestedDictionary.unflattened(params))
+        }
+    }
+
+    /// Maps checkpoint tensors under `prefix` to this module's parameter paths without applying them.
+    func weightParameters(from loader: YOLOWeightLoader, prefix: String) -> [String: MLXArray] {
         var params: [String: MLXArray] = [:]
 
         func mapConvBlock(srcPfx: String, dstName: String) {
@@ -222,8 +230,6 @@ public class YOLOHead: Module {
         mapConvBlock(srcPfx: "\(prefix).cv3.2.1", dstName: "cv3_2_1")
         mapConv2d(srcPfx: "\(prefix).cv3.2.2", dstName: "cv3_2_2")
 
-        if !params.isEmpty {
-            self.update(parameters: NestedDictionary.unflattened(params))
-        }
+        return params
     }
 }

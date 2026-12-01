@@ -1,5 +1,6 @@
 import Foundation
 import MLX
+import MLXNN
 import Accelerate
 import SwiftML
 
@@ -379,6 +380,72 @@ public actor YOLOv8Detector {
         backbone.loadWeights(from: loader, prefix: "model")
         neck.loadWeights(from: loader, prefix: "model")
         head.loadWeights(from: loader, prefix: "model.22")
+    }
+
+    /// Loads and validates pretrained weights from an Ultralytics YOLOv8 ONNX export (`yolo export format=onnx`).
+    ///
+    /// Unlike ``loadWeights(_:)``, which silently skips missing tensors, this method fails instead of leaving any
+    /// network component with its random initialization. Four-dimensional convolution kernels are converted from
+    /// ONNX `[out, in, kH, kW]` to MLX `[out, kH, kW, in]` layout before validation. See ``loadWeights(validating:)``
+    /// for the checks.
+    /// SwiftSci does not bundle or download pretrained YOLO weights; supply a checkpoint whose license fits your use.
+    /// - Parameter url: Local `.onnx` file.
+    /// - Throws: `VisionError.invalidInput` if the file is not `.onnx`, cannot be read, or fails validation.
+    public func loadWeights(contentsOf url: URL) throws {
+        let ext = url.pathExtension.lowercased()
+        guard ext == "onnx" else {
+            throw VisionError.invalidInput(
+                "Unsupported YOLOv8 weight file '.\(ext)': export the model to ONNX (`yolo export format=onnx`) " +
+                "or build a YOLOWeightLoader from a tensor dictionary and call loadWeights(validating:).")
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url, options: .mappedIfSafe)
+        } catch {
+            throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path): \(error.localizedDescription)")
+        }
+        // ONNX stores convolution kernels as [out, in, kH, kW]; MLX `Conv2d` expects [out, kH, kW, in].
+        let onnx = YOLOWeightLoader.loadFromONNX(data: data)
+        let converted = onnx.weights.mapValues { $0.ndim == 4 ? $0.transposed(0, 2, 3, 1) : $0 }
+        try loadWeights(validating: YOLOWeightLoader(weights: converted))
+    }
+
+    /// Binds pretrained weights after checking that they cover every component with matching shapes.
+    ///
+    /// The backbone (`model.0`–`model.9`), neck, and detection head (`model.22`) must each receive at least one
+    /// tensor, and every mapped tensor must match the shape of the parameter it replaces (for example, a head
+    /// exported for 80 classes does not fit a detector created with 3 `classLabels`). Nothing is applied unless
+    /// all checks pass. Tensors must already use MLX layout (convolution kernels `[out, kH, kW, in]`).
+    /// - Parameter loader: Mapped tensor weight loader.
+    /// - Throws: `VisionError.invalidInput` describing missing components or shape mismatches.
+    public func loadWeights(validating loader: YOLOWeightLoader) throws {
+        let components: [(name: String, module: Module, params: [String: MLXArray])] = [
+            ("backbone (model.0–model.9)", backbone, backbone.weightParameters(from: loader, prefix: "model")),
+            ("neck", neck, neck.weightParameters(from: loader, prefix: "model")),
+            ("head (model.22)", head, head.weightParameters(from: loader, prefix: "model.22")),
+        ]
+        let missing = components.filter { $0.params.isEmpty }.map(\.name)
+        guard missing.isEmpty else {
+            throw VisionError.invalidInput(
+                "YOLOv8 weights contain no tensors for: \(missing.joined(separator: ", ")) " +
+                "(\(loader.weights.count) tensors in checkpoint).")
+        }
+        var mismatches: [String] = []
+        for component in components {
+            let current = Dictionary(uniqueKeysWithValues: component.module.parameters().flattened())
+            for (key, value) in component.params.sorted(by: { $0.key < $1.key }) {
+                if let existing = current[key], existing.shape != value.shape {
+                    mismatches.append("\(component.name) \(key): expected \(existing.shape), got \(value.shape)")
+                }
+            }
+        }
+        guard mismatches.isEmpty else {
+            throw VisionError.invalidInput(
+                "YOLOv8 weight shape mismatch (\(mismatches.count)): " + mismatches.prefix(5).joined(separator: "; "))
+        }
+        for component in components {
+            component.module.update(parameters: NestedDictionary.unflattened(component.params))
+        }
     }
 
     /// Detects object bounding boxes in an input image dataset using real neural network forward pass.

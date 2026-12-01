@@ -781,7 +781,15 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
 
         self.embedding    = Embedding(embeddingCount: config.vocabSize,  dimensions: config.hiddenDim)
         // Keep invalid limits in config for typed generation errors, without allocating an invalid tensor.
-        self.posEmbedding = Embedding(embeddingCount: max(0, config.maxSeqLen), dimensions: config.hiddenDim)
+        // Only learned absolute positions read this table; RoPE models get an empty `[0, hiddenDim]` table instead
+        // of a `maxSeqLen × hiddenDim` random tensor that `eval(decoder)` would otherwise materialize (G-057).
+        let positionRows: Int
+        if case .learned = config.positionalEncoding {
+            positionRows = max(0, config.maxSeqLen)
+        } else {
+            positionRows = 0
+        }
+        self.posEmbedding = Embedding(embeddingCount: positionRows, dimensions: config.hiddenDim)
         self.layers       = (0..<config.numLayers).map { TransformerBlock(config: config, layerIndex: $0) }
         self.finalNorm    = config.makeNorm()
         self.lmHead       = config.tieWordEmbeddings ? nil : Linear(config.hiddenDim, config.vocabSize, bias: false)
@@ -904,7 +912,12 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         return logits
     }
 
-    func prefill(_ tokens: [Int], caches: [KVCache], chunkSize: Int = 2048) -> MLXArray? {
+    /// Number of decoded tokens between releases of MLX's buffer cache during generation.
+    static let cacheReleaseInterval = 256
+
+    /// Prompt prefill in chunks. The default chunk of `512` tokens bounds the per-chunk attention score buffer
+    /// (`chunk × cachedLength × heads`) that dominated peak unified memory at `2048` (G-056).
+    func prefill(_ tokens: [Int], caches: [KVCache], chunkSize: Int = 512) -> MLXArray? {
         precondition(!tokens.isEmpty && chunkSize > 0)
         for start in stride(from: 0, to: tokens.count, by: chunkSize) {
             if Task.isCancelled { return nil }
@@ -1531,6 +1544,9 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
                 var tokens = promptTokens
                 let caches = layers.map { _ in KVCache() }
                 if var lastLogits = prefill(tokens, caches: caches) {
+                    // Prefill intermediates are no longer referenced; return their buffers before decoding.
+                    MLX.Memory.clearCache()
+                    defer { MLX.Memory.clearCache() }
                     while generated < budget {
                         if Task.isCancelled { break }
                         let next = Sampler.sample(logits: lastLogits, options: options, pastTokens: tokens)
@@ -1570,9 +1586,15 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
                         if generated == budget || Task.isCancelled { break }
 
                         let offset = caches.first?.count ?? (tokens.count - 1)
-                        let step = forward(MLXArray([next]).expandedDimensions(axis: 0), caches: caches, offset: offset)
-                        lastLogits = step[0, 0]
-                        eval(lastLogits)
+                        lastLogits = autoreleasepool {
+                            let step = forward(MLXArray([next]).expandedDimensions(axis: 0), caches: caches, offset: offset)
+                            let logits = step[0, 0]
+                            eval(logits)
+                            return logits
+                        }
+                        if generated % Self.cacheReleaseInterval == 0 {
+                            MLX.Memory.clearCache()
+                        }
                     }
                 }
             }

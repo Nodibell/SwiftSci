@@ -79,6 +79,14 @@ public class YOLONeck: Module {
     ///   - loader: The YOLO weight loader providing tensors.
     ///   - prefix: The key prefix in the weight dictionary.
     public func loadWeights(from loader: YOLOWeightLoader, prefix: String = "model") {
+        let params = weightParameters(from: loader, prefix: prefix)
+        if !params.isEmpty {
+            self.update(parameters: NestedDictionary.unflattened(params))
+        }
+    }
+
+    /// Maps checkpoint tensors under `prefix` to this module's parameter paths without applying them.
+    func weightParameters(from loader: YOLOWeightLoader, prefix: String) -> [String: MLXArray] {
         var params: [String: MLXArray] = [:]
 
         func mapC2f(srcPfx: String, dstName: String) {
@@ -115,8 +123,6 @@ public class YOLONeck: Module {
         mapConv(srcPfx: "\(prefix).19", dstName: "conv_p5")
         mapC2f(srcPfx: "\(prefix).21", dstName: "c2f_n5")
 
-        if !params.isEmpty {
-            self.update(parameters: NestedDictionary.unflattened(params))
-        }
+        return params
     }
 }

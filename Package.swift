@@ -271,6 +271,8 @@ let package = Package(
                          condition: .when(platforms: [.macOS])),
             ],
             path: "Sources/SwiftLLM",
+            // Reference copy only: QuantizedLinear compiles the kernel from its inline source at runtime.
+            exclude: ["Kernels/QuantizedGEMM.metal"],
             resources: [
                 .process("SwiftLLM.docc")
             ],
@@ -456,6 +458,9 @@ let package = Package(
             name: "SwiftWorkflow",
             dependencies: ["SwiftDataFrame", "SwiftPreprocessing", "SwiftCluster", "SwiftML"],
             path: "Sources/SwiftWorkflow",
+            resources: [
+                .process("SwiftWorkflow.docc")
+            ],
             cSettings: globalCSettings,
             swiftSettings: globalSwiftSettings
         ),

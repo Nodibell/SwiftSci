@@ -223,6 +223,14 @@ public class YOLOBackbone: Module {
     ///   - loader: The YOLO weight loader providing tensors.
     ///   - prefix: The key prefix in the weight dictionary.
     public func loadWeights(from loader: YOLOWeightLoader, prefix: String = "model") {
+        let params = weightParameters(from: loader, prefix: prefix)
+        if !params.isEmpty {
+            self.update(parameters: NestedDictionary.unflattened(params))
+        }
+    }
+
+    /// Maps checkpoint tensors under `prefix` to this module's parameter paths without applying them.
+    func weightParameters(from loader: YOLOWeightLoader, prefix: String) -> [String: MLXArray] {
         var params: [String: MLXArray] = [:]
         for i in 0...9 {
             let pfx = "\(prefix).\(i)"
@@ -250,8 +258,6 @@ public class YOLOBackbone: Module {
                 if let b = loader.get("\(pfx).m.\(mIdx).cv2.bn.bias") { params["\(bName).bottleneckList.\(mIdx).cv2.bn.bias"] = b }
             }
         }
-        if !params.isEmpty {
-            self.update(parameters: NestedDictionary.unflattened(params))
-        }
+        return params
     }
 }

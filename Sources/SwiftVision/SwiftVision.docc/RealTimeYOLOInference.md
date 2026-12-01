@@ -35,63 +35,63 @@ Input Image (RGB / File / CVPixelBuffer)
 
 ## 1. Loading Weights and Executing Detection
 
-Load pre-trained `.onnx` or `.safetensors` model weights and detect objects:
+SwiftSci does not bundle or download pretrained YOLO weights. Export an Ultralytics YOLOv8n checkpoint whose license fits your use to ONNX (`yolo export model=yolov8n.pt format=onnx`) and load it with ``YOLOv8Detector/loadWeights(contentsOf:)``, which throws instead of silently keeping random weights when the file does not cover the backbone, neck, and head with matching shapes:
 
 ```swift
 import Foundation
 import SwiftVision
 
-// 1. Initialize YOLOv8 detector from model weights file
-let modelURL = URL(fileURLWithPath: "yolov8n.onnx")
-let detector = try YOLOv8Detector(weightsURL: modelURL)
+// 1. Create the detector and load validated ONNX weights
+let detector = YOLOv8Detector(confidenceThreshold: 0.4, iouThreshold: 0.45)
+try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
 
-// 2. Perform object detection on an image file
-let imageURL = URL(fileURLWithPath: "street_scene.jpg")
-let detections = try await detector.detect(
-    imageURL: imageURL,
-    confidenceThreshold: 0.4,
-    iouThreshold: 0.45
-)
+// 2. Detect objects; coordinates are normalized to [0, 1] in the original image
+let detections = try await detector.detect(imageURL: URL(fileURLWithPath: "street_scene.jpg"))
 
 print("=== YOLOv8 Detection Results ===")
 for box in detections {
-    let rect = box.rect
-    print("Class: '\(box.className)' (ID: \(box.classId)) | Confidence: \(String(format: "%.2f%%", box.confidence * 100)) | Box: [x=\(rect.minX), y=\(rect.minY), w=\(rect.width), h=\(rect.height)]")
+    print("Class: '\(box.classLabel)' | Confidence: \(String(format: "%.2f%%", box.confidence * 100)) | " +
+          "Box: [\(box.xMin), \(box.yMin)] – [\(box.xMax), \(box.yMax)]")
 }
+```
+
+To keep only the classes a task defines, run the detector through ``NeuralObjectDetector`` and pass `targetClasses`:
+
+```swift
+let neural = NeuralObjectDetector(yoloDetector: detector)
+let cars = try await neural.detect(imageURL: URL(fileURLWithPath: "street_scene.jpg"), targetClasses: ["car"])
 ```
 
 ---
 
 ## 2. Hardware-Accelerated Letterbox Preprocessing (`vImage`)
 
-`YOLOPreprocessor` uses Apple Accelerate's `vImageScale_PlanarF` with `kvImageHighQualityResampling`, performing aspect-ratio preserving downsampling directly in hardware:
+`YOLOPreprocessor` uses Apple Accelerate's `vImageScale_PlanarF` with `kvImageHighQualityResampling`, performing aspect-ratio preserving letterboxing with gray (`114/255`) padding:
 
 ```swift
 import SwiftVision
 
-// Preprocess raw image buffer into normalized Float32 planar tensor
-let inputImage = URL(fileURLWithPath: "input_1920x1080.jpg")
-let (tensorBuffer, scaleFactor, padX, padY) = try YOLOPreprocessor.preprocess(
-    imageURL: inputImage,
-    targetSize: (width: 640, height: 640)
-)
+let image = try ImageDataset.load(from: URL(fileURLWithPath: "input_1920x1080.jpg"))
+let preprocessor = YOLOPreprocessor(targetWidth: 640, targetHeight: 640)
+let tensor = preprocessor.preprocess(image: image)   // MLXArray [1, 640, 640, 3], NHWC
 
-print("Preprocessed tensor count: \(tensorBuffer.count) Float elements.")
-print("Scale Factor: \(scaleFactor), Padding: (\(padX), \(padY))")
+print("Preprocessed tensor shape: \(tensor.shape)")
 ```
 
 ---
 
 ## 3. Training & Batching Image Datasets
 
-Load and normalize computer vision datasets in compact `Float32` tensors:
+Load a labeled `<class>/<image>` folder into resized images with deterministic label IDs:
 
 ```swift
-let dataset = try ImageDataset(
-    directoryURL: URL(fileURLWithPath: "coco_val2017/"),
-    targetSize: (width: 256, height: 256),
-    normalize: true
+let dataset = try ImageDataset.loadFolder(
+    at: URL(fileURLWithPath: "flowers/"),
+    targetSize: CGSize(width: 256, height: 256)
 )
 
-print("Loaded \(dataset.count) images. Memory per image: \(dataset.data.count * 4 / 1024) KB.")
+print("Loaded \(dataset.images.count) images across \(dataset.classes.count) classes.")
 ```
+
+For YOLO detection datasets, ``YOLOAnnotationParser/parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)`` reports empty-label negatives separately from unannotated images, and ``YOLOAnnotationParser/splitDataset(_:validationFraction:seed:)`` creates a deterministic, stratified train/validation split.
+

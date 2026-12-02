@@ -46,6 +46,9 @@ let store = VectorStore(metric: .cosineSimilarity)
 Each item in the index is encapsulated in a ``VectorEntry``, storing a unique identifier, the dense numerical vector, and arbitrary string key-value metadata (such as document titles, URLs, timestamps, or raw text content).
 
 ### Single Entry Ingestion
+<!-- docc-snippet-setup
+let store = VectorStore(metric: .cosineSimilarity)
+-->
 ```swift
 store.add(
     id: "doc_101",
@@ -61,6 +64,12 @@ store.add(
 ### High-Throughput Batch Ingestion
 When ingesting thousands of document chunks, use `addBatch(entries:)` to minimize locking overhead:
 
+<!-- docc-snippet-setup
+let store = VectorStore(metric: .cosineSimilarity)
+struct Chunk { let text: String; let documentId: String }
+let chunks = [Chunk(text: "Unified memory", documentId: "a"), Chunk(text: "Neural Engine", documentId: "b")]
+let embeddings: [[Double]] = [[0.1, 0.9, 0.0, 0.2], [0.7, 0.1, 0.3, 0.1]]
+-->
 ```swift
 let entries = chunks.enumerated().map { idx, chunk in
     VectorEntry(
@@ -80,6 +89,9 @@ print("Indexed \(store.count) vectors into VectorStore.")
 
 Use `search(query:topK:)` to retrieve the most relevant vectors. The search uses a bounded collection pattern that avoids sorting the entire dataset, maintaining peak performance even as the collection grows.
 
+<!-- docc-snippet-setup
+let store = VectorStore(metric: .cosineSimilarity)
+-->
 ```swift
 // Query with a high-dimensional vector
 let queryVector: [Double] = [0.10, 0.82, -0.40, 0.29]
@@ -98,6 +110,9 @@ for match in results {
 ### Relevance Threshold Filtering
 In production RAG workflows, avoid hallucination by filtering out retrieved items that fall below a minimum semantic similarity threshold:
 
+<!-- docc-snippet-setup
+let results = [VectorSearchResult(id: "doc_101", score: 0.93, metadata: ["title": "Apple Silicon Architecture"])]
+-->
 ```swift
 let minimumRelevanceThreshold = 0.70
 let relevantHits = results.filter { $0.score >= minimumRelevanceThreshold }
@@ -114,6 +129,9 @@ guard !relevantHits.isEmpty else {
 
 `VectorStore` is thread-safe (`@unchecked Sendable`) and guarded by internal `NSLock` synchronization, making it safe to query and update concurrently across Swift `Task` groups and actors.
 
+<!-- docc-snippet-setup
+let store = VectorStore(metric: .cosineSimilarity)
+-->
 ```swift
 // Check existence
 let exists = store.contains(id: "doc_101")
@@ -136,6 +154,10 @@ store.clear()
 
 When vector collections grow beyond 100,000 items, linear scans ($O(N)$) may exceed interactive latency budgets. `SwiftCluster` provides ``HNSWIndex`` (Hierarchical Navigable Small World), an approximate nearest neighbor graph offering $O(\log N)$ search latency.
 
+<!-- docc-snippet-setup
+let entries = [VectorEntry(id: "chunk_0", vector: [0.12, 0.85, -0.44, 0.31], metadata: ["text": "Apple Silicon"])]
+let queryVector: [Double] = [0.10, 0.82, -0.40, 0.29]
+-->
 ```swift
 // Initialize an HNSW graph index
 let hnsw = HNSWIndex(
@@ -160,6 +182,9 @@ let annResults = await hnsw.search(query: queryVector, topK: 5)
 
 Because ``VectorEntry`` and ``VectorSearchResult`` conform to `Codable`, an entire vector store can be saved to disk as compressed JSON or binary Property List, and restored at application launch:
 
+<!-- docc-snippet-setup
+let entries = [VectorEntry(id: "chunk_0", vector: [0.12, 0.85, -0.44, 0.31], metadata: ["text": "Apple Silicon"])]
+-->
 ```swift
 // Export vector store entries to JSON Data
 func exportStore(store: VectorStore) throws -> Data {

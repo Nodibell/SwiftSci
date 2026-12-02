@@ -20,9 +20,10 @@ Time Series & Volatility Forecasting Models.
 ```swift
 import SwiftForecast
 
-let arima = ARIMA(p: 1, d: 1, q: 1)
-try arima.fit(series: timeSeries)
-let forecast = try arima.predict(steps: 6)
+let timeSeries: [Double] = [112, 118, 132, 129, 121, 135, 148, 148, 136, 119, 104, 118]
+let arima = try ARIMAModel(p: 1, d: 1, q: 1)
+try await arima.fit(series: timeSeries)
+let forecast = try await arima.forecast(horizon: 6).forecast.predictions
 ```
 
 ## Topics

@@ -6,6 +6,8 @@ import MLXNN
 public class ConvBlock: Module, UnaryLayer {
     @ModuleInfo public var conv: Conv2d
     @ModuleInfo public var bn: BatchNorm
+    /// Set only while calibrating BatchNorm statistics before training (see `YOLOBatchNormCalibration`).
+    var calibration: YOLOBatchNormCalibration?
 
     /// Creates a Convolutional block.
     /// - Parameters:
@@ -26,7 +28,9 @@ public class ConvBlock: Module, UnaryLayer {
     /// - Parameter x: Input feature tensor.
     /// - Returns: Processed output feature map array.
     public func callAsFunction(_ x: MLXArray) -> MLXArray {
-        return silu(bn(conv(x)))
+        let y = conv(x)
+        calibration?.record(self, input: y)
+        return silu(bn(y))
     }
 }
 
@@ -187,17 +191,25 @@ public class YOLOBackbone: Module {
     @ModuleInfo public var b9: SPPFBlock  // 256 -> 256, k=5
 
     /// Initializes a new CSPDarknet YOLOBackbone instance.
-    public override init() {
-        self.b0 = ConvBlock(cIn: 3, cOut: 16, k: 3, s: 2)
-        self.b1 = ConvBlock(cIn: 16, cOut: 32, k: 3, s: 2)
-        self.b2 = C2fBlock(cIn: 32, cOut: 32, n: 1)
-        self.b3 = ConvBlock(cIn: 32, cOut: 64, k: 3, s: 2)
-        self.b4 = C2fBlock(cIn: 64, cOut: 64, n: 2)
-        self.b5 = ConvBlock(cIn: 64, cOut: 128, k: 3, s: 2)
-        self.b6 = C2fBlock(cIn: 128, cOut: 128, n: 2)
-        self.b7 = ConvBlock(cIn: 128, cOut: 256, k: 3, s: 2)
-        self.b8 = C2fBlock(cIn: 256, cOut: 256, n: 1)
-        self.b9 = SPPFBlock(cIn: 256, cOut: 256, k: 5)
+    /// Creates the YOLOv8n backbone.
+    public override convenience init() {
+        self.init(scale: .detection(.n))
+    }
+
+    /// Creates a YOLOv8 detection backbone for any Ultralytics scale (`n`, `s`, `m`, `l`, `x`).
+    /// - Parameter scale: Depth and width multipliers; outputs have `scale.channels(256)`, `(512)`, `(1024)` channels.
+    public init(scale: YOLOv8Scale) {
+        let c = scale.channels, r = scale.repeats
+        self.b0 = ConvBlock(cIn: 3, cOut: c(64), k: 3, s: 2)
+        self.b1 = ConvBlock(cIn: c(64), cOut: c(128), k: 3, s: 2)
+        self.b2 = C2fBlock(cIn: c(128), cOut: c(128), n: r(3))
+        self.b3 = ConvBlock(cIn: c(128), cOut: c(256), k: 3, s: 2)
+        self.b4 = C2fBlock(cIn: c(256), cOut: c(256), n: r(6))
+        self.b5 = ConvBlock(cIn: c(256), cOut: c(512), k: 3, s: 2)
+        self.b6 = C2fBlock(cIn: c(512), cOut: c(512), n: r(6))
+        self.b7 = ConvBlock(cIn: c(512), cOut: c(1024), k: 3, s: 2)
+        self.b8 = C2fBlock(cIn: c(1024), cOut: c(1024), n: r(3))
+        self.b9 = SPPFBlock(cIn: c(1024), cOut: c(1024), k: 5)
         super.init()
     }
 
@@ -223,35 +235,24 @@ public class YOLOBackbone: Module {
     ///   - loader: The YOLO weight loader providing tensors.
     ///   - prefix: The key prefix in the weight dictionary.
     public func loadWeights(from loader: YOLOWeightLoader, prefix: String = "model") {
-        var params: [String: MLXArray] = [:]
-        for i in 0...9 {
-            let pfx = "\(prefix).\(i)"
-            let bName = "b\(i)"
-            if let w = loader.get("\(pfx).conv.weight") { params["\(bName).conv.weight"] = w }
-            if let b = loader.get("\(pfx).conv.bias") { params["\(bName).conv.bias"] = b }
-            if let w = loader.get("\(pfx).bn.weight") { params["\(bName).bn.weight"] = w }
-            if let b = loader.get("\(pfx).bn.bias") { params["\(bName).bn.bias"] = b }
-            if let rm = loader.get("\(pfx).bn.running_mean") { params["\(bName).bn.runningMean"] = rm }
-            if let rv = loader.get("\(pfx).bn.running_var") { params["\(bName).bn.runningVar"] = rv }
-
-            if let w = loader.get("\(pfx).cv1.conv.weight") { params["\(bName).cv1.conv.weight"] = w }
-            if let w = loader.get("\(pfx).cv1.bn.weight") { params["\(bName).cv1.bn.weight"] = w }
-            if let b = loader.get("\(pfx).cv1.bn.bias") { params["\(bName).cv1.bn.bias"] = b }
-            if let w = loader.get("\(pfx).cv2.conv.weight") { params["\(bName).cv2.conv.weight"] = w }
-            if let w = loader.get("\(pfx).cv2.bn.weight") { params["\(bName).cv2.bn.weight"] = w }
-            if let b = loader.get("\(pfx).cv2.bn.bias") { params["\(bName).cv2.bn.bias"] = b }
-
-            for mIdx in 0..<10 {
-                if let w = loader.get("\(pfx).m.\(mIdx).cv1.conv.weight") { params["\(bName).bottleneckList.\(mIdx).cv1.conv.weight"] = w }
-                if let w = loader.get("\(pfx).m.\(mIdx).cv1.bn.weight") { params["\(bName).bottleneckList.\(mIdx).cv1.bn.weight"] = w }
-                if let b = loader.get("\(pfx).m.\(mIdx).cv1.bn.bias") { params["\(bName).bottleneckList.\(mIdx).cv1.bn.bias"] = b }
-                if let w = loader.get("\(pfx).m.\(mIdx).cv2.conv.weight") { params["\(bName).bottleneckList.\(mIdx).cv2.conv.weight"] = w }
-                if let w = loader.get("\(pfx).m.\(mIdx).cv2.bn.weight") { params["\(bName).bottleneckList.\(mIdx).cv2.bn.weight"] = w }
-                if let b = loader.get("\(pfx).m.\(mIdx).cv2.bn.bias") { params["\(bName).bottleneckList.\(mIdx).cv2.bn.bias"] = b }
-            }
-        }
+        let params = weightParameters(from: loader, prefix: prefix)
         if !params.isEmpty {
             self.update(parameters: NestedDictionary.unflattened(params))
         }
+    }
+
+    /// Maps checkpoint tensors under `prefix` to this module's parameter paths without applying them.
+    func weightParameters(from loader: YOLOWeightLoader, prefix: String) -> [String: MLXArray] {
+        var params: [String: MLXArray] = [:]
+        for index in [0, 1, 3, 5, 7] {   // strided ConvBlocks
+            loader.mapConvBlock("\(prefix).\(index)", to: "b\(index)", into: &params)
+        }
+        for index in [2, 4, 6, 8] {      // C2f blocks
+            loader.mapC2f("\(prefix).\(index)", to: "b\(index)", into: &params)
+        }
+        // SPPF (cv1, cv2; the max-pool has no parameters)
+        loader.mapConvBlock("\(prefix).9.cv1", to: "b9.cv1", into: &params)
+        loader.mapConvBlock("\(prefix).9.cv2", to: "b9.cv2", into: &params)
+        return params
     }
 }

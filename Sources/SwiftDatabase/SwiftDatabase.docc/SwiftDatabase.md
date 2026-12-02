@@ -23,8 +23,9 @@ import SwiftDataFrame
 let sqlite = SQLiteConnection(databasePath: "/path/sales.db")
 let df = try await DataFrame.fromSQL("SELECT id, amount, customer FROM orders WHERE amount > 100", connection: sqlite)
 
-// Remote PostgreSQL or MySQL via native wire protocol actors
-let pg = PostgreSQLConnection(host: "db.internal", user: "analyst", database: "analytics", sslMode: .require)
+// PostgreSQL or MySQL via native wire protocol actors.
+// Native TLS (`.require`) is not implemented yet; use a trusted network path such as an SSH tunnel.
+let pg = PostgreSQLConnection(host: "127.0.0.1", user: "analyst", database: "analytics", sslMode: .disable)
 let isAlive = await pg.ping()
 ```
 

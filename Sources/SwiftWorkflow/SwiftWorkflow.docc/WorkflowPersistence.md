@@ -12,6 +12,14 @@ In production scientific machine learning systems, data leakage between training
 
 ### End-to-End Persistence Pattern
 
+<!-- docc-snippet-setup
+let observations = try PreparedSupervisedBatch(
+    try PreparedNumericBatch(columnNames: ["signal", "noise", "target"],
+                             columns: [[-2, -1, 1, 2, -1.5], [0.1, -0.2, 0.05, 0.3, -0.1], [0, 0, 1, 1, 0]]),
+    targetColumn: "target")
+let trainingBatch = try observations.selectingRows([0, 1, 2, 3])
+let unlabeledBatch = try PreparedNumericBatch(columnNames: ["signal", "noise"], columns: [[1.8], [0.0]])
+-->
 ```swift
 import Foundation
 import SwiftDataFrame

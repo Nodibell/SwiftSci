@@ -24,10 +24,11 @@ public enum JSONGrammarState: Sendable, Equatable {
     case completed
 }
 
-/// Token-level grammar decoder that constrains LLM output to valid JSON conforming to Swift `Codable` schemas.
+/// Token-level grammar decoder that constrains LLM output to a syntactically valid JSON object.
 ///
 /// `JSONGrammarDecoder` tracks the JSON lexical state at each autoregressive generation step
 /// and masks out invalid token logits, guaranteeing that generated text is syntactically valid JSON.
+/// It does not enforce a schema: decode the completed text with `JSONDecoder` to check field names and types.
 public final class JSONGrammarDecoder: @unchecked Sendable {
     /// Current state in the grammar state machine.
     public private(set) var state: JSONGrammarState

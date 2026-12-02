@@ -37,6 +37,26 @@ Include loading buffers, numeric source capacity, prepared storage, preprocessin
 
 Pass closures that load one batch and await its result processing. In this example, `source` and `sink` are application-owned adapters.
 
+<!-- docc-snippet-setup
+struct BatchSource: Sendable {
+    let batch: PreparedNumericBatch
+    func readBatch(sequence: Int, rows: Int, columns: [String]) async throws -> PreparedNumericBatch? { sequence == 0 ? batch : nil }
+    func readBatch(_ request: CoreMLBatchPipeline.Request) async throws -> PreparedNumericBatch? { request.sequence == 0 ? batch : nil }
+}
+struct ResultSink: Sendable {
+    func write(sequence: Int, values: PreparedNumericBatch) async throws {}
+    func write(_ sequence: Int, _ result: CoreMLPrediction) async throws {}
+}
+let configuration = try CoreMLBatchPipeline.Configuration(
+    pool: try CoreMLMatrixPool.Configuration(maximumConcurrentPredictions: 1, retainedBytes: 32 << 20, requestBytes: 16 << 20),
+    maximumInFlightBatches: 2, retainedBytes: 1 << 20, batchBytes: 32 << 20)
+let training = try PreparedNumericBatch(columnNames: ["x1", "x2"], columns: [[1, 2, 3], [4, 5, 6]])
+let plan = try StandardPreprocessingPlan(training: training)
+let compiledModelURL = URL(fileURLWithPath: "Model.mlmodelc")
+let source = BatchSource(batch: training)
+let sink = ResultSink()
+let budget = try MemoryBudget(limit: configuration.requiredBytes)
+-->
 ```swift
 try await CoreMLBatchPipeline.run(
     compiledModelURL: compiledModelURL,
@@ -78,6 +98,26 @@ Use <doc:CoreMLInference> directly when the application already controls source 
 
 Use `CoreMLBatchPipeline.withSession` when peers need workspace between inference runs. The model stays loaded while each `session.run` reserves its batch window. Return `nil` from the loader after the chosen number of batches, then call `run` again. Sequence numbers restart at zero for every run; keep the global source position in your application adapter.
 
+<!-- docc-snippet-setup
+struct BatchSource: Sendable {
+    let batch: PreparedNumericBatch
+    func readBatch(sequence: Int, rows: Int, columns: [String]) async throws -> PreparedNumericBatch? { sequence == 0 ? batch : nil }
+    func readBatch(_ request: CoreMLBatchPipeline.Request) async throws -> PreparedNumericBatch? { request.sequence == 0 ? batch : nil }
+}
+struct ResultSink: Sendable {
+    func write(sequence: Int, values: PreparedNumericBatch) async throws {}
+    func write(_ sequence: Int, _ result: CoreMLPrediction) async throws {}
+}
+let configuration = try CoreMLBatchPipeline.Configuration(
+    pool: try CoreMLMatrixPool.Configuration(maximumConcurrentPredictions: 1, retainedBytes: 32 << 20, requestBytes: 16 << 20),
+    maximumInFlightBatches: 2, retainedBytes: 1 << 20, batchBytes: 32 << 20)
+let training = try PreparedNumericBatch(columnNames: ["x1", "x2"], columns: [[1, 2, 3], [4, 5, 6]])
+let plan = try StandardPreprocessingPlan(training: training)
+let compiledModelURL = URL(fileURLWithPath: "Model.mlmodelc")
+let source = BatchSource(batch: training)
+let sink = ResultSink()
+let chunks = [source]
+-->
 ```swift
 let lifetimeBudget = try MemoryBudget(limit: configuration.sessionBytes)
 let workBudget = try MemoryBudget(limit: configuration.windowBytes)

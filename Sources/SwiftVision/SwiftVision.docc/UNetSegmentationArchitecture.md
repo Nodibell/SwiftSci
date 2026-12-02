@@ -19,12 +19,13 @@ Input Image ──► [ DoubleConv ] ──────────────�
 ```swift
 import SwiftVision
 
-// Initialize U-Net on Apple Silicon Metal GPU
-let unet = UNetArchitecture(inChannels: 3, outChannels: 1, baseFeatures: 32)
+// Initialize U-Net on Apple Silicon Metal GPU (binary segmentation: background + foreground)
+let unet = UNetArchitecture(inChannels: 3, numClasses: 2, baseChannels: 32)
 
-// Forward pass on image tensor (Batch x Height x Width x Channels)
-let imageTensor = try ImageTensorLoader.load(url: URL(fileURLWithPath: "sample.jpg"))
-let maskOutput = try unet.forward(image: imageTensor)
+// Forward pass on an NHWC image tensor (Batch x Height x Width x Channels)
+let image = try ImageDataset.load(from: URL(fileURLWithPath: "sample.jpg"))
+let imageTensor = MLXArray(image.data.map(Float.init), [1, image.height, image.width, image.channels])
+let maskOutput = unet(imageTensor)   // [1, H, W, numClasses] logits
 
 print("Output mask dimensions: \(maskOutput.shape)")
 ```

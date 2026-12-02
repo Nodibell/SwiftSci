@@ -1,6 +1,7 @@
 import Testing
 import Foundation
 @testable import SwiftCluster
+import SwiftDataFrame
 
 @Suite("Outlier Detection Tests")
 struct OutlierDetectionTests {
@@ -24,6 +25,20 @@ struct OutlierDetectionTests {
         #expect(pred.labels[101] == -1) // Outlier 2
     }
     
+    @Test("Unfitted IsolationForest rejects prediction instead of returning NaN scores")
+    func testUnfittedIsolationForestThrows() throws {
+        let unfitted = IsolationForest(nEstimators: 10, contamination: 0.1)
+        #expect(throws: SwiftMLError.modelNotFitted) {
+            _ = try unfitted.predict(data: [[0.0, 1.0], [2.0, 3.0]])
+        }
+        #expect(throws: SwiftMLError.modelNotFitted) {
+            _ = try unfitted.predict(features: [[0.0, 1.0]])
+        }
+        let fitted = try IsolationForest.fit(data: [[0, 0], [0.1, 0], [0, 0.1], [9, 9]], nEstimators: 20, seed: 1)
+        let scores = try fitted.predict(data: [[0, 0], [9, 9]]).scores
+        #expect(scores.allSatisfy { $0.isFinite })
+    }
+
     @Test("LocalOutlierFactor identifies density outliers")
     func testLocalOutlierFactor() throws {
         var data: [[Double]] = []

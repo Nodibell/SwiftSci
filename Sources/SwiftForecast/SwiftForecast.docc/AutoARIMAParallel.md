@@ -38,11 +38,17 @@ Task 1                  Task 2                  Task 3
 
 ## Example Usage
 
+<!-- docc-snippet-setup
+let historicalPrices: [Double] = (0..<60).map { (t: Int) -> Double in
+    let day: Double = Double(t)
+    return 100 + day * 0.8 + 5 * sin(day / 3)
+}
+-->
 ```swift
 import SwiftForecast
 
 // 1. Initialize AutoARIMA with bounded search ranges
-let autoArima = AutoARIMA(
+let autoArima = try AutoARIMA(
     maxP: 3,
     maxD: 2,
     maxQ: 3,
@@ -51,7 +57,9 @@ let autoArima = AutoARIMA(
 
 // 2. Concurrently fit candidates across all cores
 let result = try await autoArima.fit(series: historicalPrices)
-print("Optimal Order: \(autoArima.bestOrder!) with AIC: \(autoArima.bestScore!)")
+if let order = await autoArima.bestOrder, let score = await autoArima.bestScore {
+    print("Optimal Order: \(order) with AIC: \(score)")
+}
 
 // 3. Generate multi-step forecasts
 let forecast = try await autoArima.forecast(horizon: 12)

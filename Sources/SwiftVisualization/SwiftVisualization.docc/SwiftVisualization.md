@@ -17,7 +17,11 @@ Standalone Interactive HTML Chart Exporters.
 ```swift
 import SwiftVisualization
 
-let html = try df.exportCorrelationHeatmapHTML()
+let df = try DataFrame(columns: [
+    TypedColumn<Double>(name: "revenue", values: [10, 12, 15, 18]),
+    TypedColumn<Double>(name: "profit", values: [2, 2.5, 3.4, 4.1])
+])
+let html = try ChartExporter.plotCorrelationHeatmap(df: df)
 ```
 
 ## Topics

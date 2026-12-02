@@ -4,7 +4,7 @@ Optimize machine learning model architectures using cross-validated search strat
 
 ## Overview
 
-Finding optimal hyperparameters (e.g. tree depth, learning rates, regularization constants) is crucial for maximizing predictive performance. `SwiftOptimize` provides parallelized **Grid Search** and **Random Search** cross-validation engines.
+Finding optimal hyperparameters is crucial for maximizing predictive performance. `SwiftOptimize` provides parallelized **Grid Search** and **Random Search** cross-validation engines. Both currently tune `DecisionTreeClassifier` only, over `maxDepth` and the split `criterion`, scoring each combination with stratified k-fold cross-validation. For model-family selection use ``AutoML``; for other estimators, loop over candidates with ``KFold``.
 
 ## 1. Grid Search Cross-Validation
 
@@ -12,22 +12,19 @@ Finding optimal hyperparameters (e.g. tree depth, learning rates, regularization
 import SwiftOptimize
 import SwiftML
 
-let paramGrid: [String: [Any]] = [
-    "nEstimators": [50, 100, 200],
-    "maxDepth": [4, 8, 12]
-]
-
 let search = GridSearchCV(
-    estimator: RandomForestClassifier(),
-    paramGrid: paramGrid,
-    cv: KFold(nSplits: 5, shuffle: true, randomSeed: 42),
-    scoring: .rocAuc
+    maxDepthValues: [4, 8, 12],
+    criterionValues: [.gini, .entropy],
+    nSplits: 5,
+    seed: 42
 )
 
-try await search.fit(features: X_train, targets: y_train)
-
-print("Best Parameters: \(search.bestParams)")
-print("Best Score (ROC-AUC): \(search.bestScore)")
+// Results are sorted best-first
+let results = try await search.search(features: X_train, targets: y_train)
+if let best = results.first {
+    print("Best Parameters: maxDepth=\(best.maxDepth), criterion=\(best.criterion)")
+    print("Best CV Score: \(best.meanScore) ± \(best.stdScore)")
+}
 ```
 
 ## Topics

@@ -12,14 +12,20 @@ End-to-end Machine Learning pipelines using `SwiftML`, `SwiftPreprocessing`, and
 import SwiftDataFrame
 import SwiftPreprocessing
 
-let scaler = StandardScaler()
+let features: [[Double]] = (0..<20).map { (i: Int) -> [Double] in [Double(i), Double(i % 4), sin(Double(i))] }
+let targets: [Double] = (0..<20).map { Double($0 % 2) }
+
+var scaler = StandardScaler()
 let scaledX = try scaler.fitTransform(features)
 
-let split = try trainTestSplit(X: scaledX, y: targets, testSize: 0.2, seed: 42)
+let split = try trainTestSplit(scaledX, targets, testSize: 0.2, seed: 42)
 ```
 
 ### 2. Training Multi-Layer Perceptron (MLP)
 
+<!-- docc-snippet-setup
+let split = try trainTestSplit((0..<20).map { [Double($0), Double($0 % 3), 1.0] }, (0..<20).map { Double($0 % 2) }, testSize: 0.2, seed: 42)
+-->
 ```swift
 import SwiftML
 
@@ -30,19 +36,22 @@ let mlp = MLPClassifier(
     seed: 42
 )
 
-try await mlp.fit(features: split.trainX, targets: split.trainY)
-let predictions = try await mlp.predict(features: split.testX)
+try await mlp.fit(features: split.trainFeatures, targets: split.trainTargets)
+let predictions = try await mlp.predict(features: split.testFeatures)
 ```
 
 ### 3. Dimensionality Reduction & Clustering
 
+<!-- docc-snippet-setup
+let split = try trainTestSplit((0..<20).map { [Double($0), Double($0 % 3), 1.0] }, (0..<20).map { Double($0 % 2) }, testSize: 0.2, seed: 42)
+-->
 ```swift
 import SwiftCluster
 
-let pca = PCA(nComponents: 2)
-let reducedX = try pca.fitTransform(split.trainX)
+let pca = try PCA(nComponents: 2)
+let reducedX = try await pca.fitTransform(split.trainFeatures)
 
-let kmeans = KMeans(k: 3)
-try kmeans.fit(reducedX)
-let labels = kmeans.labels
+let kmeans = try KMeans(nClusters: 3)
+try await kmeans.fit(features: reducedX)
+let labels = try await kmeans.predict(features: reducedX)
 ```

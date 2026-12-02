@@ -96,6 +96,12 @@ let localEngine = LocalEmbeddingEngine(dimension: 128)
 
 Store the generated embeddings alongside chunk text and metadata into `SwiftCluster.VectorStore`:
 
+<!-- docc-snippet-setup
+let chunks: [(id: String, text: String)] = [
+    (id: "chunk_0", text: "SwiftSci is an accelerated scientific computing suite for Apple Silicon."),
+    (id: "chunk_1", text: "The SwiftForecast module implements classical time series forecasting including ARIMA.")]
+let appleEngine = try AppleSentenceEmbeddingEngine(language: .english)
+-->
 ```swift
 import SwiftCluster
 
@@ -123,6 +129,14 @@ print("Indexed \(vectorStore.count) chunks into VectorStore.")
 
 When a user submits a query, embed the question and query the vector store. Apply a **minimum similarity threshold** (e.g. `0.65`) to filter out irrelevant passages:
 
+<!-- docc-snippet-setup
+let chunks: [(id: String, text: String)] = [
+    (id: "chunk_0", text: "SwiftSci is an accelerated scientific computing suite for Apple Silicon."),
+    (id: "chunk_1", text: "The SwiftForecast module implements classical time series forecasting including ARIMA.")]
+let appleEngine = try AppleSentenceEmbeddingEngine(language: .english)
+let vectorStore = VectorStore(metric: .cosineSimilarity)
+for chunk in chunks { vectorStore.add(id: chunk.id, vector: try appleEngine.embed(chunk.text), metadata: ["text": chunk.text]) }
+-->
 ```swift
 let userQuery = "Which module handles time series forecasting?"
 let queryVector = try appleEngine.embed(userQuery)
@@ -152,6 +166,10 @@ print("Retrieved Context:\n\(retrievedContext)")
 
 Use `SwiftNLP.ChatTemplate` to format the prompt according to your local model's specific chat schema (such as Llama 3 or Mistral), enforcing strict grounding rules to eliminate hallucinations:
 
+<!-- docc-snippet-setup
+let retrievedContext = "[1] The SwiftForecast module implements classical time series forecasting including ARIMA."
+let userQuery = "Which module handles time series forecasting?"
+-->
 ```swift
 import SwiftNLP
 
@@ -170,12 +188,11 @@ Question:
 \(userQuery)
 """
 
-// Format prompt using Llama 3 instruct template
-let template = ChatTemplate(format: .llama3)
-let formattedPrompt = template.render(
-    systemPrompt: systemInstruction,
-    userPrompt: userPrompt
-)
+// Format prompt using the Llama 3 instruct template
+let formattedPrompt = ChatTemplate.llama3.render(messages: [
+    .system(systemInstruction),
+    .user(userPrompt)
+])
 
 print("Formatted LLM Prompt:\n\(formattedPrompt)")
 ```
@@ -186,15 +203,17 @@ print("Formatted LLM Prompt:\n\(formattedPrompt)")
 
 Feed the formatted prompt into `SwiftLLM`'s `TransformerDecoder` for Metal-accelerated inference with KV-cache reuse:
 
+<!-- docc-snippet-setup
+let formattedPrompt = ChatTemplate.llama3.render(messages: [.user("Which module handles forecasting?")])
+-->
 ```swift
 import SwiftLLM
 
-// Initialize local model decoder (e.g. Llama 3 8B or Mistral 7B)
-// let decoder = try TransformerDecoder(checkpointPath: modelURL)
-// let responseStream = try await decoder.generate(prompt: formattedPrompt, maxTokens: 256)
-// for await token in responseStream {
-//     print(token, terminator: "")
-// }
+// Load a local Hugging Face checkpoint directory (e.g. Llama 3.2 1B Instruct)
+let decoder = try TransformerDecoder.load(directory: URL(fileURLWithPath: "Llama-3.2-1B-Instruct"))
+for try await token in decoder.generateStream(prompt: formattedPrompt, options: LLMOptions(maxTokens: 256)) {
+    print(token, terminator: "")
+}
 ```
 
 ---
@@ -203,25 +222,39 @@ import SwiftLLM
 
 Rather than performing a single static retrieval step, autonomous agents built with `SwiftAgent` can use `SemanticVectorMemory` (backed by `HNSWIndex`) or call `VectorStore` as an explicit tool:
 
+<!-- docc-snippet-setup
+let chunks: [(id: String, text: String)] = [
+    (id: "chunk_0", text: "SwiftSci is an accelerated scientific computing suite for Apple Silicon."),
+    (id: "chunk_1", text: "The SwiftForecast module implements classical time series forecasting including ARIMA.")]
+let appleEngine = try AppleSentenceEmbeddingEngine(language: .english)
+let vectorStore = VectorStore(metric: .cosineSimilarity)
+for chunk in chunks { vectorStore.add(id: chunk.id, vector: try appleEngine.embed(chunk.text), metadata: ["text": chunk.text]) }
+-->
 ```swift
 import SwiftAgent
 import SwiftCluster
 
 // Define a Knowledge Search Tool for the ReActAgent
-let knowledgeSearchTool = AgentToolV2(
-    name: "search_knowledge_base",
-    description: "Searches private documentation for relevant information matching a query.",
-    parameters: [
-        AgentParameter(name: "query", type: .string, description: "The search query keywords.")
-    ]
-) { params in
-    guard let query = params["query"] as? String else {
-        return "Error: missing query parameter."
+struct KnowledgeSearchTool: StructuredAgentTool {
+    let name = "search_knowledge_base"
+    let description = "Searches private documentation for relevant information matching a query."
+    let parameterSchema = AgentParameterSchema(
+        properties: ["query": AgentParameterProperty(type: "string", description: "The search query keywords.")],
+        required: ["query"]
+    )
+    let engine: AppleSentenceEmbeddingEngine
+    let store: VectorStore
+
+    func executeStructured(arguments: [String: String]) async throws -> AgentToolOutput {
+        guard let query = arguments["query"] else {
+            return AgentToolOutput(text: "Error: missing query parameter.")
+        }
+        let hits = store.search(query: try engine.embed(query), topK: 2)
+        return AgentToolOutput(text: hits.map { $0.metadata["text"] ?? "" }.joined(separator: "\n---\n"))
     }
-    let queryVec = try appleEngine.embed(query)
-    let hits = vectorStore.search(query: queryVec, topK: 2)
-    return hits.map { $0.metadata["text"] ?? "" }.joined(separator: "\n---\n")
 }
+
+let knowledgeSearchTool = KnowledgeSearchTool(engine: appleEngine, store: vectorStore)
 
 // Ingest long-term semantic conversation memory
 let memory = SemanticVectorMemory(metric: .cosineSimilarity) { text in

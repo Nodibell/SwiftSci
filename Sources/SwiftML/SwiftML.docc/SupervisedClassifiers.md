@@ -8,6 +8,11 @@ Train classification models using LogisticRegression, DecisionTreeClassifier, Ra
 
 ### 1. Random Forest Classifier
 
+<!-- docc-snippet-article-setup
+let X_train: [[Double]] = [[0.0, 1.0], [1.0, 0.0], [0.2, 0.9], [0.9, 0.1], [0.1, 0.7], [0.8, 0.3]]
+let y_train: [Double] = [0, 1, 0, 1, 0, 1]
+let X_test: [[Double]] = [[0.15, 0.85], [0.85, 0.2]]
+-->
 ```swift
 import SwiftML
 
@@ -39,7 +44,7 @@ let multiPredictions = try await ovrSVC.predict(features: X_test)
 ### 3. Multi-Layer Perceptron (MLP)
 
 ```swift
-let mlp = MLPClassifier(hiddenLayerSizes: [64, 32], activation: .relu, maxEpochs: 200)
+let mlp = MLPClassifier(hiddenLayerSizes: [64, 32], activation: .relu, maxIter: 200)
 try await mlp.fit(features: X_train, targets: y_train)
 ```
 
@@ -47,6 +52,10 @@ try await mlp.fit(features: X_train, targets: y_train)
 
 Fitted classifiers conforming to ``CoreMLExportable`` can be exported directly to `.mlmodel`:
 
+<!-- docc-snippet-setup
+let rf = RandomForestClassifier(nEstimators: 10, maxDepth: 4)
+try await rf.fit(features: X_train, targets: y_train)
+-->
 ```swift
 let exportURL = URL(fileURLWithPath: "Classifier.mlmodel")
 try await rf.writeCoreML(

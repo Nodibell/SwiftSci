@@ -34,7 +34,7 @@ let points = cluster1 + cluster2 + noise
 
 // 2. Initialize DBSCAN with spatial neighborhood epsilon and minPoints
 let dbscan = DBSCAN(eps: 1.5, minSamples: 5)
-let labels = dbscan.fit(points)
+let labels = try await dbscan.fitTransform(features: points)
 
 // -1 indicates noise / outlier points, 0, 1, ... indicate cluster IDs
 let clusterCount = Set(labels.filter { $0 >= 0 }).count
@@ -49,17 +49,21 @@ print("DBSCAN identified \(clusterCount) clusters and \(noiseCount) noise outlie
 
 Fast centroid-based clustering using D² weighted probabilistic initialization for accelerated convergence:
 
+<!-- docc-snippet-setup
+var points: [[Double]] = (0..<50).map { (i: Int) -> [Double] in [Double(i % 5), Double(i / 5)] }
+points.append([40.0, 40.0])
+-->
 ```swift
 import SwiftCluster
 
-let kmeans = KMeans(nClusters: 3, maxIterations: 100, tolerance: 1e-4, seed: 42)
+let kmeans = try KMeans(nClusters: 3, maxIterations: 100, tolerance: 1e-4, seed: 42)
 try await kmeans.fit(features: points)
 
-let centroids = await kmeans.getCentroids()
-print("Learned Centroids: \(centroids ?? [])")
+let centroids = await kmeans.getCentroids() ?? []
+print("Learned Centroids: \(centroids)")
 
 let clusterAssignments = try await kmeans.predict(features: points)
-let inertia = try await kmeans.inertia(features: points)
+let inertia = ClusteringMetrics.inertia(features: points, labels: clusterAssignments, centroids: centroids)
 print("Within-Cluster Sum of Squares (Inertia): \(String(format: "%.2f", inertia))")
 ```
 
@@ -69,14 +73,18 @@ print("Within-Cluster Sum of Squares (Inertia): \(String(format: "%.2f", inertia
 
 `LocalOutlierFactor` measures local density deviation of an observation relative to its K-nearest neighbors:
 
+<!-- docc-snippet-setup
+var points: [[Double]] = (0..<50).map { (i: Int) -> [Double] in [Double(i % 5), Double(i / 5)] }
+points.append([40.0, 40.0])
+-->
 ```swift
 import SwiftCluster
 
-let lof = LocalOutlierFactor(nNeighbors: 15, maxSamples: 5000)
-let outlierLabels = try lof.fitPredict(points)
+let lof = LocalOutlierFactor(k: 15, contamination: 0.05, maxSamples: 5000)
+let outliers = try lof.fitPredict(features: points)
 
 // -1 indicates local density anomaly, +1 indicates inlier
-let anomalies = outlierLabels.enumerated().filter { $0.element == -1 }.map { $0.offset }
+let anomalies = outliers.labels.enumerated().filter { $0.element == -1 }.map { $0.offset }
 print("LOF detected anomalies at indices: \(anomalies)")
 ```
 
@@ -86,14 +94,17 @@ print("LOF detected anomalies at indices: \(anomalies)")
 
 `IsolationForest` recursively partitions feature subspaces using random split hyperplanes. Anomalies require significantly fewer splits to isolate:
 
+<!-- docc-snippet-setup
+var points: [[Double]] = (0..<50).map { (i: Int) -> [Double] in [Double(i % 5), Double(i / 5)] }
+points.append([40.0, 40.0])
+-->
 ```swift
 import SwiftCluster
 
-let isoForest = IsolationForest(nEstimators: 100, maxSamples: 256, contamination: 0.05, randomSeed: 42)
-try await isoForest.fit(features: points)
+// Fit the forest (seeded), then score rows; labels are +1 (inlier) or -1 (outlier)
+let isoForest = try IsolationForest.fit(data: points, nEstimators: 100, maxSamples: 256, contamination: 0.05, seed: 42)
+let result = try isoForest.predict(features: points)
+let anomalyScores = result.scores
 
-let anomalyScores = try await isoForest.decisionFunction(features: points)
-let predictions = try await isoForest.predict(features: points)
-
-print("Isolation Forest predictions ready for \(predictions.count) observations.")
+print("Isolation Forest flagged \(result.labels.filter { $0 == -1 }.count) of \(result.labels.count) observations.")
 ```

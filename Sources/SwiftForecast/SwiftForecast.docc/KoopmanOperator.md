@@ -18,7 +18,13 @@ The `KoopmanOperator` presents an infinite-dimensional linear operator framework
 ```swift
 import SwiftForecast
 
-// Fit Koopman Operator on a 1D non-linear time series
+// A 1D non-linear series (logistic-map style oscillation)
+let timeSeriesData: [Double] = (0..<200).map { (step: Int) -> Double in
+    let t: Double = Double(step)
+    return sin(0.2 * t) + 0.3 * sin(0.05 * t * t)
+}
+
+// Fit Koopman Operator on the series
 let koopman = KoopmanOperator(
     dictionary: .polynomial(degree: 2),
     regularization: 1e-5,

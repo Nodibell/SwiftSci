@@ -21,9 +21,10 @@ High-Performance Columnar Data Tables built on Apache Arrow.
 import SwiftDataFrame
 
 // Read Parquet / CSV / Chunked Streams
-let df = try await DataFrame(csv: fileURL)
-let parquetData = try ParquetWriter.write(df)
-let loadedDF = try ParquetReader.read(from: parquetData)
+let df = try await DataFrame(csv: URL(fileURLWithPath: "sales.csv"))
+let parquetURL = URL(fileURLWithPath: "sales.parquet")
+try await ParquetWriter.write(dataFrame: df, to: parquetURL)
+let loadedDF = try await ParquetReader.read(url: parquetURL)
 ```
 
 ## Topics

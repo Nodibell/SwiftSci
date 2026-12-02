@@ -33,6 +33,13 @@ Prediction reuses the scaler fitted on the training rows. Do not fit preprocessi
 
 Use the concrete logistic estimator for configurable learning rates and epoch counts. Reuse the fitted scaler and transformed batches when the training split and preprocessing settings stay fixed.
 
+<!-- docc-snippet-setup
+let observations = try PreparedSupervisedBatch(
+    try PreparedNumericBatch(columnNames: ["signal", "class"], columns: [[-3, -2, 2, 3, -1, 1], [0, 0, 1, 1, 0, 1]]),
+    targetColumn: "class")
+let training = try observations.selectingRows([0, 1, 2, 3])
+let heldOut = try observations.selectingRows([4, 5])
+-->
 ```swift
 var scaler = StandardScaler()
 try scaler.fit(training.features)

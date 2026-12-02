@@ -18,8 +18,12 @@ Model Explainability, SHAP & Feature Attributions.
 ```swift
 import SwiftExplain
 
+let X: [[Double]] = [[1, 2], [2, 1], [5, 4], [6, 5]]
+let model = RandomForestRegressor(nEstimators: 10, maxDepth: 3)
+try await model.fit(features: X, targets: [1.0, 1.5, 4.0, 5.0])
+
 let treeShap = TreeSHAP()
-let attributions = try treeShap.explain(model: model, instance: X[0])
+let attributions = await treeShap.explain(randomForest: model, instance: X[0])
 ```
 
 ## Topics

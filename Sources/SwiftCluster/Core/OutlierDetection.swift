@@ -38,11 +38,15 @@ public final class IsolationForest: Sendable {
     private let trees: [IsolationTree]
     private let thresholdScore: Double
     
-    /// Creates a new instance.
+    /// Creates an unfitted configuration holding hyperparameters only; it contains no trees.
+    ///
+    /// Calling ``predict(data:)`` on this instance throws `SwiftMLError.modelNotFitted`. Use
+    /// ``fit(data:nEstimators:maxSamples:contamination:seed:)`` to build a fitted forest, or
+    /// ``fitPredict(data:nEstimators:maxSamples:contamination:seed:)`` to fit and score in one call.
     /// - Parameters:
-    ///   - nEstimators: The n estimators.
-    ///   - maxSamples: The max samples.
-    ///   - contamination: The contamination.
+    ///   - nEstimators: Number of isolation trees.
+    ///   - maxSamples: Subsample size per tree (`nil` uses `min(256, n)`).
+    ///   - contamination: Expected outlier proportion, clamped to `[0, 0.5]`.
     public init(nEstimators: Int = 100, maxSamples: Int? = nil, contamination: Double = 0.1) {
         self.nEstimators = nEstimators
         self.maxSamples = maxSamples
@@ -116,6 +120,9 @@ public final class IsolationForest: Sendable {
     /// - Throws: `SwiftMLError` or `ClusterError` if sample count is insufficient or cluster parameters are invalid.
     /// - Returns: The computed AnomalyPrediction result instance.
     public func predict(data: [[Double]]) throws -> AnomalyPrediction {
+        // `init(nEstimators:maxSamples:contamination:)` builds no trees; scoring an empty forest yields NaN scores
+        // and all-inlier labels. Fitted forests come from `IsolationForest.fit(data:...)` or `fitPredict(data:...)`.
+        guard !trees.isEmpty else { throw SwiftMLError.modelNotFitted }
         guard !data.isEmpty else { throw PreprocessingError.emptyInput }
         let subsampleSize = min(maxSamples ?? min(256, data.count), data.count)
         let scores = Self.calculateScores(trees: trees, data: data, subsampleSize: subsampleSize)

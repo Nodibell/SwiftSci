@@ -42,3 +42,23 @@ public struct YOLOWeightLoader {
         return k
     }
 }
+
+extension YOLOWeightLoader {
+    /// Maps every parameter of one `ConvBlock` (convolution weight and optional fused bias, plus BatchNorm affine
+    /// parameters and running statistics) from checkpoint prefix `source` to module path `destination`.
+    func mapConvBlock(_ source: String, to destination: String, into params: inout [String: MLXArray]) {
+        for suffix in ["conv.weight", "conv.bias", "bn.weight", "bn.bias", "bn.running_mean", "bn.running_var"] {
+            if let value = get("\(source).\(suffix)") { params["\(destination).\(suffix)"] = value }
+        }
+    }
+
+    /// Maps a `C2fBlock` (`cv1`, `cv2`, and up to `maxBottlenecks` bottlenecks).
+    func mapC2f(_ source: String, to destination: String, into params: inout [String: MLXArray], maxBottlenecks: Int = 10) {
+        mapConvBlock("\(source).cv1", to: "\(destination).cv1", into: &params)
+        mapConvBlock("\(source).cv2", to: "\(destination).cv2", into: &params)
+        for index in 0..<maxBottlenecks {
+            mapConvBlock("\(source).m.\(index).cv1", to: "\(destination).bottleneckList.\(index).cv1", into: &params)
+            mapConvBlock("\(source).m.\(index).cv2", to: "\(destination).bottleneckList.\(index).cv2", into: &params)
+        }
+    }
+}

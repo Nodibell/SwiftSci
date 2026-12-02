@@ -53,16 +53,31 @@ This reduces total latency from $\sum_{i=1}^M T_i$ to $\max_{i} T_i$.
 import SwiftAgent
 import SwiftDataFrame
 
-// 1. Initialize orchestrator and message bus
+// 1. Define a role by conforming to `SpecializedAgent`.
+//    Production agents call an LLM in `process`; this one returns a fixed reply.
+struct RoleAgent: SpecializedAgent {
+    let name: String
+    let role: String
+    let reply: String
+
+    func process(message: AgentMessage, context: [AgentMessage]) async throws -> AgentMessage? {
+        AgentMessage(sender: name, role: role, content: reply)
+    }
+}
+
+let salesData = try DataFrame(columns: [
+    TypedColumn<String>(name: "department", values: ["Sales", "Engineering", "Support"]),
+    TypedColumn<Double>(name: "salary", values: [82000, 128000, 61000])
+])
+
+// 2. Initialize the orchestrator (it owns an `AgentMessageBus`)
 let orchestrator = MultiAgentOrchestrator(maxRounds: 5)
 
-// 2. Register specialized agents
-orchestrator.registerAgent(PlannerAgent())
-orchestrator.registerAgent(DataAnalystAgent())
-orchestrator.registerAgent(CriticAgent())
-
-// 3. Register tools
-orchestrator.registerTool(DataFrameAgentTool(dataframe: salesData))
+// 3. Register specialized agents and shared tools
+await orchestrator.registerAgent(RoleAgent(name: "planner", role: "Planner", reply: "Compute variance per department."))
+await orchestrator.registerAgent(RoleAgent(name: "analyst", role: "Analyst", reply: "Engineering has the highest variance."))
+await orchestrator.registerAgent(RoleAgent(name: "critic", role: "Critic", reply: "Sample sizes are small; report with caution."))
+await orchestrator.registerTool(DataFrameAgentTool(dataframe: salesData))
 
 // 4. Run collaborative execution
 let solution = try await orchestrator.run(

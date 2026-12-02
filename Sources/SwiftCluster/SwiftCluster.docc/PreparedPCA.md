@@ -2,6 +2,14 @@
 
 Fit preprocessing on training observations, apply the fitted preprocessing to held-out observations, and pass prepared data directly to PCA. PCA returns component scores with feature names and original row positions.
 
+<!-- docc-snippet-setup
+let frame = try DataFrame(columns: [
+    TypedColumn<Double>(name: "temperature", values: [20, 22, 25, 27, 30]),
+    TypedColumn<Double>(name: "pressure", values: [1.0, 1.1, 0.9, 1.2, 1.0]),
+    TypedColumn<Double>(name: "flow", values: [5, 6, 7, 8, 9])])
+let trainingRows = [0, 1, 2, 3]
+let queryRows = [4, 4]
+-->
 ```swift
 import SwiftDataFrame
 import SwiftPreprocessing
@@ -31,6 +39,12 @@ A model fitted from prepared data requires the same ordered feature names for la
 
 You can also fit and project a `PreparedNumericMatrix`. The output keeps its input layout and row provenance while replacing the feature names with `PC1` through `PCk`.
 
+<!-- docc-snippet-setup
+let model = try PCA(nComponents: 2, svdSolver: .full, device: .cpu)
+let scaledTraining = try PreparedNumericBatch(columnNames: ["a", "b", "c"], columns: [[-1, 0, 1, 0.5], [1, 0, -1, 0.2], [0, 1, 0, -1]])
+_ = try await model.fitTransform(scaledTraining)
+let scaledQuery = try PreparedNumericBatch(columnNames: ["a", "b", "c"], columns: [[0.3], [0.1], [-0.2]])
+-->
 ```swift
 let matrix = try scaledQuery.matrix(order: .columnMajor, missing: .reject)
 let scores = try await model.transform(matrix)

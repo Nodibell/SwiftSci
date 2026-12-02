@@ -57,14 +57,27 @@ public class YOLOHead: Module {
     /// - Parameters:
     ///   - numClasses: Target category count (default 80).
     ///   - regMax: Regression bin count (default 16).
-    public init(numClasses: Int = 80, regMax: Int = 16) {
+    public convenience init(numClasses: Int = 80, regMax: Int = 16) {
+        self.init(numClasses: numClasses, regMax: regMax, inputChannels: [64, 128, 256])
+    }
+
+    /// Creates a detection head for neck outputs with the given channel counts (P3, P4, P5).
+    ///
+    /// Branch widths follow Ultralytics `Detect`: regression `max(16, ch0 / 4, 4 × regMax)` and classification
+    /// `max(ch0, min(numClasses, 100))`.
+    /// - Parameters:
+    ///   - numClasses: Number of object classes.
+    ///   - regMax: Distribution Focal Loss bins per box side.
+    ///   - inputChannels: Channels of the P3, P4, and P5 feature maps, e.g. `scale.channels(256)`, `(512)`, `(1024)`.
+    public init(numClasses: Int, regMax: Int = 16, inputChannels: [Int]) {
+        precondition(inputChannels.count == 3, "YOLOHead expects P3, P4, and P5 channel counts")
         self.numClasses = numClasses
         self.regMax = regMax
         self.dflProj = MLXArray(Array(0..<regMax).map { Float($0) })
 
-        let ch = [64, 128, 256]
-        let cReg = 64
-        let cCls = max(numClasses, ch[0])
+        let ch = inputChannels
+        let cReg = max(16, ch[0] / 4, regMax * 4)
+        let cCls = max(ch[0], min(numClasses, 100))
 
         // P3 Branch
         self.cv2_0_0 = ConvBlock(cIn: ch[0], cOut: cReg, k: 3, s: 1)
@@ -182,6 +195,14 @@ public class YOLOHead: Module {
     ///   - loader: The YOLO weight loader providing tensors.
     ///   - prefix: The key prefix in the weight dictionary.
     public func loadWeights(from loader: YOLOWeightLoader, prefix: String = "model.22") {
+        let params = weightParameters(from: loader, prefix: prefix)
+        if !params.isEmpty {
+            self.update(parameters: NestedDictionary.unflattened(params))
+        }
+    }
+
+    /// Maps checkpoint tensors under `prefix` to this module's parameter paths without applying them.
+    func weightParameters(from loader: YOLOWeightLoader, prefix: String) -> [String: MLXArray] {
         var params: [String: MLXArray] = [:]
 
         func mapConvBlock(srcPfx: String, dstName: String) {
@@ -189,8 +210,8 @@ public class YOLOHead: Module {
             if let b = loader.get("\(srcPfx).conv.bias") { params["\(dstName).conv.bias"] = b }
             if let w = loader.get("\(srcPfx).bn.weight") { params["\(dstName).bn.weight"] = w }
             if let b = loader.get("\(srcPfx).bn.bias") { params["\(dstName).bn.bias"] = b }
-            if let rm = loader.get("\(srcPfx).bn.running_mean") { params["\(dstName).bn.runningMean"] = rm }
-            if let rv = loader.get("\(srcPfx).bn.running_var") { params["\(dstName).bn.runningVar"] = rv }
+            if let rm = loader.get("\(srcPfx).bn.running_mean") { params["\(dstName).bn.running_mean"] = rm }
+            if let rv = loader.get("\(srcPfx).bn.running_var") { params["\(dstName).bn.running_var"] = rv }
         }
 
         func mapConv2d(srcPfx: String, dstName: String) {
@@ -222,8 +243,59 @@ public class YOLOHead: Module {
         mapConvBlock(srcPfx: "\(prefix).cv3.2.1", dstName: "cv3_2_1")
         mapConv2d(srcPfx: "\(prefix).cv3.2.2", dstName: "cv3_2_2")
 
-        if !params.isEmpty {
-            self.update(parameters: NestedDictionary.unflattened(params))
+        return params
+    }
+}
+
+extension YOLOHead {
+    /// Per-level raw outputs for training: box distribution logits `[B, H, W, 4·regMax]` and class logits
+    /// `[B, H, W, numClasses]`, ordered P3, P4, P5.
+    func rawOutputs(_ neckOut: YOLONeckOutput) -> [(distribution: MLXArray, logits: MLXArray)] {
+        [
+            (cv2_0_2(cv2_0_1(cv2_0_0(neckOut.headP3))), cv3_0_2(cv3_0_1(cv3_0_0(neckOut.headP3)))),
+            (cv2_1_2(cv2_1_1(cv2_1_0(neckOut.headP4))), cv3_1_2(cv3_1_1(cv3_1_0(neckOut.headP4)))),
+            (cv2_2_2(cv2_2_1(cv2_2_0(neckOut.headP5))), cv3_2_2(cv3_2_1(cv3_2_0(neckOut.headP5)))),
+        ]
+    }
+
+    /// Ultralytics `Detect.bias_init`: box logits start at 2 and class logits at the prior of about 5 objects per
+    /// 640-pixel image, so training from scratch (or with a new class head) starts stable.
+    func initializeBiases(imageSize: Int = 640) {
+        let finals: [(Conv2d, Conv2d, Float)] = [(cv2_0_2, cv3_0_2, 8), (cv2_1_2, cv3_1_2, 16), (cv2_2_2, cv3_2_2, 32)]
+        for (box, cls, stride) in finals {
+            box.update(parameters: ModuleParameters.unflattened(["bias": MLXArray.full([4 * regMax], values: MLXArray(Float(2)))]))
+            let prior = log(5 / Float(numClasses) / pow(Float(imageSize) / stride, 2))
+            cls.update(parameters: ModuleParameters.unflattened(["bias": MLXArray.full([numClasses], values: MLXArray(prior))]))
         }
+    }
+}
+
+extension YOLOHead {
+    /// Width of the classification branch's hidden layers.
+    var classBranchWidth: Int { cv3_0_0.conv.weight.dim(0) }
+
+    /// Rebuilds the classification branch with `hiddenWidth` hidden channels (fresh weights, Ultralytics bias prior).
+    ///
+    /// Ultralytics sizes this branch `max(P3 channels, min(classes, 100))`, so fine-tuning a checkpoint to another
+    /// class count changes it; Ultralytics keeps the checkpoint's width to transfer the hidden layers, and so does
+    /// SwiftSci.
+    func rebuildClassBranch(hiddenWidth: Int) {
+        guard hiddenWidth != classBranchWidth else { return }
+        let inputs = [cv3_0_0.conv.weight.dim(3), cv3_1_0.conv.weight.dim(3), cv3_2_0.conv.weight.dim(3)]
+        var modules: [String: Module] = [:]
+        for (level, input) in inputs.enumerated() {
+            modules["cv3_\(level)_0"] = ConvBlock(cIn: input, cOut: hiddenWidth, k: 3, s: 1)
+            modules["cv3_\(level)_1"] = ConvBlock(cIn: hiddenWidth, cOut: hiddenWidth, k: 3, s: 1)
+            modules["cv3_\(level)_2"] = Conv2d(inputChannels: hiddenWidth, outputChannels: numClasses, kernelSize: IntOrPair(1))
+        }
+        update(modules: ModuleChildren.unflattened(modules))
+        initializeBiases()
+        train(training)
+    }
+
+    /// Hidden class-branch width stored in a parameter dictionary keyed by head paths (`cv3_0_0.conv.weight`, MLX
+    /// layout), if present.
+    static func classBranchWidth(in params: [String: MLXArray], prefix: String = "") -> Int? {
+        params["\(prefix)cv3_0_0.conv.weight"]?.dim(0)
     }
 }

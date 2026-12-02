@@ -68,17 +68,13 @@ let llmModel: @Sendable (String) async throws -> String = { prompt in
 }
 
 // 4. Initialize and execute the ReAct Agent
-let agent = ReActAgent(
-    tools: [summaryTool],
-    llm: llmModel,
-    maxSteps: 5
-)
+let agent = ReActAgent(tools: [summaryTool], maxSteps: 5)
 
-let trajectory = try await agent.run(question: "How many employees are in the dataset?")
+let trajectory = try await agent.run(query: "How many employees are in the dataset?", llm: llmModel)
 
 print("=== Agent Trajectory Completed ===")
 print("Final Answer: \(trajectory.finalAnswer)")
-print("Total Steps Executed: \(trajectory.steps.count)")
+print("Total Steps Executed: \(trajectory.trace.count)")
 ```
 
 ---
@@ -87,17 +83,22 @@ print("Total Steps Executed: \(trajectory.steps.count)")
 
 Safely evaluate structured AST commands without arbitrary code execution vulnerabilities:
 
+<!-- docc-snippet-setup
+let df = try DataFrame(columns: [
+    TypedColumn<String>(name: "department", values: ["Engineering", "Sales", "Engineering", "Marketing"]),
+    TypedColumn<Double>(name: "salary", values: [120000.0, 95000.0, 135000.0, 85000.0])])
+-->
 ```swift
 import SwiftAgent
 
-let evaluator = SwiftAgentEvaluator(dataFrame: df)
+let evaluator = SwiftAgentEvaluator()
 
 // 1. Parse and execute pipeline commands
-let filtered = try evaluator.execute("filter salary > 100000")
+let filtered = try await evaluator.evaluate(command: "filter salary > 100000", on: df)
 print("Filtered count: \(filtered.shape.rows) employees with salary > $100k.")
 
 // 2. GroupBy aggregation
-let grouped = try evaluator.execute("groupby department")
+let grouped = try await evaluator.evaluate(command: "groupby department mean salary", on: df)
 print("Department groupings: \(grouped.shape.rows) rows.")
 ```
 
@@ -107,15 +108,15 @@ print("Department groupings: \(grouped.shape.rows) rows.")
 
 ### Defining Structured Tool Schemas
 
-Tools implementing `AgentTool` define their expected parameters using `AgentParameterSchema`:
+Tools conforming to `StructuredAgentTool` define their expected parameters using `AgentParameterSchema`:
 
 ```swift
 import SwiftAgent
 
-let mathTool = CustomAgentTool(
-    name: "calculator",
-    description: "Evaluates mathematical expressions.",
-    schema: AgentParameterSchema(
+struct CalculatorTool: StructuredAgentTool {
+    let name = "calculator"
+    let description = "Evaluates mathematical expressions."
+    let parameterSchema = AgentParameterSchema(
         properties: [
             "expression": AgentParameterProperty(
                 type: "string",
@@ -124,12 +125,16 @@ let mathTool = CustomAgentTool(
         ],
         required: ["expression"]
     )
-) { args in
-    guard let expr = args["expression"] else {
-        throw AgentError.invalidInput("Missing 'expression'")
+
+    func executeStructured(arguments: [String: String]) async throws -> AgentToolOutput {
+        guard let expr = arguments["expression"] else {
+            throw AgentError.executionFailed("Missing 'expression'")
+        }
+        return AgentToolOutput(text: "Result of \(expr): 4")
     }
-    return "Result of \(expr): 4"
 }
+
+let mathTool = CalculatorTool()
 ```
 
 ### Self-Correction & Reasoning Loop Resilience

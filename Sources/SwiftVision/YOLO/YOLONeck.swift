@@ -34,14 +34,22 @@ public class YOLONeck: Module {
     @ModuleInfo public var c2f_n5: C2fBlock   // 384 -> 256, n=1
 
     /// Initializes a new YOLONeck feature pyramid module.
-    public override init() {
+    /// Creates the YOLOv8n neck.
+    public override convenience init() {
+        self.init(scale: .detection(.n))
+    }
+
+    /// Creates a YOLOv8 PANet neck for any Ultralytics scale.
+    /// - Parameter scale: Depth and width multipliers matching the backbone.
+    public init(scale: YOLOv8Scale) {
+        let c = scale.channels, r = scale.repeats
         self.upsample = Upsample(scaleFactor: 2.0, mode: .nearest)
-        self.c2f_p4 = C2fBlock(cIn: 384, cOut: 128, n: 1, shortcut: false)
-        self.c2f_p3 = C2fBlock(cIn: 192, cOut: 64, n: 1, shortcut: false)
-        self.conv_p4 = ConvBlock(cIn: 64, cOut: 64, k: 3, s: 2)
-        self.c2f_n4 = C2fBlock(cIn: 192, cOut: 128, n: 1, shortcut: false)
-        self.conv_p5 = ConvBlock(cIn: 128, cOut: 128, k: 3, s: 2)
-        self.c2f_n5 = C2fBlock(cIn: 384, cOut: 256, n: 1, shortcut: false)
+        self.c2f_p4 = C2fBlock(cIn: c(1024) + c(512), cOut: c(512), n: r(3), shortcut: false)
+        self.c2f_p3 = C2fBlock(cIn: c(512) + c(256), cOut: c(256), n: r(3), shortcut: false)
+        self.conv_p4 = ConvBlock(cIn: c(256), cOut: c(256), k: 3, s: 2)
+        self.c2f_n4 = C2fBlock(cIn: c(256) + c(512), cOut: c(512), n: r(3), shortcut: false)
+        self.conv_p5 = ConvBlock(cIn: c(512), cOut: c(512), k: 3, s: 2)
+        self.c2f_n5 = C2fBlock(cIn: c(512) + c(1024), cOut: c(1024), n: r(3), shortcut: false)
         super.init()
     }
 
@@ -79,44 +87,21 @@ public class YOLONeck: Module {
     ///   - loader: The YOLO weight loader providing tensors.
     ///   - prefix: The key prefix in the weight dictionary.
     public func loadWeights(from loader: YOLOWeightLoader, prefix: String = "model") {
-        var params: [String: MLXArray] = [:]
-
-        func mapC2f(srcPfx: String, dstName: String) {
-            if let w = loader.get("\(srcPfx).cv1.conv.weight") { params["\(dstName).cv1.conv.weight"] = w }
-            if let w = loader.get("\(srcPfx).cv1.bn.weight") { params["\(dstName).cv1.bn.weight"] = w }
-            if let b = loader.get("\(srcPfx).cv1.bn.bias") { params["\(dstName).cv1.bn.bias"] = b }
-            if let w = loader.get("\(srcPfx).cv2.conv.weight") { params["\(dstName).cv2.conv.weight"] = w }
-            if let w = loader.get("\(srcPfx).cv2.bn.weight") { params["\(dstName).cv2.bn.weight"] = w }
-            if let b = loader.get("\(srcPfx).cv2.bn.bias") { params["\(dstName).cv2.bn.bias"] = b }
-
-            for mIdx in 0..<10 {
-                if let w = loader.get("\(srcPfx).m.\(mIdx).cv1.conv.weight") { params["\(dstName).bottleneckList.\(mIdx).cv1.conv.weight"] = w }
-                if let w = loader.get("\(srcPfx).m.\(mIdx).cv1.bn.weight") { params["\(dstName).bottleneckList.\(mIdx).cv1.bn.weight"] = w }
-                if let b = loader.get("\(srcPfx).m.\(mIdx).cv1.bn.bias") { params["\(dstName).bottleneckList.\(mIdx).cv1.bn.bias"] = b }
-                if let w = loader.get("\(srcPfx).m.\(mIdx).cv2.conv.weight") { params["\(dstName).bottleneckList.\(mIdx).cv2.conv.weight"] = w }
-                if let w = loader.get("\(srcPfx).m.\(mIdx).cv2.bn.weight") { params["\(dstName).bottleneckList.\(mIdx).cv2.bn.weight"] = w }
-                if let b = loader.get("\(srcPfx).m.\(mIdx).cv2.bn.bias") { params["\(dstName).bottleneckList.\(mIdx).cv2.bn.bias"] = b }
-            }
-        }
-
-        func mapConv(srcPfx: String, dstName: String) {
-            if let w = loader.get("\(srcPfx).conv.weight") { params["\(dstName).conv.weight"] = w }
-            if let b = loader.get("\(srcPfx).conv.bias") { params["\(dstName).conv.bias"] = b }
-            if let w = loader.get("\(srcPfx).bn.weight") { params["\(dstName).bn.weight"] = w }
-            if let b = loader.get("\(srcPfx).bn.bias") { params["\(dstName).bn.bias"] = b }
-            if let rm = loader.get("\(srcPfx).bn.running_mean") { params["\(dstName).bn.runningMean"] = rm }
-            if let rv = loader.get("\(srcPfx).bn.running_var") { params["\(dstName).bn.runningVar"] = rv }
-        }
-
-        mapC2f(srcPfx: "\(prefix).12", dstName: "c2f_p4")
-        mapC2f(srcPfx: "\(prefix).15", dstName: "c2f_p3")
-        mapConv(srcPfx: "\(prefix).16", dstName: "conv_p4")
-        mapC2f(srcPfx: "\(prefix).18", dstName: "c2f_n4")
-        mapConv(srcPfx: "\(prefix).19", dstName: "conv_p5")
-        mapC2f(srcPfx: "\(prefix).21", dstName: "c2f_n5")
-
+        let params = weightParameters(from: loader, prefix: prefix)
         if !params.isEmpty {
             self.update(parameters: NestedDictionary.unflattened(params))
         }
+    }
+
+    /// Maps checkpoint tensors under `prefix` to this module's parameter paths without applying them.
+    func weightParameters(from loader: YOLOWeightLoader, prefix: String) -> [String: MLXArray] {
+        var params: [String: MLXArray] = [:]
+        loader.mapC2f("\(prefix).12", to: "c2f_p4", into: &params)
+        loader.mapC2f("\(prefix).15", to: "c2f_p3", into: &params)
+        loader.mapConvBlock("\(prefix).16", to: "conv_p4", into: &params)
+        loader.mapC2f("\(prefix).18", to: "c2f_n4", into: &params)
+        loader.mapConvBlock("\(prefix).19", to: "conv_p5", into: &params)
+        loader.mapC2f("\(prefix).21", to: "c2f_n5", into: &params)
+        return params
     }
 }

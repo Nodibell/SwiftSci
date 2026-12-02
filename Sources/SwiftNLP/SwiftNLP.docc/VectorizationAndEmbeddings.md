@@ -75,7 +75,7 @@ try await classifier.fit(features: trainFeatures, targets: targets)
 let testSample = try await docVectorizer.transform(["stocks and market economy"])
 let prediction = try await classifier.predict(features: testSample)
 
-print("Predicted Topic: \(prediction.first == 1.0 ? "Finance" : "Sports")")
+print("Predicted Topic: \(prediction.first == 1 ? "Finance" : "Sports")")
 ```
 
 ---
@@ -88,7 +88,7 @@ Generate dense, 100% offline text embeddings for Retrieval-Augmented Generation 
 let embeddingEngine = LocalEmbeddingEngine(dimension: 128)
 
 let queryVector = embeddingEngine.embed("Apple Silicon M-Series GPU computing")
-let candidateVectors = embeddingEngine.embedBatch([
+let candidateVectors = try await embeddingEngine.embedBatch([
     "Unified Memory Architecture acceleration",
     "Cooking recipes and culinary arts",
     "Neural Engine transformer token generation"

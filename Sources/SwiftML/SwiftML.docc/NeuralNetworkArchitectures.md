@@ -1,6 +1,6 @@
 # Multi-Layer Perceptrons & Neural Network Architecture
 
-Train neural network classifiers and regressors with hardware-accelerated BLAS forward passes, Adam optimization, Dropout regularization, and Batch Normalization.
+Train neural network classifiers and regressors with hardware-accelerated BLAS mini-batch forward and backward passes and Adam optimization.
 
 ## Overview
 
@@ -13,11 +13,7 @@ Input Layer (D features)
 ┌──────────────┐
 │ Linear (W1)  │ ───► Apple Accelerate cblas_dgemm
 ├──────────────┤
-│  BatchNorm   │ ───► (x - mean) / sqrt(var + eps)
-├──────────────┤
 │  Activation  │ ───► ReLU / Tanh / Sigmoid
-├──────────────┤
-│   Dropout    │ ───► Bernoulli Mask (p = 0.2)
 └──────────────┘
       │
       ▼
@@ -44,7 +40,9 @@ Supported activations ($\sigma$):
 
 ---
 
-## 2. Training an MLP Classifier with Dropout & BatchNorm
+## 2. Training an MLP Classifier
+
+`MLPClassifier` and `MLPRegressor` do not implement dropout or batch normalization. Standardize inputs (for example with `StandardScaler` or `fitStandardized`) and control capacity with `hiddenLayerSizes` and `maxIter`.
 
 ```swift
 import Foundation
@@ -56,18 +54,17 @@ let inDim = 4
 let X_train = (0..<sampleCount).map { i in
     (0..<inDim).map { d in Double(i * inDim + d) * 0.02 }
 }
-let y_train = (0..<sampleCount).map { $0 % 2 } // Binary classification
+let y_train = (0..<sampleCount).map { Double($0 % 2) } // Binary classification
 
-// 2. Configure MLPClassifier with hidden layers, Adam optimizer, Dropout, and BatchNorm
-let mlp = try MLPClassifier(
+// 2. Configure MLPClassifier with hidden layers and the Adam optimizer
+let mlp = MLPClassifier(
     hiddenLayerSizes: [32, 16],
     activation: .relu,
+    solver: .adam,
+    maxIter: 150,
     learningRate: 0.01,
-    maxEpochs: 150,
     batchSize: 16,
-    dropoutRate: 0.2,
-    batchNorm: true,
-    randomSeed: 42
+    seed: 42
 )
 
 // 3. Train model asynchronously under Swift 6 actor isolation
@@ -93,11 +90,11 @@ For continuous target estimation:
 ```swift
 let y_reg = X_train.map { $0.reduce(0.0, +) * 2.5 }
 
-let regressor = try MLPRegressor(
+let regressor = MLPRegressor(
     hiddenLayerSizes: [64, 32],
     activation: .tanh,
+    maxIter: 200,
     learningRate: 0.005,
-    maxEpochs: 200,
     batchSize: 32
 )
 
@@ -112,6 +109,10 @@ print("Regression Predictions: \(regPredictions)")
 
 Export trained MLP architectures directly to Apple Core ML binary protobuf `.mlmodel` files:
 
+<!-- docc-snippet-setup
+let mlp = MLPClassifier(hiddenLayerSizes: [8], maxIter: 10)
+try await mlp.fit(features: [[0, 0, 0, 0], [1, 1, 1, 1], [0, 1, 0, 1], [1, 0, 1, 0]], targets: [0, 1, 0, 1])
+-->
 ```swift
 try await mlp.writeCoreML(
     to: URL(fileURLWithPath: "TabularMLP.mlmodel"),

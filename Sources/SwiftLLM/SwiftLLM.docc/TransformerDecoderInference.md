@@ -6,8 +6,8 @@ Execute two-stage autoregressive generation with full prompt prefill and increme
 
 `SwiftLLM` implements modern decoder-only causal transformer architectures (such as Llama 3, Mistral, and Gemma) leveraging MLX unified memory acceleration on Apple Silicon GPUs. Inference is divided into two distinct computational phases:
 
-1. **Prompt Prefill Phase (`isPrefill: true`)**: Processes all initial prompt tokens in parallel, computing attention matrices and populating the key-value cache across all transformer layers.
-2. **Incremental Decoding Phase (`isPrefill: false`)**: Processes a single token per step, computing query projections and attending over the accumulated key-value history ($O(N)$ attention over cached history, avoiding repeated full-sequence forward passes).
+1. **Prompt Prefill Phase (`offset: 0`, full prompt)**: Processes all initial prompt tokens in parallel, computing attention matrices and populating the key-value cache across all transformer layers.
+2. **Incremental Decoding Phase (`offset: caches[0].count`, one token)**: Processes a single token per step, computing query projections and attending over the accumulated key-value history ($O(N)$ attention over cached history, avoiding repeated full-sequence forward passes).
 
 ---
 
@@ -20,82 +20,48 @@ import Foundation
 import SwiftLLM
 import MLX
 
-// 1. Initialize configuration and decoder
-let config = LLMConfig.llama3_8B
-let decoder = TransformerDecoder(config: config)
-let cache = KVCache(config: config)
+let decoder = try TransformerDecoder.load(directory: URL(fileURLWithPath: "Llama-3.2-1B-Instruct"))
+let caches = decoder.layers.map { _ in KVCache() }   // one cache per decoder layer
+let sampling = SamplingConfiguration(temperature: 0.7, topK: 40, topP: 0.9, repetitionPenalty: 1.1)
 
-// Tokenized prompt sequence
-let promptTokens: [Int] = [128000, 791, 7453, 374]
+let promptTokens = decoder.tokenizer.encode(text: "The capital of France is")
 var generatedTokens = promptTokens
 let maxNewTokens = 64
 
-// 2. Stage 1: Prefill prompt tokens into KV-cache
-let promptLogits = try decoder.forward(
-    tokens: promptTokens,
-    cache: cache,
-    isPrefill: true
-)
+// Stage 1: prefill the whole prompt once; logits has shape [1, promptLength, vocabSize]
+let promptLogits = decoder.forward(MLXArray(promptTokens, [1, promptTokens.count]), caches: caches, offset: 0)
+var nextToken = Sampler.sample(logits: promptLogits[0, promptTokens.count - 1], config: sampling, pastTokens: generatedTokens)
 
-// 3. Configure sampling parameters
-let sampling = SamplingConfiguration(
-    temperature: 0.7,
-    topK: 40,
-    topP: 0.9,
-    repetitionPenalty: 1.1
-)
-
-// 4. Sample first generated token from prefill logits
-var currentToken = Sampler.sample(
-    logits: promptLogits,
-    config: sampling,
-    pastTokens: generatedTokens
-)
-generatedTokens.append(currentToken)
-
-// 5. Stage 2: Incremental single-token decoding loop
-for _ in 1..<maxNewTokens {
-    // Forward single token with isPrefill: false
-    let stepLogits = try decoder.forward(
-        tokens: [currentToken],
-        cache: cache,
-        isPrefill: false
-    )
-    
-    // Sample next token ID
-    let nextToken = Sampler.sample(
-        logits: stepLogits,
-        config: sampling,
-        pastTokens: generatedTokens
-    )
-    
+// Stage 2: feed one new token per step; the caches supply all earlier keys and values
+for _ in 0..<maxNewTokens {
+    if decoder.config.eosTokenIDs.contains(nextToken) { break }
     generatedTokens.append(nextToken)
-    currentToken = nextToken
-    
-    // Check for EOS (End of Sequence) tokens
-    if nextToken == 128001 || nextToken == 128009 {
-        break
-    }
+    let stepLogits = decoder.forward(MLXArray([nextToken], [1, 1]), caches: caches, offset: caches[0].count)
+    nextToken = Sampler.sample(logits: stepLogits[0, 0], config: sampling, pastTokens: generatedTokens)
 }
 
-print("Generated total sequence: \(generatedTokens.count) tokens.")
+print(decoder.tokenizer.decode(tokens: Array(generatedTokens.dropFirst(promptTokens.count))))
 ```
 
 ---
 
 ## 2. Rotary Position Embeddings (RoPE) During Incremental Decoding
 
-During single-token decoding (`isPrefill: false`), position frequencies must match the actual sequential position in the generated sequence rather than index `0`. 
+During single-token decoding, the `offset` passed to `forward(_:caches:offset:)` sets the position, so position frequencies must match the actual sequential position in the generated sequence rather than index `0`. 
 
-`RoPEEmbedding` tracks this via the `positionOffset` parameter:
+`RoPEEmbedding` applies the rotation starting at its `offset` argument:
 
+<!-- docc-snippet-setup
+let rope = RoPEEmbedding(dimensions: 64)
+let query = MLXRandom.normal([1, 8, 1, 64])   // [batch, heads, seq, headDim]
+let caches = [KVCache()]
+-->
 ```swift
-// Internal RoPE position calculation:
-// position = positionOffset + tokenIndex
-let rotatedQ = rope.apply(x: query, positionOffset: cache.currentLength)
+// position = offset + tokenIndex
+let rotatedQ = rope(query, offset: caches[0].count)
 ```
 
-Because `KVCache` dynamically tracks `currentLength`, positions increment faithfully from the end of the prefill boundary through every subsequent token generation step.
+Because `KVCache.count` reports the number of cached positions, passing it as the `offset` makes positions continue from the end of the prefill through every generated token.
 
 ---
 
@@ -104,11 +70,13 @@ Because `KVCache` dynamically tracks `currentLength`, positions increment faithf
 For streaming applications, `LLMModel` wraps the decoder and cache lifecycle into an asynchronous sequence:
 
 ```swift
+import Foundation
 import SwiftLLM
 
+let model = try TransformerDecoder.load(directory: URL(fileURLWithPath: "Llama-3.2-1B-Instruct"))
 let options = LLMOptions(
-    maxTokens: 128,
-    sampling: SamplingConfiguration(temperature: 0.7, topK: 40, topP: 0.9)
+    sampling: SamplingConfiguration(temperature: 0.7, topK: 40, topP: 0.9),
+    maxTokens: 128
 )
 
 for try await token in model.generateStream(prompt: "Explain rotary embeddings:", options: options) {

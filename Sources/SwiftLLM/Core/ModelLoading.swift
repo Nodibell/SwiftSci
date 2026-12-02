@@ -375,7 +375,13 @@ extension TransformerDecoder {
                 missing.isEmpty ? decoder.pendingQuantizedKeys : missing
             )
         }
-        eval(decoder)
+        // RoPE models never read the learned position table. Evaluating it would materialize a random
+        // `maxSeqLen × hiddenDim` tensor (about 2 GB at 131,072 × 4,096 in Float32), so it stays lazy (G-057).
+        if case .learned = decoder.config.positionalEncoding {
+            eval(decoder)
+        } else {
+            eval(decoder.parameters().flattened().filter { $0.0 != "posEmbedding.weight" }.map(\.1))
+        }
         return decoder
     }
 }

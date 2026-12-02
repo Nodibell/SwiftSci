@@ -81,7 +81,7 @@ The `llama1B` and `llama8B` presets now use eight KV heads. Their K/V parameter 
 ### RoPE (Rotary Position Embedding) with Dynamic Offset
 Applies 2D rotation to Query and Key projections based on position index $m$:
 $$Q_{\text{rot}} = \text{RoPE}(Q, m), \quad K_{\text{rot}} = \text{RoPE}(K, m)$$
-During incremental autoregressive decoding, `RoPEEmbedding` dynamically incorporates `positionOffset` (corresponding to the number of prior cached tokens), ensuring correct relative attention geometry across arbitrary context lengths without learned position embeddings.
+During incremental autoregressive decoding, `RoPEEmbedding` receives an `offset` equal to the number of prior cached tokens (`KVCache.count`), ensuring correct relative attention geometry across arbitrary context lengths without learned position embeddings.
 
 ### Llama wavelength-dependent rotary scaling
 
@@ -173,6 +173,10 @@ ended. It yields `GenerationEvent.chunk` values followed by one `.info` record o
 normal termination. The text-only `generate` and `generateStream` methods use the
 same generation loop and omit this record.
 
+<!-- docc-snippet-setup
+// A decoder loaded with `TransformerDecoder.load(directory:)`
+let decoder: TransformerDecoder = placeholder()
+-->
 ```swift
 for try await event in decoder.generateDetails(
     prompt: "Hello", options: LLMOptions(maxTokens: 50)
@@ -312,6 +316,10 @@ A tied decoder has no independent output module or output-weight parameter. It c
 
 `TransformerDecoder.lmHead` is now `Linear?`. Callers that access the independent head directly must unwrap it. A `nil` head selects projection through the embedding; it does not disable output logits. This represents the absence of a separate module and avoids keeping an unused vocabulary-sized matrix merely to preserve the old property type.
 
+<!-- docc-snippet-setup
+// A decoder loaded with `TransformerDecoder.load(directory:)`
+let decoder: TransformerDecoder = placeholder()
+-->
 ```swift
 if let independentHead = decoder.lmHead {
     // Inspect or use the independent projection in an untied model.
@@ -324,44 +332,38 @@ if let independentHead = decoder.lmHead {
 Construct a `TransformerDecoder` and perform two-stage cached generation:
 
 ```swift
+import Foundation
+import MLX
 import SwiftLLM
 
-// 1. Initialize TransformerDecoder with Llama-3-8B configuration
-let config = LLMConfig.llama3_8B
-let decoder = TransformerDecoder(config: config)
-let cache = KVCache(config: config)
-
-let promptTokens: [Int] = [128000, 791, 7453, 374] // Tokenized input
-var generatedTokens = promptTokens
-let maxNewTokens = 50
-
-// 2. Stage 1: Prefill prompt tokens into KV-cache
-_ = try decoder.forward(tokens: promptTokens, cache: cache, isPrefill: true)
-
-// 3. Configure sampling options
+let decoder = try TransformerDecoder.load(directory: URL(fileURLWithPath: "Llama-3.2-1B-Instruct"))
+let caches = decoder.layers.map { _ in KVCache() }   // one cache per decoder layer
 let sampling = SamplingConfiguration(temperature: 0.7, topK: 40, topP: 0.9, repetitionPenalty: 1.1)
 
-// 4. Stage 2: Incremental single-token decoding loop
-var currentToken = promptTokens.last!
+let promptTokens = decoder.tokenizer.encode(text: "The capital of France is")
+var generatedTokens = promptTokens
+let maxNewTokens = 64
+
+// Stage 1: prefill the whole prompt once; logits has shape [1, promptLength, vocabSize]
+let promptLogits = decoder.forward(MLXArray(promptTokens, [1, promptTokens.count]), caches: caches, offset: 0)
+var nextToken = Sampler.sample(logits: promptLogits[0, promptTokens.count - 1], config: sampling, pastTokens: generatedTokens)
+
+// Stage 2: feed one new token per step; the caches supply all earlier keys and values
 for _ in 0..<maxNewTokens {
-    let logits = try decoder.forward(tokens: [currentToken], cache: cache, isPrefill: false)
-    let nextToken = Sampler.sample(logits: logits, config: sampling, pastTokens: generatedTokens)
-    
+    if decoder.config.eosTokenIDs.contains(nextToken) { break }
     generatedTokens.append(nextToken)
-    currentToken = nextToken
-    if nextToken == 128001 || nextToken == 128009 { // EOS tokens
-        break
-    }
+    let stepLogits = decoder.forward(MLXArray([nextToken], [1, 1]), caches: caches, offset: caches[0].count)
+    nextToken = Sampler.sample(logits: stepLogits[0, 0], config: sampling, pastTokens: generatedTokens)
 }
 
-print("Generated sequence length: \(generatedTokens.count) tokens.")
+print(decoder.tokenizer.decode(tokens: Array(generatedTokens.dropFirst(promptTokens.count))))
 ```
 
 ---
 
 ## 4. Structured JSON Grammar Decoding
 
-Enforce strict output conformance to Swift `Codable` schemas using `JSONGrammarDecoder`:
+Constrain generation to syntactically valid JSON with `JSONGrammarDecoder`, then decode the completed object into a Swift `Codable` type. The grammar guarantees JSON syntax only; field names and types are checked by `JSONDecoder`:
 
 ```swift
 import SwiftLLM
@@ -371,6 +373,18 @@ struct SentimentResponse: Codable {
     let confidence: Double
 }
 
-let grammarDecoder = JSONGrammarDecoder(schema: SentimentResponse.self)
-let constrainedTokens = try grammarDecoder.constrainSampling(logits: logits, validTokens: vocabulary)
+// Token ID → token text for the model's vocabulary (normally built from the tokenizer)
+let vocab: [Int: String] = [0: "{", 1: "\"label\"", 2: ":", 3: "\"positive\"", 4: ",",
+                            5: "\"confidence\"", 6: "0.93", 7: "}", 8: "Hello"]
+let grammar = JSONGrammarDecoder()
+
+while grammar.state != .completed {
+    // In practice, `logits` is the last row of `decoder.forward(_:caches:offset:)`
+    let logits = MLXRandom.normal([vocab.count])
+    let masked = grammar.maskLogits(logits, vocab: vocab)   // invalid tokens get -1e9
+    let token = MLX.argMax(masked).item(Int.self)
+    grammar.advance(with: vocab[token]!)
+}
+
+let response = try JSONDecoder().decode(SentimentResponse.self, from: Data(grammar.accumulatedText.utf8))
 ```

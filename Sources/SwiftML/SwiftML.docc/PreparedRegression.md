@@ -42,6 +42,13 @@ Keep a prepared batch when several models use the same observations. This avoids
 
 When the training split and preprocessing configuration stay fixed, fit the scaler once and reuse its transformed inputs:
 
+<!-- docc-snippet-setup
+let observations = try PreparedSupervisedBatch(
+    try PreparedNumericBatch(columnNames: ["temperature", "output"], columns: [[10, 20, 30, 40], [21, 41, 61, 81]]),
+    targetColumn: "output")
+let training = try observations.selectingRows([0, 1, 2])
+let heldOut = try observations.selectingRows([3])
+-->
 ```swift
 var scaler = StandardScaler()
 try scaler.fit(training.features)
@@ -60,6 +67,14 @@ Caching consumes memory for as long as the caller retains the batches. A one-off
 
 Share one `MemoryBudget` across participating operations. Supply the peak estimate for the whole operation, including retained input, intermediate data, solver workspace, GPU copies and a runtime allowance. For example, if workload measurements justify a 64 MiB reservation:
 
+<!-- docc-snippet-setup
+let observations = try PreparedSupervisedBatch(
+    try PreparedNumericBatch(columnNames: ["temperature", "output"], columns: [[10, 20, 30, 40], [21, 41, 61, 81]]),
+    targetColumn: "output")
+let training = try observations.selectingRows([0, 1, 2])
+let heldOut = try observations.selectingRows([3])
+let pipeline = RegressionPipeline(transformers: [StandardScaler()], estimator: LinearRegression(device: .cpu))
+-->
 ```swift
 let budget = try MemoryBudget(limit: 256 * 1024 * 1024)
 let estimate = try MemoryEstimate(capacities: [64 * 1024 * 1024])
@@ -88,6 +103,13 @@ For independent MLX consumers, use a private task stream with `MLX.Stream.withNe
 
 Acquire each job's reservation before allocating its model and workspace. Keep the reservation until its submitted device work completes, including cancellation and error cleanup. For example, with `MLX` imported and `input`, `query` and `targets` already covered by a shared input reservation:
 
+<!-- docc-snippet-setup
+let budget = try MemoryBudget(limit: 256 * 1024 * 1024)
+let jobEstimate = try MemoryEstimate(capacities: [16 * 1024 * 1024])
+let input = try PreparedNumericBatch(columnNames: ["x"], columns: [[1, 2, 3, 4]])
+let targets: [Double] = [2, 4, 6, 8]
+let query = try PreparedNumericBatch(columnNames: ["x"], columns: [[5]])
+-->
 ```swift
 let predictions = try await budget.withReservation(jobEstimate) {
     try await MLX.Stream.withNewDefaultStream(device: .gpu) {
@@ -111,6 +133,14 @@ Measure MLX's active and cached memory separately from reserved bytes and proces
 
 The existing `fit(features:targets:)` and `predict(features:)` methods preserve the caller's prepared input. When the caller is finished with that input, the consuming overloads allow preprocessing to reuse uniquely owned column buffers:
 
+<!-- docc-snippet-setup
+let trainingFrame = try DataFrame(columns: [
+    TypedColumn<Double>(name: "x", values: [1, 2, 3]), TypedColumn<Double>(name: "y", values: [0, 1, 0])])
+let heldOutFrame = try DataFrame(columns: [
+    TypedColumn<Double>(name: "x", values: [4]), TypedColumn<Double>(name: "y", values: [1])])
+let targets: [Double] = [1.5, 2.5, 3.5]
+let pipeline = RegressionPipeline(transformers: [StandardScaler()], estimator: LinearRegression(device: .cpu))
+-->
 ```swift
 let trainingFeatures = try trainingFrame.prepareNumericBatch(["x", "y"])
 try await pipeline.fit(consuming: consume trainingFeatures, targets: targets)
@@ -127,6 +157,10 @@ Regression pipelines transfer completed intermediates through `PreprocessingTran
 
 Prepared `RegressionPipeline` inputs must be finite before its transformers run. Use a separate preprocessing `Pipeline` to fill missing entries and numeric NaNs first. Fit it only on training data, then reuse its fitted statistics for held-out data.
 
+<!-- docc-snippet-setup
+let trainingBatch = try PreparedNumericBatch(columnNames: ["x"], columns: [[1, 2, .nan, 4]])
+let heldOutBatch = try PreparedNumericBatch(columnNames: ["x"], columns: [[3, .nan]])
+-->
 ```swift
 var preprocessing = Pipeline(steps: [Imputer(strategy: .mean), MinMaxScaler()])
 try preprocessing.fit(trainingBatch)

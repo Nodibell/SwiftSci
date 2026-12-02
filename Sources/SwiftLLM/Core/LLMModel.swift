@@ -10,6 +10,9 @@ public struct SamplingConfiguration: Sendable, Equatable {
     public var topP: Float
     /// Multiplicative penalty for previously generated tokens in context (1.0 to disable).
     public var repetitionPenalty: Float
+    /// Seed for reproducible sampling (`nil`: MLX's global random state). With a seed, generation draws from its own
+    /// random key, split once per token, so the same prompt, model and settings produce the same tokens on every run.
+    public var seed: UInt64?
 
     /// Creates a sampling configuration.
     /// - Parameters:
@@ -30,6 +33,19 @@ public struct SamplingConfiguration: Sendable, Equatable {
     }
 
     /// Greedy search configuration (argmax, deterministic).
+    /// Creates a seeded sampling configuration for reproducible generation with `temperature > 0`.
+    /// - Parameters:
+    ///   - temperature: Softmax temperature (`0.0` = greedy).
+    ///   - topK: Top-K truncation pool size (`0` = disabled).
+    ///   - topP: Top-P cumulative probability threshold (`1.0` = disabled).
+    ///   - repetitionPenalty: Multiplicative repetition penalty (`1.0` = disabled).
+    ///   - seed: Random seed; the same seed reproduces the same tokens.
+    public init(temperature: Float = 0.7, topK: Int = 40, topP: Float = 0.9, repetitionPenalty: Float = 1.0,
+                seed: UInt64?) {
+        self.init(temperature: temperature, topK: topK, topP: topP, repetitionPenalty: repetitionPenalty)
+        self.seed = seed
+    }
+
     public static var greedy: SamplingConfiguration {
         SamplingConfiguration(temperature: 0.0, topK: 0, topP: 1.0, repetitionPenalty: 1.0)
     }

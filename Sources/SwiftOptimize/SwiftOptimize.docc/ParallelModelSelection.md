@@ -36,6 +36,10 @@ In `OneVsRestClassifier`, binary classification estimators are dispatched concur
 
 ## Example Usage
 
+<!-- docc-snippet-setup
+let X: [[Double]] = (0..<60).map { (i: Int) -> [Double] in [Double(i % 7), sin(Double(i)), Double(i % 5)] }
+let y: [Double] = (0..<60).map { Double($0 % 5) }
+-->
 ```swift
 import SwiftOptimize
 import SwiftML

@@ -19,12 +19,15 @@ Local Causal Transformer Decoder & Weight Parsers.
 ### Example Usage
 
 ```swift
+import Foundation
 import SwiftLLM
 
-let config = LLMConfig.llama3_8B
-let decoder = TransformerDecoder(config: config)
-let cache = KVCache(config: config)
-let logits = try decoder.forward(tokens: promptTokens, cache: cache, isPrefill: true)
+// Load a Hugging Face checkpoint directory (config.json, tokenizer, *.safetensors)
+let decoder = try TransformerDecoder.load(directory: URL(fileURLWithPath: "Llama-3.2-1B-Instruct"))
+
+for try await chunk in decoder.generateStream(prompt: "Explain KV caching.", options: LLMOptions(maxTokens: 64)) {
+    print(chunk, terminator: "")
+}
 ```
 
 ## Topics

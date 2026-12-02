@@ -37,11 +37,11 @@ let df = try DataFrame(columns: [
 ])
 
 let featherURL = URL(fileURLWithPath: "/tmp/data.feather")
-try FeatherWriter.write(dataFrame: df, to: featherURL)
+try await FeatherWriter.write(df, to: featherURL)
 
 // Read Feather file back with zero memory overhead
-let loadedDF = try FeatherReader.read(from: featherURL)
-print("Loaded \(loadedDF.rowCount) rows and \(loadedDF.columnCount) columns.")
+let loadedDF = try await FeatherReader.read(url: featherURL)
+print("Loaded \(loadedDF.shape.rows) rows and \(loadedDF.shape.columns) columns.")
 ```
 
 ## 3. Lazy Feather Streaming
@@ -49,9 +49,9 @@ print("Loaded \(loadedDF.rowCount) rows and \(loadedDF.columnCount) columns.")
 For large datasets, SwiftDataFrame supports streaming chunked reads:
 
 ```swift
-let lazyDF = try LazyDataFrame.fromFeather(url: featherURL)
-let filtered = try lazyDF
-    .filter(column: "signal", operation: .greaterThan(2.0))
+let featherURL = URL(fileURLWithPath: "/tmp/data.feather")
+let filtered = try await DataFrame.lazyFeather(url: featherURL)
+    .filter { row in (row.double("signal") ?? 0) > 2.0 }
     .select(["label"])
     .collect()
 ```

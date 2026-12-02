@@ -63,12 +63,26 @@ try modelData.write(to: URL(fileURLWithPath: "HousePricePredictor.mlmodel"))
 SwiftSci v3.3.0 supports exporting multi-stage composite pipelines and modern `.mlpackage` directory bundles:
 
 ```swift
-// Export composite pipeline chaining preprocessing + classifier
-let pipelineData = CoreMLExporter.exportBinaryPipelineClassifier(
-    models: [scalerData, rfData],
-    names: ["Scaler", "RandomForestClassifier"],
+// 1. Export each stage
+let scalerData = CoreMLExporter.exportBinaryStandardScaler(
     inputNames: ["age", "income"],
+    shiftValues: [-41.5, -62000.0],      // -mean per feature
+    scaleValues: [1 / 12.3, 1 / 18500.0] // 1 / std per feature
+)
+let rf = RandomForestClassifier(nEstimators: 20, maxDepth: 6)
+try await rf.fit(features: [[-1.2, 0.4], [0.8, -0.3], [1.5, 1.1], [-0.4, -1.0]], targets: [0, 1, 1, 0])
+let rfData = CoreMLExporter.exportBinaryRandomForestClassifier(
+    state: await rf.getModelState(),
+    featureNames: ["age", "income"],
     outputName: "approved"
+)
+
+// 2. Chain preprocessing + classifier into one composite pipeline
+let pipelineData = CoreMLExporter.exportBinaryPipelineClassifier(
+    inputNames: ["age", "income"],
+    outputName: "approved",
+    submodelsData: [scalerData, rfData],
+    submodelNames: ["Scaler", "RandomForestClassifier"]
 )
 
 // Export directly into modern .mlpackage bundle format
@@ -87,12 +101,13 @@ Exported `.mlmodel` and `.mlpackage` files can be compiled and loaded dynamicall
 ```swift
 import CoreML
 
-let compiledURL = try MLModel.compileModel(at: exportURL)
+let exportURL = URL(fileURLWithPath: "HousePricePredictor.mlmodel")
+let compiledURL = try await MLModel.compileModel(at: exportURL)
 let mlModel = try MLModel(contentsOf: compiledURL)
 
 let inputDict: [String: Any] = ["age": 35.0, "income": 75000.0, "credit_score": 720.0]
 let featureProvider = try MLDictionaryFeatureProvider(dictionary: inputDict)
-let output = try mlModel.prediction(from: featureProvider)
+let output = try await mlModel.prediction(from: featureProvider)
 ```
 
 ## 2. ONNX Binary Export (`.onnx`)

@@ -66,6 +66,9 @@ $$\text{GGUF File} \xrightarrow{\text{GGUFParser}} \text{QuantizedTensor} \xrigh
 
 `QuantizedTensor` preserves the raw binary layout (e.g. 18-byte Q4_0 blocks) with `QuantizedLayoutMetadata`, allowing separation of packed weights and scale factors:
 
+<!-- docc-snippet-setup
+let parsedWeights = try GGUFParser.parse(url: URL(fileURLWithPath: "model-q4_0.gguf"))
+-->
 ```swift
 import Foundation
 import SwiftLLM
@@ -84,6 +87,11 @@ let packedScales: Data = buffers.scales
 
 `QuantizedLinear` encapsulates both MLX-accelerated layer evaluations and native Metal MSL shader execution (`gemv_q4_0`, `gemv_q8_0`):
 
+<!-- docc-snippet-setup
+let tensor = try GGUFParser.parse(url: URL(fileURLWithPath: "model-q4_0.gguf"))["blk.0.attn_q.weight"]!
+let (packedWeights, packedScales) = tensor.extractSeparatedBuffers()!
+let inputActivations = [Float](repeating: 0.01, count: 4096)
+-->
 ```swift
 // 2. Initialize layer geometry and scheme
 let linear = QuantizedLinear(

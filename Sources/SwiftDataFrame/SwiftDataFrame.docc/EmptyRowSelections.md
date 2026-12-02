@@ -14,6 +14,11 @@ Earlier releases returned a dataframe with no columns for many empty row selecti
 
 The difference is visible in a no-match feature pipeline:
 
+<!-- docc-snippet-setup
+let source = try DataFrame(columns: [
+    TypedColumn<Double>(name: "temperature", values: [20, 21]),
+    TypedColumn<Double>(name: "pressure", values: [1.0, 1.1])])
+-->
 ```swift
 let selected = source.filterRows { _ in false }
 let batch = try selected.prepareNumericBatch(["temperature", "pressure"])

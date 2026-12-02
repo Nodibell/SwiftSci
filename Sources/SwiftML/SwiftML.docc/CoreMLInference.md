@@ -9,6 +9,13 @@ for a vector input. Results retain the input's row order and source indices.
 Fit preprocessing on training observations. Apply those same fitted transformations
 to inference inputs. The predictor does not fit, impute, scale, or choose feature order.
 
+<!-- docc-snippet-setup
+let fittedModel = LinearRegression(device: .cpu)
+try await fittedModel.fit(features: [[20, 1.0], [25, 1.1], [30, 0.9]], targets: [1, 2, 3])
+let modelURL = URL(fileURLWithPath: "Regressor.mlmodel")
+let preparedInput = try PreparedNumericBatch(columnNames: ["temperature", "pressure"], columns: [[20.5, 21.0], [1.01, 0.99]])
+let estimatedModelWorkspaceBytes = 4 << 20
+-->
 ```swift
 import CoreML
 import SwiftML
@@ -71,6 +78,12 @@ Double and Float32 work on the package's minimum macOS version. Float16 requires
 macOS 15 or later. The input and output must have the same positive row count. Feature
 columns follow `inputColumns`; physical column order may differ.
 
+<!-- docc-snippet-setup
+let preparedInput = try PreparedNumericBatch(columnNames: ["temperature", "pressure"], columns: [[20.5, 21.0], [1.01, 0.99]])
+let estimatedModelWorkspaceBytes = 4 << 20
+let compiledURL = URL(fileURLWithPath: "Regressor.mlmodelc")
+let budget = try MemoryBudget(limit: 64 << 20)
+-->
 ```swift
 let predictor = try CoreMLPredictor(compiledModelURL: compiledURL,
     inputColumns: ["temperature", "pressure"], outputName: "prediction",
@@ -151,6 +164,14 @@ or concurrent requests. Double and Float32 are supported on macOS 14. Float16
 requires macOS 15 or later. The pool keeps the model and private input/output buffers alive
 inside a scope. Callers receive owned `CoreMLPrediction` results and never manage buffer leases.
 
+<!-- docc-snippet-setup
+let preparedInput = try PreparedNumericBatch(columnNames: ["temperature", "pressure"], columns: [[20.5, 21.0], [1.01, 0.99]])
+let estimatedModelWorkspaceBytes = 4 << 20
+let compiledURL = URL(fileURLWithPath: "Regressor.mlmodelc")
+let budget = try MemoryBudget(limit: 64 << 20)
+let estimatedModelAndPoolBytes = 16 << 20
+let estimatedPeakBytesPerRequest = 4 << 20
+-->
 ```swift
 let configuration = try CoreMLMatrixPool.Configuration(
     maximumConcurrentPredictions: 2,
@@ -200,6 +221,14 @@ same values. It converts and orders columns once, preserves repeated row selecti
 and returns an immutable ``CoreMLPreparedMatrix``. The source batch can then change
 or be released without changing the prepared matrix.
 
+<!-- docc-snippet-setup
+let preparedInput = try PreparedNumericBatch(columnNames: ["temperature", "pressure"], columns: [[20.5, 21.0], [1.01, 0.99]])
+let estimatedModelWorkspaceBytes = 4 << 20
+let compiledURL = URL(fileURLWithPath: "Regressor.mlmodelc")
+let poolBudget = try MemoryBudget(limit: 64 << 20)
+let inputBudget = try MemoryBudget(limit: 8 << 20)
+let configuration = try CoreMLMatrixPool.Configuration(maximumConcurrentPredictions: 1, retainedBytes: 16 << 20, requestBytes: 4 << 20)
+-->
 ```swift
 let results = try await CoreMLMatrixPool.withPool(
     compiledModelURL: compiledURL,

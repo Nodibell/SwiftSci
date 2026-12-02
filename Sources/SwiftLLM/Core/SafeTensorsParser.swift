@@ -41,7 +41,9 @@ public enum SafeTensorsParser {
         }
         
         // 2. Read and parse JSON header
-        let headerData = fileData.subdata(in: headerStart..<headerEnd)
+        // `Data` slices share the memory-mapped storage, so neither the header nor tensor payloads are copied
+        // onto the heap here; `MLXArray` performs the single copy into its own buffer (G-057).
+        let headerData = fileData[headerStart..<headerEnd]
         guard let jsonDict = try JSONSerialization.jsonObject(with: headerData) as? [String: Any] else {
             throw SwiftMLError.invalidInput("Failed to parse SafeTensors JSON header")
         }
@@ -71,7 +73,7 @@ public enum SafeTensorsParser {
                 throw SwiftMLError.invalidInput("Tensor '\(name)' offset out of bounds")
             }
             
-            let tensorData = fileData.subdata(in: start..<end)
+            let tensorData = fileData[start..<end]
 
             let mlxDType: DType
             switch dtype {

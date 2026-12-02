@@ -19,6 +19,7 @@ The naive approach appends each decoded row immediately to a growing `[[AnySenda
 
 `executeQuery` pre-allocates a local `page` buffer of exactly 1024 rows. When the page fills, it is bulk-appended to the result array via `rows.append(contentsOf: page)`, then the page is cleared with `removeAll(keepingCapacity: true)` to avoid reallocation.
 
+<!-- docc-snippet: skip (excerpt of SQLiteConnection's internal implementation, not public API) -->
 ```swift
 let pageSize = 1024
 var page: [[AnySendableValue]] = []
@@ -56,6 +57,7 @@ Client                                    Server
 
 The `SaltedPassword = Hi(password, salt, iterations)` derivation uses a pure Swift PBKDF2 loop over CryptoKit `HMAC<SHA256>`:
 
+<!-- docc-snippet: skip (excerpt of the internal SCRAM-SHA-256 implementation, not public API) -->
 ```swift
 var u = HMAC<SHA256>.authenticationCode(for: salt + [0,0,0,1], using: SymmetricKey(data: passwordData))
 var saltedPassword = Array(u)

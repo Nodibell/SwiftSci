@@ -14,10 +14,9 @@ GPU-accelerated real-time object detection inference using YOLOv8 architectures 
 import SwiftVision
 import MLX
 
-let (inputTensor, letterboxMeta) = try YOLOPreprocessor.preprocess(
-    imagePath: "sample.jpg",
-    targetSize: (640, 640)
-)
+let image = try ImageDataset.load(from: URL(fileURLWithPath: "sample.jpg"))
+let preprocessor = YOLOPreprocessor(targetWidth: 640, targetHeight: 640)
+let inputTensor = preprocessor.preprocess(image: image)   // [1, 640, 640, 3], letterboxed NHWC
 ```
 
 ### 2. Loading ONNX Weights
@@ -25,26 +24,23 @@ let (inputTensor, letterboxMeta) = try YOLOPreprocessor.preprocess(
 Parse binary `.onnx` model files directly into MLX weight dictionaries:
 
 ```swift
-let weightData = try Data(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
-let weights = ONNXWeightReader.parse(data: weightData)
-
-let detector = YOLOv8Detector(version: .nano)
-detector.loadWeights(weights)
+let detector = YOLOv8Detector()
+// Converts ONNX kernels to MLX layout and throws if any component is missing or mis-shaped
+try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
 ```
 
 ### 3. Running Object Detection
 
 Execute GPU-accelerated forward pass inference, Distribution Focal Loss (DFL) decoding, and Non-Maximum Suppression (NMS):
 
+<!-- docc-snippet-setup
+let detector = YOLOv8Detector(confidenceThreshold: 0.25, iouThreshold: 0.45)
+-->
 ```swift
-let detections = try await detector.detect(
-    imagePath: "sample.jpg",
-    confidenceThreshold: 0.25,
-    iouThreshold: 0.45
-)
+let detections = try await detector.detect(imageURL: URL(fileURLWithPath: "sample.jpg"))
 
-for detection in detections {
-    print("Class \(detection.classIndex) (\(detection.confidence)): \(detection.boundingBox)")
+for box in detections {
+    print("\(box.classLabel) (\(box.confidence)): [\(box.xMin), \(box.yMin)] – [\(box.xMax), \(box.yMax)]")
 }
 ```
 

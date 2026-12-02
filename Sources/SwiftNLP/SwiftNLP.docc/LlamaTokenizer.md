@@ -30,6 +30,11 @@ The initializer rejects unsupported normalization, padding, truncation, token-st
 
 Create a separate decoder for each generated response:
 
+<!-- docc-snippet-setup
+let tokenizer = try BPETokenizer(llama3TokenizerJSON: Data(contentsOf: URL(fileURLWithPath: "/path/to/checkpoint/tokenizer.json")))
+let generatedTokenIDs = [9906, 1917, 0]
+func output(_ text: String) { print(text, terminator: "") }
+-->
 ```swift
 var stream = tokenizer.makeStreamDecoder()
 for token in generatedTokenIDs {
@@ -57,6 +62,9 @@ The initializer reads `tokenizer.json`. It does not execute the chat template in
 
 `ChatTemplate.llama32Instruct(date:)` implements the pinned checkpoint's text-conversation formatting. The date is explicit, so the same inputs produce the same prompt without consulting the clock or locale.
 
+<!-- docc-snippet-setup
+let tokenizer = try BPETokenizer(llama3TokenizerJSON: Data(contentsOf: URL(fileURLWithPath: "/path/to/checkpoint/tokenizer.json")))
+-->
 ```swift
 let template = ChatTemplate.llama32Instruct(date: "30 Sep 2026")
 let ids = template.encode(

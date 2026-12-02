@@ -16,7 +16,7 @@ let priceDF = try DataFrame(columns: [
 ])
 
 // Add a 3-period lagged column for autoregression
-let laggedDF = try priceDF.withLaggedColumn(column: "price", by: 1, targetColumn: "price_lag1")
+let laggedDF = try priceDF.withLaggedColumn(column: "price", by: 1, newName: "price_lag1")
 ```
 
 ## 2. Exponentially Weighted Moving Average (EMA)

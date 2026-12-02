@@ -19,6 +19,11 @@ Each ``LineageRecord`` contains:
 
 ## Example: Accessing Audit Trails
 
+<!-- docc-snippet-setup
+let rawDF = try DataFrame(columns: [
+    TypedColumn<String>(name: "department", values: ["Sales", "Engineering", "Sales"]),
+    TypedColumn<Double>(name: "age", values: [24, 31, 42])])
+-->
 ```swift
 import SwiftAgent
 import SwiftDataFrame

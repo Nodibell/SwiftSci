@@ -53,10 +53,11 @@ try await arima.fit(series: monthlySales)
 // 4. Generate out-of-sample forecast for next 6 horizons
 let result = try await arima.forecast(horizon: 6)
 
-print("Point Forecasts: \(result.pointForecasts)")
-if let lower = result.lowerConfidenceInterval, let upper = result.upperConfidenceInterval {
-    for i in 0..<result.pointForecasts.count {
-        print("t+\(i + 1): \(String(format: "%.1f", result.pointForecasts[i])) [95% CI: \(String(format: "%.1f", lower[i])) – \(String(format: "%.1f", upper[i]))]")
+let points = result.forecast.predictions
+print("Point Forecasts: \(points)")
+if let lower = result.forecast.lowerBound, let upper = result.forecast.upperBound {
+    for i in 0..<points.count {
+        print("t+\(i + 1): \(String(format: "%.1f", points[i])) [95% PI: \(String(format: "%.1f", lower[i])) – \(String(format: "%.1f", upper[i]))]")
     }
 }
 ```
@@ -75,6 +76,11 @@ where:
 - **$s$**: Seasonal period length ($s=4$ for quarterly, $s=12$ for monthly, $s=7$ for daily data).
 - **$P, D, Q$**: Seasonal autoregressive, seasonal differencing, and seasonal moving-average orders.
 
+<!-- docc-snippet-setup
+let monthlySales: [Double] = [
+    112, 118, 132, 129, 121, 135, 148, 148, 136, 119, 104, 118,
+    115, 126, 141, 135, 125, 149, 170, 170, 158, 133, 114, 140]
+-->
 ```swift
 import SwiftForecast
 
@@ -88,8 +94,8 @@ let sarima = try SARIMAModel(
 try await sarima.fit(series: monthlySales)
 
 // Forecast 12 months ahead
-let seasonalForecast = try await sarima.forecast(horizon: 12)
-print("12-Month Ahead Forecast: \(seasonalForecast.pointForecasts)")
+let seasonalForecast = try await sarima.forecast(steps: 12)
+print("12-Month Ahead Forecast: \(seasonalForecast)")
 ```
 
 ### Fitted Values and Residual Alignment
@@ -105,11 +111,16 @@ Both ``ARIMAModel`` and ``SARIMAModel`` expose original-scale in-sample predicti
 
 Determining optimal $(p, d, q)$ and $(P, D, Q)_s$ orders manually through autocorrelation (ACF) and partial autocorrelation (PACF) plots can be labor-intensive. ``AutoARIMA`` evaluates an exhaustive or bounded grid concurrently across Apple Silicon CPU cores, penalizing complexity with AIC or BIC:
 
+<!-- docc-snippet-setup
+let monthlySales: [Double] = [
+    112, 118, 132, 129, 121, 135, 148, 148, 136, 119, 104, 118,
+    115, 126, 141, 135, 125, 149, 170, 170, 158, 133, 114, 140]
+-->
 ```swift
 import SwiftForecast
 
 // Initialize automated grid search engine
-let autoArima = AutoARIMA(
+let autoArima = try AutoARIMA(
     maxP: 3,
     maxD: 2,
     maxQ: 3,
@@ -121,13 +132,15 @@ let autoArima = AutoARIMA(
 // Search across candidate permutations
 let searchResult = try await autoArima.fit(series: monthlySales)
 
-print("Selected Optimal Order: \(searchResult.bestOrder)")
-// Example: SARIMA(1, 1, 1)(0, 1, 1)[12]
-print("Optimal AIC Score: \(searchResult.bestScore)")
+if let order = await autoArima.bestOrder, let score = await autoArima.bestScore {
+    print("Selected Optimal Order: \(order)")   // e.g. SARIMA(1, 1, 1)(0, 1, 1)[12]
+    print("Optimal AIC Score: \(score)")
+}
+print("In-sample fit MSE: \(searchResult.forecast.mse)")
 
 // Forecast directly using the winning model
-let bestForecast = try await searchResult.forecast(horizon: 6)
-print("Best Forecast: \(bestForecast.pointForecasts)")
+let bestForecast = try await autoArima.forecast(horizon: 6)
+print("Best Forecast: \(bestForecast.forecast.predictions)")
 ```
 
 ---
@@ -136,11 +149,19 @@ print("Best Forecast: \(bestForecast.pointForecasts)")
 
 Validate predictions against holdout test folds using standard metric evaluators, including Weighted Absolute Percentage Error (WAPE):
 
+<!-- docc-snippet-setup
+let monthlySales: [Double] = [
+    112, 118, 132, 129, 121, 135, 148, 148, 136, 119, 104, 118,
+    115, 126, 141, 135, 125, 149, 170, 170, 158, 133, 114, 140]
+let arima = try ARIMAModel(p: 1, d: 1, q: 1)
+try await arima.fit(series: monthlySales)
+let result = try await arima.forecast(horizon: 6)
+-->
 ```swift
 import SwiftForecast
 
 let actuals: [Double] = [150.0, 162.0, 180.0, 175.0, 160.0, 142.0]
-let predictions = result.pointForecasts
+let predictions = result.forecast.predictions
 
 let wapeError = TimeSeriesMetrics.wape(actual: actuals, forecast: predictions)
 let smapeError = TimeSeriesMetrics.smape(actual: actuals, forecast: predictions)

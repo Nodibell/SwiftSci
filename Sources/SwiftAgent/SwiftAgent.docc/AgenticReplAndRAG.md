@@ -49,7 +49,7 @@ import SwiftDataFrame
 import SwiftAgent
 
 // 1. Initialize DataFrame
-let rawDF = DataFrame(columns: [
+let rawDF = try DataFrame(columns: [
     TypedColumn(name: "Department", values: ["Sales", "Engineering", "Sales", "Support", "Engineering"]),
     TypedColumn(name: "Salary", values: [75000.0, 120000.0, 82000.0, 58000.0, 135000.0]),
     TypedColumn(name: "TenureYears", values: [3, 5, 4, 1, 7])
@@ -69,7 +69,7 @@ let departmentSummary = try await evaluator.evaluate(
     on: highEarners
 )
 
-print(departmentSummary.summary())
+print(RAGContextGenerator().generateSummary(df: departmentSummary, name: "HighEarnersByDepartment"))
 ```
 
 ---
@@ -80,6 +80,12 @@ When autonomous agents transform datasets over iterative multi-turn dialogues, t
 
 ``SwiftAgentEvaluator`` automatically captures each successful transformation as an immutable ``LineageRecord``:
 
+<!-- docc-snippet-setup
+let rawDF = try DataFrame(columns: [
+    TypedColumn(name: "Department", values: ["Sales", "Engineering", "Sales", "Support", "Engineering"]),
+    TypedColumn(name: "Salary", values: [75000.0, 120000.0, 82000.0, 58000.0, 135000.0])])
+let evaluator = SwiftAgentEvaluator()
+-->
 ```swift
 // Inspect the execution trajectory
 let auditTrail = await evaluator.lineage
@@ -102,6 +108,12 @@ await evaluator.clearLineage()
 
 Large datasets cannot be pasted verbatim into an LLM context window without incurring prohibitive attention computation and context exhaustion. ``RAGContextGenerator`` extracts metadata, column typings, and dimensional boundaries to produce token-efficient Markdown profiles for prompt injection:
 
+<!-- docc-snippet-setup
+let rawDF = try DataFrame(columns: [
+    TypedColumn(name: "Department", values: ["Sales", "Engineering", "Sales", "Support", "Engineering"]),
+    TypedColumn(name: "Salary", values: [75000.0, 120000.0, 82000.0, 58000.0, 135000.0])])
+let evaluator = SwiftAgentEvaluator()
+-->
 ```swift
 let contextGen = RAGContextGenerator()
 let markdownProfile = contextGen.generateSummary(df: rawDF, name: "EmployeePayroll")
@@ -153,6 +165,12 @@ public struct TabularAnalystTool: Sendable {
 
 The evaluation sandbox rejects unparseable strings, missing columns, or type mismatches early, throwing structured ``AgentError`` instances:
 
+<!-- docc-snippet-setup
+let rawDF = try DataFrame(columns: [
+    TypedColumn(name: "Department", values: ["Sales", "Engineering", "Sales", "Support", "Engineering"]),
+    TypedColumn(name: "Salary", values: [75000.0, 120000.0, 82000.0, 58000.0, 135000.0])])
+let evaluator = SwiftAgentEvaluator()
+-->
 ```swift
 do {
     let result = try await evaluator.evaluate(command: "filter NonExistentCol > 10", on: rawDF)

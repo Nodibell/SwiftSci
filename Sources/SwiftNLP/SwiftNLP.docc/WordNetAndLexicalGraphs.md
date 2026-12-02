@@ -11,7 +11,8 @@ Navigate semantic relationships, compute synset distances, and explore English h
 ```swift
 import SwiftNLP
 
-let wordnet = WordNet.shared
+// Built-in compact lexicon; use `WordNet.load(fromDirectory:)` for the full Princeton database
+let wordnet = WordNet()
 
 // Look up all noun synsets for "bank"
 let synsets = wordnet.synsets(for: "bank", pos: .noun)
@@ -31,11 +32,12 @@ SwiftSci implements standard lexical similarity algorithms:
   > **Formula:** `Sim_wup(s1, s2) = (2 · depth(LCS)) / (depth(s1) + depth(s2))`
 
 ```swift
-let dog = wordnet.synset("dog.n.01")!
-let cat = wordnet.synset("cat.n.01")!
+let wordnet = WordNet()
+let dog = wordnet.synset(forID: "dog.n.01")!
+let cat = wordnet.synset(forID: "cat.n.01")!
 
 let pathSim = wordnet.pathSimilarity(dog, cat)
-let wupSim = wordnet.wuPalmerSimilarity(dog, cat)
+let wupSim = wordnet.wupSimilarity(dog, cat)
 
 print("Path Similarity: \(pathSim), Wu-Palmer: \(wupSim)")
 ```

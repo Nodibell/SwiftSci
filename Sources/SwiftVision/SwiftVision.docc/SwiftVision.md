@@ -22,19 +22,17 @@ Computer Vision Neural Inference, Object Detection & Image Datasets.
 ```swift
 import SwiftVision
 
-// 1. Initialize YOLOv8 object detector
-let detector = YOLOv8Detector(version: .nano)
+// 1. Initialize the YOLOv8n detector and load validated ONNX weights
+let detector = YOLOv8Detector(confidenceThreshold: 0.25, iouThreshold: 0.45)
+try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
 
-// 2. Run real GPU-accelerated object detection
-let detections = try await detector.detect(
-    imagePath: "image.jpg",
-    confidenceThreshold: 0.25,
-    iouThreshold: 0.45
-)
+// 2. Run GPU-accelerated object detection (boxes normalized to [0, 1])
+let detections = try await detector.detect(imageURL: URL(fileURLWithPath: "image.jpg"))
 ```
 
 ## Topics
 
 ### Guides & Tutorials
 - <doc:YOLOv8ObjectDetection>
+- <doc:TrainingYOLOModels>
 - <doc:ImageDatasetsAndSegmentation>

@@ -21,6 +21,10 @@ $$\text{Logits} \xrightarrow{\text{Repetition Penalty}} \xrightarrow{\text{Tempe
 
 Generation options are unified within `SamplingConfiguration`, serving as the single source of truth inside `LLMOptions`:
 
+<!-- docc-snippet-setup
+// A decoder loaded with `TransformerDecoder.load(directory:)`
+let model: TransformerDecoder = placeholder()
+-->
 ```swift
 import SwiftLLM
 
@@ -34,13 +38,29 @@ let sampling = SamplingConfiguration(
 
 // 2. Configure model generation options
 let options = LLMOptions(
+    sampling: sampling,
     maxTokens: 128,
-    stopTokens: [128001, 128009],
-    sampling: sampling
+    stopTokenIDs: [128001, 128009]
 )
 
 // 3. Stream generated tokens asynchronously
 for try await token in model.generateStream(prompt: "Explain rotary positional embeddings:", options: options) {
+    print(token, terminator: "")
+}
+```
+
+### Reproducible sampling
+
+With `temperature > 0` every run draws different tokens. Pass a `seed` to make generation repeatable: the decoder then
+draws from its own random key, split once per token, independently of MLX's global random state, so the same model,
+prompt, settings and seed always produce the same text.
+
+<!-- docc-snippet-setup
+let model: TransformerDecoder = placeholder()
+-->
+```swift
+let seeded = SamplingConfiguration(temperature: 0.8, topK: 40, topP: 0.95, repetitionPenalty: 1.1, seed: 42)
+for try await token in model.generateStream(prompt: "Name three rivers:", options: LLMOptions(sampling: seeded)) {
     print(token, terminator: "")
 }
 ```

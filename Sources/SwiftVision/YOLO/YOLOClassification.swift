@@ -160,6 +160,9 @@ public actor YOLOv8Classifier {
         model.train(false)
     }
 
+    /// True while ``train(on:validation:configuration:progress:batchProgress:)`` runs: validation then uses the
+    /// training run's MLX cache limit instead of its own.
+    var isTraining = false
     /// ConvBlocks whose BatchNorm was folded from a fused export and has identity statistics.
     private(set) var fusedBatchNormBlocks: Set<String> = []
 
@@ -207,6 +210,11 @@ public actor YOLOv8Classifier {
     /// Saves all weights, the model size and the class names as SafeTensors, readable by ``loadWeights(contentsOf:)``.
     /// - Throws: Errors from writing the file.
     public func saveWeights(to url: URL) throws {
+        try writeCheckpoint(Dictionary(uniqueKeysWithValues: model.parameters().flattened()), epoch: nil, to: url)
+    }
+
+    /// Writes `weights` (model parameter paths) with the model description as SafeTensors.
+    func writeCheckpoint(_ weights: [String: MLXArray], epoch: Int?, to url: URL) throws {
         var metadata = [
             "format": Self.checkpointFormat,
             "size": scale.size.rawValue,
@@ -215,8 +223,9 @@ public actor YOLOv8Classifier {
         if let data = try? JSONEncoder().encode(classLabels), let json = String(data: data, encoding: .utf8) {
             metadata["names"] = json
         }
+        if let epoch { metadata["epoch"] = String(epoch) }
         if !fusedBatchNormBlocks.isEmpty { metadata["fused_batchnorm"] = fusedBatchNormBlocks.sorted().joined(separator: ",") }
-        try MLX.save(arrays: Dictionary(uniqueKeysWithValues: model.parameters().flattened()), metadata: metadata, url: url)
+        try MLX.save(arrays: weights, metadata: metadata, url: url)
     }
 
     /// Binds weights in MLX layout after checking that every network parameter is covered with a matching shape.

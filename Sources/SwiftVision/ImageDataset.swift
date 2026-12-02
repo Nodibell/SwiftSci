@@ -341,7 +341,14 @@ public actor YOLOv8Detector {
     let backbone: YOLOBackbone
     let neck: YOLONeck
     let head: YOLOHead
-    let preprocessor: YOLOPreprocessor
+    private(set) var preprocessor: YOLOPreprocessor
+    /// Square input size in pixels used by ``detect(image:)`` (letterbox target). Set at creation, adopted from the
+    /// training configuration by ``train(on:validation:configuration:progress:batchProgress:)``, and read from
+    /// checkpoints by ``load(contentsOf:confidenceThreshold:iouThreshold:)``.
+    public private(set) var imageSize: Int
+    /// True while ``train(on:validation:configuration:progress:batchProgress:)`` runs: validation then uses the
+    /// training run's MLX cache limit instead of its own.
+    var isTraining = false
     /// ConvBlocks (paths under `backbone.`, `neck.`, `head.`) whose BatchNorm was folded from a fused export.
     var fusedBatchNormBlocks: Set<String> = []
     /// Category class label names for predictions.
@@ -369,12 +376,17 @@ public actor YOLOv8Detector {
     ///   - confidenceThreshold: Confidence threshold filter.
     ///   - iouThreshold: Non-Maximum Suppression IoU threshold.
     ///   - classLabels: Optional custom class names (defaults to 80 COCO classes).
+    ///   - imageSize: Square inference size in pixels (default 640); rounded up to a multiple of 32. Use the size the
+    ///     model was trained at.
     public init(
         scale: YOLOv8Scale,
         confidenceThreshold: Double = 0.25,
         iouThreshold: Double = 0.45,
-        classLabels: [String]? = nil
+        classLabels: [String]? = nil,
+        imageSize: Int = 640
     ) {
+        let size = Self.validImageSize(imageSize)
+        self.imageSize = size
         self.scale = scale
         self.confidenceThreshold = confidenceThreshold
         self.iouThreshold = iouThreshold
@@ -382,7 +394,7 @@ public actor YOLOv8Detector {
         self.neck = YOLONeck(scale: scale)
         self.head = YOLOHead(numClasses: classLabels?.count ?? 80,
                              inputChannels: [scale.channels(256), scale.channels(512), scale.channels(1024)])
-        self.preprocessor = YOLOPreprocessor(targetWidth: 640, targetHeight: 640)
+        self.preprocessor = YOLOPreprocessor(targetWidth: size, targetHeight: size)
         // Inference only: BatchNorm must use running statistics and must not update them while detecting.
         backbone.train(false)
         neck.train(false)
@@ -399,6 +411,15 @@ public actor YOLOv8Detector {
             "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors", "teddy bear",
             "hair drier", "toothbrush"
         ]
+    }
+
+    /// Rounds a requested input size up to a positive multiple of the network stride (32), as Ultralytics does.
+    static func validImageSize(_ size: Int) -> Int { max(32, (size + 31) / 32 * 32) }
+
+    /// Changes the inference size used by ``detect(image:)``.
+    func setImageSize(_ size: Int) {
+        imageSize = Self.validImageSize(size)
+        preprocessor = YOLOPreprocessor(targetWidth: imageSize, targetHeight: imageSize)
     }
 
     /// Binds pre-trained model weights into the neural network layers.
@@ -565,7 +586,7 @@ public actor YOLOv8Detector {
 
         let rawBoxes = headOut.boxes[0].asArray(Float.self)
         let rawScores = headOut.scores[0].asArray(Float.self)
-        let numAnchors = 8400
+        let numAnchors = headOut.boxes.dim(1)
         let numCls = head.numClasses
 
         var candidateBoxes: [BoundingBox] = []

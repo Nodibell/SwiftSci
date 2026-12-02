@@ -308,9 +308,10 @@ public struct YOLOTrainingBatchProgress: Sendable, Equatable {
 
 /// Coordinates MLX's process-wide buffer-cache limit across overlapping YOLO training and evaluation calls.
 ///
-/// The first active scope records the original limit and only the last one to end restores it, so a run that
-/// finishes while another is still training does not lift that run's bound. While several scopes overlap the
-/// smallest requested limit applies.
+/// Each active scope requests a limit (or none). While any scope requests one, the smallest requested limit is
+/// applied exactly, even if it is higher than the limit set before training (for example a low limit left by LLM
+/// inference). The first scope records the original limit and the last one to end restores it, so a run that finishes
+/// while another is still training does not lift that run's bound.
 final class YOLOMLXCacheGovernor: @unchecked Sendable {
     /// Access to the limit being governed (MLX's `Memory` in production, a fake in tests).
     struct Store: Sendable {
@@ -324,27 +325,36 @@ final class YOLOMLXCacheGovernor: @unchecked Sendable {
 
     private let lock = NSLock()
     private let store: Store
-    private var depth = 0
+    private var active: [Int: Int?] = [:]
+    private var nextID = 0
     private var original = 0
 
     init(store: Store) { self.store = store }
 
-    /// Lowers the limit to `limit` bytes (never raises it); `nil` only registers the scope.
-    func begin(limit: Int?) {
+    /// Registers a scope requesting `limit` bytes (`nil`: no request) and returns its token.
+    func begin(limit: Int?) -> Int {
         lock.withLock {
-            if depth == 0 { original = store.get() }
-            depth += 1
-            if let limit { store.set(max(0, min(limit, store.get()))) }
+            if active.isEmpty { original = store.get() }
+            nextID += 1
+            active[nextID] = limit.map { max(0, $0) }
+            apply()
+            return nextID
         }
     }
 
-    /// Releases cached buffers; the last active scope also restores the original limit.
-    func end() {
+    /// Ends the scope with `token`, releases cached buffers and restores the original limit when no scope remains.
+    func end(_ token: Int) {
         lock.withLock {
-            depth = max(0, depth - 1)
-            if depth == 0 { store.set(original) }
+            active[token] = nil
+            if active.isEmpty { store.set(original) } else { apply() }
             store.clear()
         }
+    }
+
+    /// Applies the smallest requested limit, or the original limit when no active scope requests one.
+    private func apply() {
+        let requested = active.values.compactMap { $0 }
+        store.set(requested.min() ?? original)
     }
 }
 
@@ -356,13 +366,14 @@ final class YOLOMLXCacheGovernor: @unchecked Sendable {
 /// restored (see ``YOLOMLXCacheGovernor``).
 struct YOLOMLXCacheScope {
     private let governor: YOLOMLXCacheGovernor
+    private let token: Int
 
-    /// Lowers the cache limit to `limit` bytes (never raises it); `nil` leaves it unchanged.
+    /// Applies `limit` bytes for the scope (`nil` leaves the limit as it is).
     init(limit: Int?, governor: YOLOMLXCacheGovernor = .shared) {
         self.governor = governor
-        governor.begin(limit: limit)
+        token = governor.begin(limit: limit)
     }
 
     /// Ends the scope.
-    func end() { governor.end() }
+    func end() { governor.end(token) }
 }

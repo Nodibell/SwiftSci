@@ -49,6 +49,22 @@ for try await token in model.generateStream(prompt: "Explain rotary positional e
 }
 ```
 
+### Reproducible sampling
+
+With `temperature > 0` every run draws different tokens. Pass a `seed` to make generation repeatable: the decoder then
+draws from its own random key, split once per token, independently of MLX's global random state, so the same model,
+prompt, settings and seed always produce the same text.
+
+<!-- docc-snippet-setup
+let model: TransformerDecoder = placeholder()
+-->
+```swift
+let seeded = SamplingConfiguration(temperature: 0.8, topK: 40, topP: 0.95, repetitionPenalty: 1.1, seed: 42)
+for try await token in model.generateStream(prompt: "Name three rivers:", options: LLMOptions(sampling: seeded)) {
+    print(token, terminator: "")
+}
+```
+
 ## Topics
 
 ### Sampling Types

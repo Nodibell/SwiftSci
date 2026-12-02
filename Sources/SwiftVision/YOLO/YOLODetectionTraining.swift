@@ -22,9 +22,11 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
     public var calibrationBatches: Int
     /// Images decoded and augmented concurrently.
     public var workers: Int
-    /// Upper bound, in bytes, on MLX's buffer cache while training and validating (default 1 GiB; `nil` keeps
-    /// MLX's own limit). Without a bound MLX keeps freed buffers up to the device memory limit. The previous limit
-    /// is restored and the cache is cleared when training ends.
+    /// MLX buffer-cache limit, in bytes, applied while training and validating (default 1 GiB; `nil` keeps the current
+    /// limit). It is applied exactly, so it can also raise a lower limit set earlier in the process. Without a bound MLX
+    /// keeps freed buffers up to the device memory limit. MLX trims the cache when it next allocates, so the cache can
+    /// briefly exceed the limit by the buffers freed since (about 10 % in one YOLOv8n, 640 px, batch 16 epoch). The previous limit is restored and the cache is cleared when
+    /// training ends.
     public var mlxCacheLimit: Int?
     /// Confidence threshold of validation predictions (Ultralytics `val` uses 0.001).
     public var validationConfidence: Double
@@ -32,6 +34,12 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
     public var validationIoU: Double
     /// Maximum detections per validation image.
     public var maxDetections: Int
+    /// Folder for training checkpoints (`nil`: none): `last.safetensors` after every epoch, `best.safetensors` whenever
+    /// the validation fitness improves, and `epoch_<N>.safetensors` every ``checkpointPeriod`` epochs. Checkpoints hold
+    /// the evaluated (EMA) weights and reopen with ``YOLOv8Detector/load(contentsOf:confidenceThreshold:iouThreshold:)``.
+    public var checkpointDirectory: URL?
+    /// Also save `epoch_<N>.safetensors` every this many epochs (Ultralytics `save_period`); `nil` saves none.
+    public var checkpointPeriod: Int?
 
     /// Creates a configuration; defaults follow Ultralytics `yolo detect train`.
     public init(epochs: Int = 100, batchSize: Int = 16, imageSize: Int = 640,
@@ -39,7 +47,8 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
                 lossGains: YOLODetectionLossGains = .init(), seed: UInt64 = 0, calibrationBatches: Int = 8,
                 workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2),
                 mlxCacheLimit: Int? = 1 << 30,
-                validationConfidence: Double = 0.001, validationIoU: Double = 0.7, maxDetections: Int = 300) {
+                validationConfidence: Double = 0.001, validationIoU: Double = 0.7, maxDetections: Int = 300,
+                checkpointDirectory: URL? = nil, checkpointPeriod: Int? = nil) {
         self.epochs = epochs
         self.batchSize = batchSize
         self.imageSize = imageSize
@@ -53,6 +62,8 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
         self.validationConfidence = validationConfidence
         self.validationIoU = validationIoU
         self.maxDetections = maxDetections
+        self.checkpointDirectory = checkpointDirectory
+        self.checkpointPeriod = checkpointPeriod
     }
 }
 
@@ -72,6 +83,11 @@ public struct YOLODetectionEpochReport: Sendable, Equatable, Codable {
     public let learningRate: Double
     /// Wall-clock duration in seconds.
     public let seconds: Double
+    /// Whether this epoch became the kept (best) epoch.
+    public let isBest: Bool
+    /// `epoch_<N>.safetensors` written for this epoch, when ``YOLODetectionTrainingConfiguration/checkpointPeriod``
+    /// selected it.
+    public let checkpoint: URL?
 }
 
 /// Outcome of a detection training run.
@@ -85,6 +101,10 @@ public struct YOLODetectionTrainingReport: Sendable, Equatable, Codable {
     public let optimizer: YOLOOptimizerKind
     /// Initial learning rate actually used.
     public let learningRate: Double
+    /// `best.safetensors` in the checkpoint folder, when one was configured.
+    public let bestCheckpoint: URL?
+    /// `last.safetensors` in the checkpoint folder, when one was configured.
+    public let lastCheckpoint: URL?
 }
 
 /// The detector's backbone, neck and head as one trainable module (sharing the detector's layers).
@@ -197,14 +217,17 @@ extension YOLOv8Detector {
 
     /// Computes mAP@50, mAP@50:95, precision and recall on labeled samples, with Ultralytics validation settings
     /// (letterboxed input, low confidence threshold, NMS at IoU 0.7, at most 300 detections per image). MLX's buffer
-    /// cache is bounded to 1 GiB during the call and cleared afterwards.
+    /// cache is bounded by `mlxCacheLimit` during the call (1 GiB by default; `nil` keeps the current limit; inside
+    /// training, validation follows the training run's limit) and cleared afterwards.
     /// - Throws: `VisionError.invalidInput` for an empty sample list, and image decoding errors.
-    public func evaluate(on samples: [YOLODatasetSample], imageSize: Int = 640, batchSize: Int = 16,
+    public func evaluate(on samples: [YOLODatasetSample], imageSize: Int? = nil, batchSize: Int = 16,
                          confidenceThreshold: Double = 0.001, iouThreshold: Double = 0.7, maxDetections: Int = 300,
-                         workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2)) async throws
+                         workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2),
+                         mlxCacheLimit: Int? = 1 << 30) async throws
         -> DetectionMetrics {
         guard !samples.isEmpty else { throw VisionError.invalidInput("No validation samples") }
-        let cache = YOLOMLXCacheScope(limit: 1 << 30)
+        let imageSize = imageSize.map(Self.validImageSize) ?? self.imageSize
+        let cache = YOLOMLXCacheScope(limit: isTraining ? nil : mlxCacheLimit)
         defer { cache.end() }
         setTraining(false)
         let classIndex = Dictionary(classLabels.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
@@ -264,6 +287,8 @@ extension YOLOv8Detector {
     ///     is bounded by ``YOLODetectionTrainingConfiguration/mlxCacheLimit`` and cleared when training ends.
     ///   - progress: Called after every epoch (an unlabeled trailing closure binds here).
     ///   - batchProgress: Called after every training batch (running losses, throughput, memory).
+    ///     It runs synchronously on the training task, so keep it fast (for example, hand the value to the main
+    ///     actor) — a slow callback slows training.
     /// - Throws: `VisionError.invalidInput` for invalid settings, `CancellationError`, and image decoding errors.
     public func train(on training: [YOLODatasetSample], validation: [YOLODatasetSample]? = nil,
                       configuration: YOLODetectionTrainingConfiguration = .init(),
@@ -271,7 +296,11 @@ extension YOLOv8Detector {
                       batchProgress: (@Sendable (YOLOTrainingBatchProgress) -> Void)? = nil) async throws
         -> YOLODetectionTrainingReport {
         let cache = YOLOMLXCacheScope(limit: configuration.mlxCacheLimit)
-        defer { cache.end() }
+        isTraining = true
+        defer {
+            isTraining = false
+            cache.end()
+        }
         let epochs = configuration.epochs, batchSize = configuration.batchSize, size = configuration.imageSize
         guard !training.isEmpty else { throw VisionError.invalidInput("No training samples") }
         guard epochs > 0, batchSize > 0, size > 0, size % 32 == 0 else {
@@ -306,6 +335,28 @@ extension YOLOv8Detector {
 
         var reports: [YOLODetectionEpochReport] = []
         var best: (fitness: Double, epoch: Int, weights: [String: MLXArray])?
+        var finished = false
+        let initialWeights = Dictionary(uniqueKeysWithValues: network.parameters().flattened())
+        defer {
+            if !finished {
+                // Cancelled or failed: keep the best epoch completed so far, or the starting weights (G-064).
+                if let best {
+                    network.update(parameters: ModuleParameters.unflattened(best.weights))
+                    setImageSize(size)
+                } else {
+                    network.update(parameters: ModuleParameters.unflattened(initialWeights))
+                }
+                setTraining(false)
+            }
+        }
+        let checkpointFolder = configuration.checkpointDirectory
+        if let checkpointFolder {
+            do {
+                try FileManager.default.createDirectory(at: checkpointFolder, withIntermediateDirectories: true)
+            } catch {
+                throw VisionError.invalidInput("Cannot create checkpoint folder \(checkpointFolder.path): \(error.localizedDescription)")
+            }
+        }
         var accumulated: [String: MLXArray]?
         var lastStep = -1
         var accumulate = resolved.accumulate
@@ -398,19 +449,39 @@ extension YOLOv8Detector {
                 network.update(parameters: ModuleParameters.unflattened(trainingWeights))
             }
             let fitness = metrics.map { 0.1 * $0.map50 + 0.9 * $0.map50_95 } ?? Double(epoch)
-            if best == nil || fitness >= best!.fitness { best = (fitness, epoch + 1, evaluatedWeights) }
+            let improved = best == nil || fitness >= best!.fitness
+            if improved { best = (fitness, epoch + 1, evaluatedWeights) }
+            var epochCheckpoint: URL?
+            if let checkpointFolder {
+                try writeCheckpoint(evaluatedWeights, imageSize: size, epoch: epoch + 1,
+                                    to: checkpointFolder.appendingPathComponent("last.safetensors"))
+                if improved {
+                    try writeCheckpoint(evaluatedWeights, imageSize: size, epoch: epoch + 1,
+                                        to: checkpointFolder.appendingPathComponent("best.safetensors"))
+                }
+                if let period = configuration.checkpointPeriod, period > 0, (epoch + 1) % period == 0 {
+                    let url = checkpointFolder.appendingPathComponent("epoch_\(epoch + 1).safetensors")
+                    try writeCheckpoint(evaluatedWeights, imageSize: size, epoch: epoch + 1, to: url)
+                    epochCheckpoint = url
+                }
+            }
             let report = YOLODetectionEpochReport(
                 epoch: epoch + 1, boxLoss: sums[0] / Double(batches), classificationLoss: sums[1] / Double(batches),
                 distributionFocalLoss: sums[2] / Double(batches), validation: metrics,
-                learningRate: groupRates[.decayed] ?? scheduled, seconds: Date().timeIntervalSince(started))
+                learningRate: groupRates[.decayed] ?? scheduled, seconds: Date().timeIntervalSince(started),
+                isBest: improved, checkpoint: epochCheckpoint)
             reports.append(report)
             progress?(report)
         }
 
+        finished = true
         if let best { network.update(parameters: ModuleParameters.unflattened(best.weights)) }
         setTraining(false)
+        setImageSize(size)   // detect at the size the model was trained at (G-060)
         return YOLODetectionTrainingReport(epochs: reports, selectedEpoch: best?.epoch ?? epochs,
-                                           optimizer: resolved.kind, learningRate: resolved.learningRate)
+                                           optimizer: resolved.kind, learningRate: resolved.learningRate,
+                                           bestCheckpoint: checkpointFolder?.appendingPathComponent("best.safetensors"),
+                                           lastCheckpoint: checkpointFolder?.appendingPathComponent("last.safetensors"))
     }
 
     /// Re-estimates BatchNorm layers folded from a fused export (see `ConvBlock.unfuseBatchNorm`).
@@ -450,12 +521,19 @@ extension YOLOv8Detector {
     /// Saves all weights, the model size and the class names as SafeTensors, readable by
     /// ``loadSafeTensorsWeights(contentsOf:)`` and ``loadPretrainedWeights(contentsOf:)``.
     public func saveWeights(to url: URL) throws {
-        var metadata = ["format": Self.checkpointFormat, "size": scale.size.rawValue]
+        try writeCheckpoint(Dictionary(uniqueKeysWithValues: network.parameters().flattened()), imageSize: imageSize,
+                            epoch: nil, to: url)
+    }
+
+    /// Writes `weights` (network parameter paths) with the model description as SafeTensors.
+    func writeCheckpoint(_ weights: [String: MLXArray], imageSize: Int, epoch: Int?, to url: URL) throws {
+        var metadata = ["format": Self.checkpointFormat, "size": scale.size.rawValue, "imgsz": String(imageSize)]
         if let data = try? JSONEncoder().encode(classLabels), let json = String(data: data, encoding: .utf8) {
             metadata["names"] = json
         }
+        if let epoch { metadata["epoch"] = String(epoch) }
         if !fusedBatchNormBlocks.isEmpty { metadata["fused_batchnorm"] = fusedBatchNormBlocks.sorted().joined(separator: ",") }
-        try MLX.save(arrays: Dictionary(uniqueKeysWithValues: network.parameters().flattened()), metadata: metadata, url: url)
+        try MLX.save(arrays: weights, metadata: metadata, url: url)
     }
 
     /// Loads SafeTensors weights written by ``saveWeights(to:)``, or an Ultralytics state dict converted with

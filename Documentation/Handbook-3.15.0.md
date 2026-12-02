@@ -34,7 +34,7 @@ Add only the products your target imports, for example `.product(name: "SwiftFor
 | SwiftAgent | Tool interfaces, reasoning loops and retrieval memory |
 | SwiftWorkflow | Persisted preprocessing, PCA and classification |
 
-The [online API reference](https://nodibell.github.io/SwiftSci/) links the module guides (`100.00%`, `2,842/2,842` matched public declarations documented across `15/15` DocC archives).
+The [online API reference](https://nodibell.github.io/SwiftSci/) links the module guides (`100.00%`, `2,863/2,863` matched public declarations documented across `15/15` DocC archives).
 
 # Typed tables and sample statistics
 
@@ -172,6 +172,6 @@ Compare workloads with equivalent outputs and thread policy. Scientific workload
 3. Match the profile, engine versions and thread settings. Keep the fixture and worker hashes.
 4. Audit the run and record numerical tolerances before comparing timings.
 
-Six AC-powered `production-default` standardized campaigns passed audit (`10,300` validated samples, `0` failures). Scientific validation passed `39/39` workloads, `3/3` rolling-origin backtests and `2/2` expected-error checks. CPU acceptance passed `400/404` executions with `0` SwiftSci failures (the `4` pandas Wampler 4/5 comparator mismatches are unchanged since `3.14.0`). `15/15` DocC archives build with `--warnings-as-errors` (`2,842/2,842` declarations, `0` placeholders), every DocC code example type-checks, and `CookbookVerification` passes `74/74` recipes.
+Six AC-powered `production-default` standardized campaigns passed audit (`10,300` validated samples, `0` failures). Scientific validation passed `39/39` workloads, `3/3` rolling-origin backtests and `2/2` expected-error checks. CPU acceptance passed `400/404` executions with `0` SwiftSci failures (the `4` pandas Wampler 4/5 comparator mismatches are unchanged since `3.14.0`). `15/15` DocC archives build with `--warnings-as-errors` (`2,863/2,863` declarations, `0` placeholders), every DocC code example type-checks, and `CookbookVerification` passes `74/74` recipes.
 
 [Performance](https://github.com/Nodibell/SwiftSci/blob/main/PERFORMANCE/3.15.0.md) · [Accuracy](https://github.com/Nodibell/SwiftSci/blob/main/ACCURACY/3.15.0.md) · [Reproducibility archive](https://github.com/Nodibell/SwiftSci/tree/main/Benchmarks/Reports/v3.15.0)

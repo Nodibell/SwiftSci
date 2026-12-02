@@ -132,6 +132,7 @@ struct YOLODetectionTrainingTests {
         let epochs = LockedDetectionReports()
         let report = try await detector.train(on: train, validation: val, configuration: configuration) { epochs.add($0) }
         #expect(report.epochs.count == 3 && epochs.values.map(\.epoch) == [1, 2, 3])
+        #expect(await detector.imageSize == 64)   // G-060: detects at the training size afterwards
         #expect(report.epochs.allSatisfy { $0.validation != nil && $0.boxLoss.isFinite && $0.classificationLoss.isFinite })
 
         let file = root.appendingPathComponent("det.safetensors")

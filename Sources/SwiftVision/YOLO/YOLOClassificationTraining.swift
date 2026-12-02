@@ -78,16 +78,24 @@ public struct YOLOClassificationTrainingConfiguration: Sendable, Equatable, Coda
     public var calibrationBatches: Int
     /// Images decoded and augmented concurrently.
     public var workers: Int
-    /// Upper bound, in bytes, on MLX's buffer cache while training and validating (default 1 GiB; `nil` keeps
-    /// MLX's own limit). Without a bound MLX keeps freed buffers up to the device memory limit. The previous limit
-    /// is restored and the cache is cleared when training ends.
+    /// MLX buffer-cache limit, in bytes, applied while training and validating (default 1 GiB; `nil` keeps the current
+    /// limit). It is applied exactly, so it can also raise a lower limit set earlier in the process. Without a bound MLX
+    /// keeps freed buffers up to the device memory limit. MLX trims the cache when it next allocates, so the cache can
+    /// briefly exceed the limit by the buffers freed since (about 10 % in one YOLOv8n, 640 px, batch 16 epoch). The previous limit is restored and the cache is cleared when
+    /// training ends.
     public var mlxCacheLimit: Int?
+    /// Folder for training checkpoints (`nil`: none): `last.safetensors` after every epoch, `best.safetensors` whenever
+    /// the validation fitness improves, and `epoch_<N>.safetensors` every ``checkpointPeriod`` epochs. Checkpoints hold
+    /// the evaluated (EMA) weights and reopen with ``YOLOv8Classifier/load(contentsOf:)``.
+    public var checkpointDirectory: URL?
+    /// Also save `epoch_<N>.safetensors` every this many epochs (Ultralytics `save_period`); `nil` saves none.
+    public var checkpointPeriod: Int?
 
     /// Creates a configuration; defaults follow Ultralytics `yolo classify train` (batch 16).
     public init(epochs: Int = 10, batchSize: Int = 16, optimization: YOLOOptimizationSettings = .init(),
                 augmentation: YOLOClassificationAugmentation = .init(), seed: UInt64 = 0, calibrationBatches: Int = 8,
                 workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2),
-                mlxCacheLimit: Int? = 1 << 30) {
+                mlxCacheLimit: Int? = 1 << 30, checkpointDirectory: URL? = nil, checkpointPeriod: Int? = nil) {
         self.epochs = epochs
         self.batchSize = batchSize
         self.optimization = optimization
@@ -96,6 +104,8 @@ public struct YOLOClassificationTrainingConfiguration: Sendable, Equatable, Coda
         self.calibrationBatches = calibrationBatches
         self.workers = workers
         self.mlxCacheLimit = mlxCacheLimit
+        self.checkpointDirectory = checkpointDirectory
+        self.checkpointPeriod = checkpointPeriod
     }
 }
 
@@ -123,6 +133,11 @@ public struct YOLOClassificationEpochReport: Sendable, Equatable, Codable {
     public let learningRate: Double
     /// Wall-clock duration in seconds.
     public let seconds: Double
+    /// Whether this epoch became the kept (best) epoch.
+    public let isBest: Bool
+    /// `epoch_<N>.safetensors` written for this epoch, when
+    /// ``YOLOClassificationTrainingConfiguration/checkpointPeriod`` selected it.
+    public let checkpoint: URL?
 }
 
 /// Outcome of a training run.
@@ -136,6 +151,10 @@ public struct YOLOClassificationTrainingReport: Sendable, Equatable, Codable {
     public let optimizer: YOLOOptimizerKind
     /// Initial learning rate actually used.
     public let learningRate: Double
+    /// `best.safetensors` in the checkpoint folder, when one was configured.
+    public let bestCheckpoint: URL?
+    /// `last.safetensors` in the checkpoint folder, when one was configured.
+    public let lastCheckpoint: URL?
 }
 
 /// A decoded, preprocessed batch in planar layout.
@@ -187,13 +206,15 @@ extension YOLOv8Classifier {
 
     /// Computes loss and top-1/top-5 accuracy on a labeled dataset with validation preprocessing.
     ///
-    /// MLX's buffer cache is bounded to 1 GiB during the call and cleared afterwards.
+    /// MLX's buffer cache is bounded by `mlxCacheLimit` during the call (1 GiB by default; `nil` keeps the current
+    /// limit; inside training, validation follows the training run's limit) and cleared afterwards.
     /// - Throws: `VisionError.invalidInput` if the dataset is empty or its class count differs from the model's.
     public func evaluate(on dataset: YOLOClassificationDataset, batchSize: Int = 32,
-                         workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2)) async throws
+                         workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2),
+                         mlxCacheLimit: Int? = 1 << 30) async throws
         -> YOLOClassificationEvaluation {
         try checkCompatible(dataset)
-        let cache = YOLOMLXCacheScope(limit: 1 << 30)
+        let cache = YOLOMLXCacheScope(limit: isTraining ? nil : mlxCacheLimit)
         defer { cache.end() }
         model.train(false)
         let size = preprocessor.size
@@ -239,6 +260,8 @@ extension YOLOv8Classifier {
     ///   - configuration: Epochs, batch size, optimization and augmentation.
     ///   - progress: Called after every epoch (an unlabeled trailing closure binds here).
     ///   - batchProgress: Called after every training batch (running loss, throughput, memory).
+    ///     It runs synchronously on the training task, so keep it fast (for example, hand the value to the main
+    ///     actor) — a slow callback slows training.
     /// - Throws: `VisionError.invalidInput` for incompatible datasets or settings, `CancellationError` when the task is
     ///   cancelled, and image decoding errors.
     public func train(on training: YOLOClassificationDataset, validation: YOLOClassificationDataset? = nil,
@@ -248,7 +271,11 @@ extension YOLOv8Classifier {
         -> YOLOClassificationTrainingReport {
         try checkCompatible(training)
         let cache = YOLOMLXCacheScope(limit: configuration.mlxCacheLimit)
-        defer { cache.end() }
+        isTraining = true
+        defer {
+            isTraining = false
+            cache.end()
+        }
         if let validation { try checkCompatible(validation) }
         guard configuration.epochs > 0, configuration.batchSize > 0 else {
             throw VisionError.invalidInput("epochs and batchSize must be positive")
@@ -276,6 +303,23 @@ extension YOLOv8Classifier {
 
         var reports: [YOLOClassificationEpochReport] = []
         var best: (fitness: Double, epoch: Int, weights: [String: MLXArray])?
+        var finished = false
+        let initialWeights = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
+        defer {
+            if !finished {
+                // Cancelled or failed: keep the best epoch completed so far, or the starting weights (G-064).
+                model.update(parameters: ModuleParameters.unflattened(best?.weights ?? initialWeights))
+                model.train(false)
+            }
+        }
+        let checkpointFolder = configuration.checkpointDirectory
+        if let checkpointFolder {
+            do {
+                try FileManager.default.createDirectory(at: checkpointFolder, withIntermediateDirectories: true)
+            } catch {
+                throw VisionError.invalidInput("Cannot create checkpoint folder \(checkpointFolder.path): \(error.localizedDescription)")
+            }
+        }
         var accumulated: [String: MLXArray]?
         var lastStep = -1
         var accumulate = resolved.accumulate
@@ -371,20 +415,35 @@ extension YOLOv8Classifier {
             model.update(parameters: ModuleParameters.unflattened(trainingWeights))
 
             let fitness = metrics.map { ($0.top1Accuracy + $0.top5Accuracy) / 2 } ?? Double(epoch)
-            if best == nil || fitness >= best!.fitness {
-                best = (fitness, epoch + 1, evaluatedWeights)
+            let improved = best == nil || fitness >= best!.fitness
+            if improved { best = (fitness, epoch + 1, evaluatedWeights) }
+            var epochCheckpoint: URL?
+            if let checkpointFolder {
+                try writeCheckpoint(evaluatedWeights, epoch: epoch + 1, to: checkpointFolder.appendingPathComponent("last.safetensors"))
+                if improved {
+                    try writeCheckpoint(evaluatedWeights, epoch: epoch + 1, to: checkpointFolder.appendingPathComponent("best.safetensors"))
+                }
+                if let period = configuration.checkpointPeriod, period > 0, (epoch + 1) % period == 0 {
+                    let url = checkpointFolder.appendingPathComponent("epoch_\(epoch + 1).safetensors")
+                    try writeCheckpoint(evaluatedWeights, epoch: epoch + 1, to: url)
+                    epochCheckpoint = url
+                }
             }
             let report = YOLOClassificationEpochReport(
                 epoch: epoch + 1, trainingLoss: lossSum / Double(n), validation: metrics,
-                learningRate: groupRates[.decayed] ?? scheduled, seconds: Date().timeIntervalSince(started))
+                learningRate: groupRates[.decayed] ?? scheduled, seconds: Date().timeIntervalSince(started),
+                isBest: improved, checkpoint: epochCheckpoint)
             reports.append(report)
             progress?(report)
         }
 
+        finished = true
         if let best { model.update(parameters: ModuleParameters.unflattened(best.weights)) }
         model.train(false)
         return YOLOClassificationTrainingReport(epochs: reports, selectedEpoch: best?.epoch ?? epochs,
-                                                optimizer: resolved.kind, learningRate: resolved.learningRate)
+                                                optimizer: resolved.kind, learningRate: resolved.learningRate,
+                                                bestCheckpoint: checkpointFolder?.appendingPathComponent("best.safetensors"),
+                                                lastCheckpoint: checkpointFolder?.appendingPathComponent("last.safetensors"))
     }
 
     /// Re-estimates the BatchNorm layers folded from a fused export (see `ConvBlock.unfuseBatchNorm`).

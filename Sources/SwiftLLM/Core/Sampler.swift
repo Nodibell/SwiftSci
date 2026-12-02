@@ -21,11 +21,33 @@ public struct Sampler: Sendable {
         config: SamplingConfiguration,
         pastTokens: [Int] = []
     ) -> Int {
+        sample(logits: logits, config: config, pastTokens: pastTokens, key: nil)
+    }
+
+    /// Samples a token ID drawing randomness from an explicit MLX random `key` (`nil` uses MLX's global state).
+    ///
+    /// Use with ``SamplingConfiguration/seed``: create `MLXRandom.key(seed)` once and split it for each token to make
+    /// generation reproducible. `config.seed` itself is not read here.
+    /// - Parameters:
+    ///   - logits: Logits vector for the next token, shape `[vocab_size]` or `[1, vocab_size]`.
+    ///   - config: Sampling parameters.
+    ///   - pastTokens: Previously generated token IDs to penalize against repetition.
+    ///   - key: MLX random key for this draw.
+    /// - Returns: A sampled token ID.
+    public static func sample(
+        logits: MLXArray,
+        config: SamplingConfiguration,
+        pastTokens: [Int] = [],
+        key: MLXArray?
+    ) -> Int {
         switch filtered(logits: logits, config: config, pastTokens: pastTokens) {
         case .greedy(let token):
             return token
         case .logits(let filteredLogits):
             // 5. Sample from the categorical distribution
+            if let key {
+                return MLXRandom.categorical(filteredLogits, key: key).item(Int.self)
+            }
             return MLXRandom.categorical(filteredLogits).item(Int.self)
         }
     }

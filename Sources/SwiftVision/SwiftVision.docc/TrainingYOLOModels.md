@@ -90,15 +90,19 @@ let report = try await detector.train(on: try samples("train"), validation: try 
 }
 try await detector.saveWeights(to: URL(fileURLWithPath: "cars.safetensors"))
 
-// Later: reload and detect.
-let trained = YOLOv8Detector(scale: .detection(.n), confidenceThreshold: 0.25, classLabels: ["car"])
-try await trained.loadWeights(contentsOf: URL(fileURLWithPath: "cars.safetensors"))
+// Later: reopen from the file alone (size, class names and input size are read from it) and detect.
+let trained = try await YOLOv8Detector.load(contentsOf: URL(fileURLWithPath: "cars.safetensors"))
 let boxes = try await trained.detect(imageURL: URL(fileURLWithPath: "street.jpg"))
 ```
 
-``YOLOv8Detector/evaluate(on:imageSize:batchSize:confidenceThreshold:iouThreshold:maxDetections:workers:)`` reports
+After training, the detector detects at the training ``YOLOv8Detector/imageSize`` and `saveWeights(to:)` records it.
+``YOLOCheckpointInfo/read(contentsOf:)`` reports a checkpoint's task, size, class names and input size without
+building a model, for ONNX exports, SwiftSci SafeTensors and converted Ultralytics state dicts alike;
+``YOLOv8Classifier/load(contentsOf:)`` reopens classifiers the same way.
+
+``YOLOv8Detector/evaluate(on:imageSize:batchSize:confidenceThreshold:iouThreshold:maxDetections:workers:mlxCacheLimit:)`` reports
 mAP@50, mAP@50:95, precision and recall with the Ultralytics validation settings, and
-``YOLOv8Classifier/evaluate(on:batchSize:workers:)`` reports loss and top-1/top-5 accuracy.
+``YOLOv8Classifier/evaluate(on:batchSize:workers:mlxCacheLimit:)`` reports loss and top-1/top-5 accuracy.
 
 ## Progress and memory
 
@@ -123,6 +127,30 @@ let report = try await detector.train(on: train, configuration: configuration, p
     print(String(format: "%.1f%%  box %.3f  %.0f img/s", 100 * batch.fractionComplete,
                  batch.runningLosses["box"] ?? 0, batch.imagesPerSecond))
 })
+```
+
+## Checkpoints and cancellation
+
+Set `checkpointDirectory` to keep the run on disk, as Ultralytics does: `last.safetensors` after every epoch,
+`best.safetensors` whenever validation improves, and `epoch_<N>.safetensors` every `checkpointPeriod` epochs. Each holds
+the evaluated (EMA) weights and reopens with ``YOLOv8Detector/load(contentsOf:confidenceThreshold:iouThreshold:)``, so any
+saved epoch can be compared or deployed. If the training task is cancelled, the detector or classifier keeps the best
+epoch completed so far (its starting weights if none finished) and `train` throws `CancellationError`.
+
+<!-- docc-snippet-setup
+let train: [YOLODatasetSample] = []
+let val: [YOLODatasetSample] = []
+-->
+```swift
+let detector = YOLOv8Detector(scale: .detection(.n), classLabels: ["car"])
+var configuration = YOLODetectionTrainingConfiguration(epochs: 50)
+configuration.checkpointDirectory = URL(fileURLWithPath: "runs/cars")
+configuration.checkpointPeriod = 10                  // also epoch_10, epoch_20, …
+let training = Task { try await detector.train(on: train, validation: val, configuration: configuration) }
+// training.cancel() stops early; `detector` then holds the best epoch so far.
+let report = try await training.value
+let epoch20 = try await YOLOv8Detector.load(contentsOf: URL(fileURLWithPath: "runs/cars/epoch_20.safetensors"))
+print(report.bestCheckpoint?.path ?? "-", epoch20.scale)
 ```
 
 ## Training through NeuralObjectDetector
@@ -184,6 +212,7 @@ try await classifier.exportCoreML(to: URL(fileURLWithPath: "pets.mlmodel"))
 - ``YOLODetectionEpochReport``
 
 ### Shared
+- ``YOLOCheckpointInfo``
 - ``YOLOTrainingBatchProgress``
 - ``YOLOOptimizationSettings``
 - ``YOLOOptimizerKind``

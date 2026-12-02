@@ -25,7 +25,7 @@ This directory indexes the release-gate evidence for **SwiftSci `3.15.0`** on br
 - **Changes after the gate commit**: `G-062` (batch-level YOLO training progress) and `G-063` (bounded MLX cache during YOLO training/evaluation) landed after `e60f106`. They change only `SwiftVision` YOLO training code, which no release-gate workload exercises; they are covered by unit tests and GitHub CI on the release commit.
 - **Measurement caveat**: the `standard` campaign overlapped another workload on the same machine; all four engines are uniformly slower than in `3.14.0` there.
 - **YOLO parity and training results** were measured separately (Ultralytics `8.4`, onnxruntime) and are not power-controlled; see [accuracy.deep.md](accuracy.deep.md#yolov8-parity-measured-outside-the-release-gate).
-- **Verification & docs**: GitHub CI passed on `e60f106` (Debug/Release builds, unit tests, benchmark conformance, DocC coverage, CodeQL); `verify_doc_coverage.py` reports `100.00%` (`2,842/2,842`), `15/15` DocC archives build with `--warnings-as-errors`, all DocC snippets type-check, and `CookbookVerification` passes `74/74` recipes.
+- **Verification & docs**: GitHub CI passed on `e60f106` (Debug/Release builds, unit tests, benchmark conformance, DocC coverage, CodeQL); `verify_doc_coverage.py` reports `100.00%` (`2,863/2,863`), `15/15` DocC archives build with `--warnings-as-errors`, all DocC snippets type-check, and `CookbookVerification` passes `74/74` recipes.
 
 ## Deep Audit Reports
 

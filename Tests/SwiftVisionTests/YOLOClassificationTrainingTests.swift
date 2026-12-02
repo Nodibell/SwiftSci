@@ -194,7 +194,7 @@ struct YOLOTrainingProgressTests {
         #expect(values.allSatisfy { ($0.runningLosses["loss"] ?? .nan).isFinite && $0.imagesPerSecond > 0 })
     }
 
-    @Test("Overlapping cache scopes keep the smallest limit and only the last restores the original")
+    @Test("Cache scopes apply the requested limit exactly, keep the smallest while overlapping, and restore")
     func cacheScope() {
         final class FakeLimit: @unchecked Sendable {
             let lock = NSLock(); var value = 5_000; var clears = 0
@@ -204,22 +204,19 @@ struct YOLOTrainingProgressTests {
             get: { fake.lock.withLock { fake.value } },
             set: { v in fake.lock.withLock { fake.value = v } },
             clear: { fake.lock.withLock { fake.clears += 1 } }))
-        let a = YOLOMLXCacheScope(limit: 1_000, governor: governor)
-        #expect(fake.value == 1_000)
-        let b = YOLOMLXCacheScope(limit: 2_000, governor: governor)   // never raises
-        #expect(fake.value == 1_000)
+        let a = YOLOMLXCacheScope(limit: 9_000, governor: governor)   // raises a lower pre-existing limit
+        #expect(fake.value == 9_000)
+        let b = YOLOMLXCacheScope(limit: 2_000, governor: governor)   // overlapping: smallest request wins
+        #expect(fake.value == 2_000)
         let c = YOLOMLXCacheScope(limit: nil, governor: governor)
-        #expect(fake.value == 1_000)
-        a.end()                                                       // others still active
-        #expect(fake.value == 1_000)
+        #expect(fake.value == 2_000)
+        b.end()                                                       // back to the remaining request
+        #expect(fake.value == 9_000)
+        a.end()                                                       // only an unbounded scope left
+        #expect(fake.value == 5_000)
         c.end()
-        b.end()                                                       // last one restores
         #expect(fake.value == 5_000)
         #expect(fake.clears == 3)
-        let d = YOLOMLXCacheScope(limit: 9_000, governor: governor)   // above the original: unchanged
-        #expect(fake.value == 5_000)
-        d.end()
-        #expect(fake.value == 5_000)
     }
 }
 

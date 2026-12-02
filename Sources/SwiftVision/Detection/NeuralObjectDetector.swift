@@ -361,6 +361,8 @@ extension NeuralObjectDetector {
     ///   - iouThreshold: Inference NMS threshold of the returned detector.
     ///   - progress: Called after every epoch (an unlabeled trailing closure binds here).
     ///   - batchProgress: Called after every training batch.
+    ///     It runs synchronously on the training task, so keep it fast (for example, hand the value to the main
+    ///     actor) — a slow callback slows training.
     /// - Returns: The trained detector and the training report.
     /// - Throws: `VisionError.invalidInput` for invalid weights or settings, `CancellationError`, and decoding errors.
     public static func trainYOLO(

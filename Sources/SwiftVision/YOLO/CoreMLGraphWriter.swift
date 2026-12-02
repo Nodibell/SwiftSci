@@ -164,7 +164,8 @@ extension YOLOv8Detector {
     /// scores, the same layout as ONNX and Ultralytics exports. Apply NMS to the output (for example with
     /// `NonMaximumSuppression`). Class names are stored in the model's user-defined metadata (`names`).
     /// - Throws: `VisionError.invalidInput` for an invalid size, or file-writing errors.
-    public func exportCoreML(to url: URL, imageSize: Int = 640) throws {
+    public func exportCoreML(to url: URL, imageSize: Int? = nil) throws {
+        let imageSize = imageSize ?? self.imageSize
         guard imageSize > 0, imageSize % 32 == 0 else { throw VisionError.invalidInput("imageSize must be a multiple of 32") }
         setTraining(false)
         let writer = CoreMLGraphWriter()

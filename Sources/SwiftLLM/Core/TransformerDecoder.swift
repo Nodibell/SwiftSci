@@ -1541,9 +1541,17 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
                     // Prefill intermediates are no longer referenced; return their buffers before decoding.
                     MLX.Memory.clearCache()
                     defer { MLX.Memory.clearCache() }
+                    var sampleKey: MLXArray? = options.sampling.seed.map { MLXRandom.key($0) }
                     while generated < budget {
                         if Task.isCancelled { break }
-                        let next = Sampler.sample(logits: lastLogits, options: options, pastTokens: tokens)
+                        var stepKey: MLXArray?
+                        if let key = sampleKey {
+                            let (nextKey, drawKey) = MLXRandom.split(key: key)
+                            sampleKey = nextKey
+                            stepKey = drawKey
+                        }
+                        let next = Sampler.sample(logits: lastLogits, config: options.sampling, pastTokens: tokens,
+                                                  key: stepKey)
                         if effectiveEOS.contains(next) {
                             reason = .stop
                             break

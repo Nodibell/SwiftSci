@@ -182,9 +182,10 @@ extension YOLOv8Detector {
     /// onnxruntime, Ultralytics and ``loadWeights(contentsOf:)``.
     /// - Parameters:
     ///   - url: Destination `.onnx` file.
-    ///   - imageSize: Square input size (multiple of 32, default 640).
+    ///   - imageSize: Square input size (multiple of 32); `nil` uses the detector's ``imageSize``.
     /// - Throws: `VisionError.invalidInput` for an invalid size, or file-writing errors.
-    public func exportONNX(to url: URL, imageSize: Int = 640) throws {
+    public func exportONNX(to url: URL, imageSize: Int? = nil) throws {
+        let imageSize = imageSize ?? self.imageSize
         guard imageSize > 0, imageSize % 32 == 0 else { throw VisionError.invalidInput("imageSize must be a multiple of 32") }
         setTraining(false)
         let writer = ONNXGraphWriter()

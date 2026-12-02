@@ -4,7 +4,7 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased] - 3.15.0
+## [3.15.0] - 2026-12-02
 
 ### Added
 
@@ -51,8 +51,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `YOLOv8Detector` runs BatchNorm in inference mode, so detections with real weights change (they now match Ultralytics) and repeated `detect` calls no longer alter model state.
 - `IsolationForest.predict` on an instance created with `init` throws `SwiftMLError.modelNotFitted` instead of returning NaN scores.
 
+### Benchmarks and verification
+
+- **AC-powered `production-default` comparison & scientific suite**: Passed `6/6` profiles (`standard`, `extended`, `public-data`, `nist`, `migration`, `tabular-migration`) across `swiftsci`, `pandas`, `polars`, and `duckdb` with `10,300` validated measurements (`0` failures), plus `39/39` scientific validation workloads, `3/3` rolling-origin backtests, `2/2` expected-error checks, `400/404` CPU acceptance cases (`0` SwiftSci failures), and pretrained inspection and workflow mutation controls. The `standard` campaign overlapped another workload on the same machine; its timings are inflated for every engine and are reported as upper bounds.
+- **YOLOv8 against Ultralytics**: inference stages within `~1e-5` of onnxruntime on real weights; detection loss within `1e-4` of `v8DetectionLoss`; fine-tuned `yolov8n` mAP@50 `0.679` / mAP@50:95 `0.452` vs `0.686` / `0.450` under Ultralytics `val`; ONNX re-export of Ultralytics models identical under onnxruntime. These were measured separately from the AC release gate.
+- **Verification & docs**: GitHub CI passed (Debug/Release builds, unit tests, benchmark conformance, DocC coverage, CodeQL); `verify_doc_coverage.py` reports `100.00%` (`2,828/2,828` declarations, `0` placeholders); `15/15` DocC archives build with `--warnings-as-errors`; all DocC snippets type-check; `CookbookVerification` passes `74/74` recipes. Added release-specific [performance](PERFORMANCE/3.15.0.md) and [accuracy](ACCURACY/3.15.0.md) reports and the [evidence index](Benchmarks/Reports/v3.15.0/README.md).
+
 ### Known limitations
 
+- Four pandas Wampler 4/5 comparator cases still fail their original tolerances across `numerical-binary64` and `numerical-conformance`; SwiftSci passes all of them.
 - Peak-memory reductions from `G-056` / `G-057` and the `TreeSHAP` speed-up have not yet been measured against `3.14.0` on AC power.
 - Real-weight YOLO parity is verified on `yolov8n`, `yolov8s` and `yolov8n-cls`; the other sizes are verified with exact Ultralytics parameter counts and onnxruntime parity on random weights. Mosaic training decodes four images per sample, so a detection epoch is about 1.3× slower than Ultralytics on the same Mac (65 s vs 50 s for 2,000 images at 640 px).
 - Core ML exports contain no NMS stage; apply `NonMaximumSuppression` to `output0` (or decode it in a Vision request).

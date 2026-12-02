@@ -1,4 +1,4 @@
-# SwiftSci 3.14.0
+# SwiftSci 3.15.0
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
@@ -29,7 +29,7 @@ Add SwiftSci to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.14.0")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.15.0")
 ]
 ```
 
@@ -118,20 +118,20 @@ in one versioned JSON artifact. The 14 core modules remain independently usable.
 
 ---
 
-## What’s new in v3.14.0
+## What’s new in v3.15.0
 
-- **`TreeSHAP` for GBDT & Per-Class Probabilities (`SwiftExplain`, `SwiftML`, `G-035`, `G-036`)**: Exact and sampled `TreeSHAP` for `GradientBoostedTreesRegressor`, per-class probability `TreeSHAP` (`explainClassDetailed`, `explainAllClassesDetailed`, `explainBatchClass`) for `DecisionTreeClassifier` and `RandomForestClassifier`, `TreeNodeWeighting` (`.uniformLeaf` / `.empiricalCover`), `ForestProbabilityMode` (`.softLeafDistribution` / `.hardVote`), and `FlatTreeNode.cover` / `classDistribution` persistence—verified to `<= 1.78e-15` against Python `shap.TreeExplainer` (`shap 0.54.1`).
-- **Chat-Templated Agents, Stop Sequences & `GenerationConfiguration` (`SwiftAgent`, `SwiftLLM`, `SwiftNLP`, `G-038`)**: `ReActAgent.stream(query:chatTemplate:...)`, `ChatTemplate.defaultStopSequences` across all 6 families, `LLMOptions.stopSequences` / `stopTokenIDs`, and `GenerationConfiguration` (`generation_config.json`) support in `TransformerDecoder`.
-- **`TrainedVisionClassifier`, `OneVsRestClassifier` & Core ML Vision Pipelines (`SwiftVision`, `SwiftML`, `G-039`, `G-040`)**: `YOLODatasetMetadata`, image/background crop helpers, `ImageDataset.loadFolder` / `loadSplitFolder`, `OneVsRestClassifier` `ClassifierEstimator` conformance (**2.94×** faster `predictProbability`: `0.069 ms` vs scikit-learn `0.203 ms`), `CoreMLExporter.exportVisionClassifierPipeline`, and `TrainedVisionClassifier` with compiled Core ML `VisionFeaturePrint.Scene` parity.
-- **AC-powered 4-engine benchmarking**: `6/6` `production-default` comparison campaigns (`10,300` validated samples across `swiftsci`, `pandas`, `polars`, and `duckdb`), `39/39` scientific validation workloads, `1,912/1,919` Swift tests (`0` failures, `7` env-gated skips), `2,641/2,641` DocC declarations, and `71/71` Cookbook recipes.
+- **Native YOLOv8 training, all sizes, classification and export (`SwiftVision`)**: Train or fine-tune YOLOv8 detectors and classifiers (`n`/`s`/`m`/`l`/`x`) on Apple Silicon with the Ultralytics recipe ported to MLX—task-aligned assignment with CIoU + DFL + BCE losses (equal to Ultralytics `v8DetectionLoss` within `1e-4`), mosaic/affine/HSV/flip augmentation, warmup and EMA. Fine-tuning `yolov8n` on COCO cars reaches mAP@50 `0.679` / mAP@50:95 `0.452` under Ultralytics `val` (Ultralytics itself: `0.686` / `0.450`). Export to ONNX and Core ML without Python (`exportONNX`, `exportCoreML`), or train in one call with `NeuralObjectDetector.trainYOLO(...)`.
+- **Ultralytics-exact YOLO inference**: real-weight detections now match Ultralytics (BatchNorm inference mode, complete weight mapping, OpenCV/Pillow-exact preprocessing), with validated `.onnx` / `.safetensors` loading and class names from export metadata.
+- **Exact polynomial `TreeSHAP` (`SwiftExplain`, `G-058`)** for trees of any width, **leaner generation memory** (`KVCache` block growth, `G-056`; no unused position tables, `G-057`), and **leakage-safe model selection** (`PipelineCrossValidation`, `SwiftWorkflow`).
+- **Verified documentation**: every DocC code example type-checks in CI; `6/6` AC `production-default` comparison campaigns (`10,300` validated samples across `swiftsci`, `pandas`, `polars`, and `duckdb`), `39/39` scientific validation workloads, `2,828/2,828` documented declarations, and `74/74` Cookbook recipes.
 
-See the [performance report](PERFORMANCE/3.14.0.md) and [accuracy report](ACCURACY/3.14.0.md). The [changelog](CHANGELOG.md) covers earlier releases.
+See the [performance report](PERFORMANCE/3.15.0.md) and [accuracy report](ACCURACY/3.15.0.md). The [changelog](CHANGELOG.md) covers earlier releases.
 
 ## 📚 Documentation & Resources
 
 - **API Reference**: [Interactive DocC Documentation](https://nodibell.github.io/SwiftSci/)
-- **SwiftSci 3.14.0 Handbook & Cookbook:** [Handbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.14.0/SwiftSci_Handbook_3.14.0.pdf) · [Handbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.14.0/SwiftSci_Handbook_3.14.0.epub) · [Cookbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.14.0/SwiftSci_Cookbook_3.14.0.pdf) · [Cookbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.14.0/SwiftSci_Cookbook_3.14.0.epub) · [Companion Guide](Documentation/Handbook-3.14.0.md)
-- **Benchmarks:** [Performance](PERFORMANCE/3.14.0.md) · [Accuracy](ACCURACY/3.14.0.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
+- **SwiftSci 3.15.0 Handbook & Cookbook:** [Handbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Handbook_3.15.0.pdf) · [Handbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Handbook_3.15.0.epub) · [Cookbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Cookbook_3.15.0.pdf) · [Cookbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Cookbook_3.15.0.epub) · [Companion Guide](Documentation/Handbook-3.15.0.md)
+- **Benchmarks:** [Performance](PERFORMANCE/3.15.0.md) · [Accuracy](ACCURACY/3.15.0.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
 - **Release History**: [CHANGELOG.md](CHANGELOG.md)
 - **Roadmap**: [ROADMAP.md](ROADMAP/ROADMAP.md)
 

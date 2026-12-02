@@ -119,7 +119,7 @@ struct DetectorContractTests {
         await #expect(throws: VisionError.self) { try await detector.loadWeights(contentsOf: missing) }
 
         await #expect(throws: VisionError.self) {
-            try await detector.loadWeights(contentsOf: dir.appendingPathComponent("weights.safetensors"))
+            try await detector.loadWeights(contentsOf: dir.appendingPathComponent("weights.pt"))
         }
         await #expect(throws: VisionError.self) {
             try await detector.loadWeights(contentsOf: dir.appendingPathComponent("absent.onnx"))

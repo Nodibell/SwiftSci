@@ -246,3 +246,56 @@ public class YOLOHead: Module {
         return params
     }
 }
+
+extension YOLOHead {
+    /// Per-level raw outputs for training: box distribution logits `[B, H, W, 4·regMax]` and class logits
+    /// `[B, H, W, numClasses]`, ordered P3, P4, P5.
+    func rawOutputs(_ neckOut: YOLONeckOutput) -> [(distribution: MLXArray, logits: MLXArray)] {
+        [
+            (cv2_0_2(cv2_0_1(cv2_0_0(neckOut.headP3))), cv3_0_2(cv3_0_1(cv3_0_0(neckOut.headP3)))),
+            (cv2_1_2(cv2_1_1(cv2_1_0(neckOut.headP4))), cv3_1_2(cv3_1_1(cv3_1_0(neckOut.headP4)))),
+            (cv2_2_2(cv2_2_1(cv2_2_0(neckOut.headP5))), cv3_2_2(cv3_2_1(cv3_2_0(neckOut.headP5)))),
+        ]
+    }
+
+    /// Ultralytics `Detect.bias_init`: box logits start at 2 and class logits at the prior of about 5 objects per
+    /// 640-pixel image, so training from scratch (or with a new class head) starts stable.
+    func initializeBiases(imageSize: Int = 640) {
+        let finals: [(Conv2d, Conv2d, Float)] = [(cv2_0_2, cv3_0_2, 8), (cv2_1_2, cv3_1_2, 16), (cv2_2_2, cv3_2_2, 32)]
+        for (box, cls, stride) in finals {
+            box.update(parameters: ModuleParameters.unflattened(["bias": MLXArray.full([4 * regMax], values: MLXArray(Float(2)))]))
+            let prior = log(5 / Float(numClasses) / pow(Float(imageSize) / stride, 2))
+            cls.update(parameters: ModuleParameters.unflattened(["bias": MLXArray.full([numClasses], values: MLXArray(prior))]))
+        }
+    }
+}
+
+extension YOLOHead {
+    /// Width of the classification branch's hidden layers.
+    var classBranchWidth: Int { cv3_0_0.conv.weight.dim(0) }
+
+    /// Rebuilds the classification branch with `hiddenWidth` hidden channels (fresh weights, Ultralytics bias prior).
+    ///
+    /// Ultralytics sizes this branch `max(P3 channels, min(classes, 100))`, so fine-tuning a checkpoint to another
+    /// class count changes it; Ultralytics keeps the checkpoint's width to transfer the hidden layers, and so does
+    /// SwiftSci.
+    func rebuildClassBranch(hiddenWidth: Int) {
+        guard hiddenWidth != classBranchWidth else { return }
+        let inputs = [cv3_0_0.conv.weight.dim(3), cv3_1_0.conv.weight.dim(3), cv3_2_0.conv.weight.dim(3)]
+        var modules: [String: Module] = [:]
+        for (level, input) in inputs.enumerated() {
+            modules["cv3_\(level)_0"] = ConvBlock(cIn: input, cOut: hiddenWidth, k: 3, s: 1)
+            modules["cv3_\(level)_1"] = ConvBlock(cIn: hiddenWidth, cOut: hiddenWidth, k: 3, s: 1)
+            modules["cv3_\(level)_2"] = Conv2d(inputChannels: hiddenWidth, outputChannels: numClasses, kernelSize: IntOrPair(1))
+        }
+        update(modules: ModuleChildren.unflattened(modules))
+        initializeBiases()
+        train(training)
+    }
+
+    /// Hidden class-branch width stored in a parameter dictionary keyed by head paths (`cv3_0_0.conv.weight`, MLX
+    /// layout), if present.
+    static func classBranchWidth(in params: [String: MLXArray], prefix: String = "") -> Int? {
+        params["\(prefix)cv3_0_0.conv.weight"]?.dim(0)
+    }
+}

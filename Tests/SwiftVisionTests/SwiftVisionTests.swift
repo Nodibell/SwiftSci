@@ -52,11 +52,13 @@ struct SwiftVisionTests {
     @Test("Test YOLOv8Detector detect forward pass and error handling")
     func testYOLODetectorDetect() async throws {
         let img = ImageDataset(width: 32, height: 32, channels: 3, data: Array(repeating: 0.5, count: 32 * 32 * 3))
-        let detector = YOLOv8Detector(confidenceThreshold: 0.25, iouThreshold: 0.45)
+        // Untrained weights start from the Ultralytics class prior (~0.0001), so only a zero threshold yields boxes.
+        let detector = YOLOv8Detector(confidenceThreshold: 0, iouThreshold: 0.45)
         let boxes = try await detector.detect(image: img)
 
         #expect(!boxes.isEmpty)
-        #expect(boxes.first?.confidence ?? 0.0 >= 0.25)
+        #expect(boxes.allSatisfy { $0.confidence < 0.25 })
+        #expect(try await YOLOv8Detector(confidenceThreshold: 0.25).detect(image: img).isEmpty)
 
         let invalidImg = ImageDataset(width: 0, height: 0, channels: 3, data: [])
         await #expect(throws: VisionError.self) {

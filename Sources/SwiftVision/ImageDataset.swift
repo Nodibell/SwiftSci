@@ -338,10 +338,12 @@ public actor YOLOv8Detector {
     /// The iou threshold.
     public let iouThreshold: Double
 
-    private let backbone: YOLOBackbone
-    private let neck: YOLONeck
-    private let head: YOLOHead
-    private let preprocessor: YOLOPreprocessor
+    let backbone: YOLOBackbone
+    let neck: YOLONeck
+    let head: YOLOHead
+    let preprocessor: YOLOPreprocessor
+    /// ConvBlocks (paths under `backbone.`, `neck.`, `head.`) whose BatchNorm was folded from a fused export.
+    var fusedBatchNormBlocks: Set<String> = []
     /// Category class label names for predictions.
     public let classLabels: [String]
     /// Architecture scale (`n`, `s`, `m`, `l`, `x`).
@@ -385,6 +387,7 @@ public actor YOLOv8Detector {
         backbone.train(false)
         neck.train(false)
         head.train(false)
+        head.initializeBiases()
         self.classLabels = classLabels ?? [
             "person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light",
             "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
@@ -408,16 +411,20 @@ public actor YOLOv8Detector {
             (neck, neck.weightParameters(from: loader, prefix: "model")),
             (head, head.weightParameters(from: loader, prefix: "model.22")),
         ]
-        for component in components {
+        var fused: Set<String> = []
+        for (name, component) in zip(["backbone", "neck", "head"], components) {
             let current = Dictionary(uniqueKeysWithValues: component.module.parameters().flattened())
+            fused.formUnion(YOLOv8Classifier.fusedBlocks(component.params, current: current).map { "\(name).\($0)" })
             let known = Self.foldingFusedConvBias(component.params, into: current).filter { current[$0.key] != nil }
             if !known.isEmpty {
                 component.module.update(parameters: NestedDictionary.unflattened(known))
             }
         }
+        fusedBatchNormBlocks = fused
     }
 
-    /// Loads and validates pretrained weights from an Ultralytics YOLOv8 ONNX export (`yolo export format=onnx`).
+    /// Loads and validates pretrained weights from an Ultralytics YOLOv8 ONNX export (`yolo export format=onnx`), or
+    /// SafeTensors weights (see ``loadSafeTensorsWeights(contentsOf:)``).
     ///
     /// Unlike ``loadWeights(_:)``, which silently skips missing tensors, this method fails instead of leaving any
     /// network component with its random initialization. Four-dimensional convolution kernels are converted from
@@ -425,9 +432,14 @@ public actor YOLOv8Detector {
     /// for the checks.
     /// SwiftSci does not bundle or download pretrained YOLO weights; supply a checkpoint whose license fits your use.
     /// - Parameter url: Local `.onnx` file.
-    /// - Throws: `VisionError.invalidInput` if the file is not `.onnx`, cannot be read, or fails validation.
+    /// - Throws: `VisionError.invalidInput` if the file is not `.onnx` or `.safetensors`, cannot be read, or fails
+    ///   validation.
     public func loadWeights(contentsOf url: URL) throws {
         let ext = url.pathExtension.lowercased()
+        if ext == "safetensors" {
+            try loadSafeTensorsWeights(contentsOf: url)
+            return
+        }
         guard ext == "onnx" else {
             throw VisionError.invalidInput(
                 "Unsupported YOLOv8 weight file '.\(ext)': export the model to ONNX (`yolo export format=onnx`) " +
@@ -454,6 +466,10 @@ public actor YOLOv8Detector {
     /// - Parameter loader: Mapped tensor weight loader.
     /// - Throws: `VisionError.invalidInput` describing missing components or shape mismatches.
     public func loadWeights(validating loader: YOLOWeightLoader) throws {
+        if let width = YOLOHead.classBranchWidth(in: head.weightParameters(from: loader, prefix: "model.22")),
+           width != head.classBranchWidth {
+            head.rebuildClassBranch(hiddenWidth: width)
+        }
         let components: [(name: String, module: Module, params: [String: MLXArray])] = [
             ("backbone (model.0–model.9)", backbone, backbone.weightParameters(from: loader, prefix: "model")),
             ("neck", neck, neck.weightParameters(from: loader, prefix: "model")),
@@ -468,8 +484,10 @@ public actor YOLOv8Detector {
         var mismatches: [String] = []
         var unknown: [String] = []
         var resolved: [(module: Module, params: [String: MLXArray])] = []
-        for component in components {
+        var fused: Set<String> = []
+        for (prefix, component) in zip(["backbone", "neck", "head"], components) {
             let current = Dictionary(uniqueKeysWithValues: component.module.parameters().flattened())
+            fused.formUnion(YOLOv8Classifier.fusedBlocks(component.params, current: current).map { "\(prefix).\($0)" })
             let params = Self.foldingFusedConvBias(component.params, into: current)
             for (key, value) in params.sorted(by: { $0.key < $1.key }) {
                 guard let existing = current[key] else {
@@ -494,6 +512,7 @@ public actor YOLOv8Detector {
         for component in resolved {
             component.module.update(parameters: NestedDictionary.unflattened(component.params))
         }
+        fusedBatchNormBlocks = fused
     }
 
     /// Exported checkpoints (Ultralytics ONNX) fuse BatchNorm into the convolution, shipping `X.conv.bias` without

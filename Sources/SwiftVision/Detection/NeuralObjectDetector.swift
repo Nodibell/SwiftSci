@@ -338,3 +338,51 @@ extension YOLOv8Detector {
         return try await detect(image: dataset)
     }
 }
+
+// MARK: - Training
+
+extension NeuralObjectDetector {
+    /// Trains a YOLOv8 detector natively on MLX and wraps it in a `NeuralObjectDetector`.
+    ///
+    /// Creates a ``YOLOv8Detector`` for `classLabels`, optionally transfers `pretrainedWeights` (`.onnx` or
+    /// `.safetensors`; class layers are re-initialized when the class count differs), runs
+    /// ``YOLOv8Detector/train(on:validation:configuration:progress:)``, and returns the trained detector with
+    /// `confidenceThreshold` and `iouThreshold` for inference. Use ``YOLOv8Detector/saveWeights(to:)``,
+    /// ``YOLOv8Detector/exportONNX(to:imageSize:)`` or ``YOLOv8Detector/exportCoreML(to:imageSize:)`` on
+    /// `detector.engine` to keep the result.
+    /// - Parameters:
+    ///   - scale: Model size, e.g. `.detection(.n)`; must match `pretrainedWeights`.
+    ///   - classLabels: Class names in label-index order (YOLO label files store indices into this list).
+    ///   - pretrainedWeights: Optional starting checkpoint.
+    ///   - training: Training samples, e.g. from `YOLOAnnotationParser.parseDatasetSamples(...)`.
+    ///   - validation: Optional validation samples evaluated after every epoch.
+    ///   - configuration: Training settings.
+    ///   - confidenceThreshold: Inference confidence threshold of the returned detector.
+    ///   - iouThreshold: Inference NMS threshold of the returned detector.
+    ///   - progress: Called after every epoch.
+    /// - Returns: The trained detector and the training report.
+    /// - Throws: `VisionError.invalidInput` for invalid weights or settings, `CancellationError`, and decoding errors.
+    public static func trainYOLO(
+        scale: YOLOv8Scale = .detection(.n),
+        classLabels: [String],
+        pretrainedWeights: URL? = nil,
+        training: [YOLODatasetSample],
+        validation: [YOLODatasetSample]? = nil,
+        configuration: YOLODetectionTrainingConfiguration = .init(),
+        confidenceThreshold: Double = 0.25,
+        iouThreshold: Double = 0.45,
+        progress: (@Sendable (YOLODetectionEpochReport) -> Void)? = nil
+    ) async throws -> (detector: NeuralObjectDetector, report: YOLODetectionTrainingReport) {
+        guard !classLabels.isEmpty, Set(classLabels).count == classLabels.count else {
+            throw VisionError.invalidInput("classLabels must be non-empty and unique")
+        }
+        let yolo = YOLOv8Detector(scale: scale, confidenceThreshold: confidenceThreshold, iouThreshold: iouThreshold,
+                                  classLabels: classLabels)
+        if let pretrainedWeights {
+            try await yolo.loadPretrainedWeights(contentsOf: pretrainedWeights)
+        }
+        let report = try await yolo.train(on: training, validation: validation, configuration: configuration,
+                                          progress: progress)
+        return (NeuralObjectDetector(yoloDetector: yolo), report)
+    }
+}

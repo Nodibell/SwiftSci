@@ -34,4 +34,5 @@ let detections = try await detector.detect(imageURL: URL(fileURLWithPath: "image
 
 ### Guides & Tutorials
 - <doc:YOLOv8ObjectDetection>
+- <doc:TrainingYOLOModels>
 - <doc:ImageDatasetsAndSegmentation>

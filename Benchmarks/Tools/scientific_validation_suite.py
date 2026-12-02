@@ -1402,15 +1402,15 @@ def build_suite_cases(datasets, processes=5, warmups=2, samples=5):
     add(
         "explain_treeshap_dt_k16_mc",
         group="SwiftExplain",
-        title="TreeSHAP Monte Carlo Regime DecisionTreeRegressor (p=16, max_depth=6, 25 instances)",
+        title="TreeSHAP Wide-Tree Regime DecisionTreeRegressor (p=16, max_depth=6, 25 instances)",
         request={**base_req, "workload_id": "explain_treeshap_dt_k16_mc", "operation": "treeshap_decision_tree_regressor", "x_train": x_k16, "y_train": y_k16, "x_test": inst_k16, "instances": inst_k16, "max_depth": 6, "seed": 42},
         gate_kind="treeshap",
-        expect_exact=False,
+        expect_exact=True,
         verify_coalitions=False,
         instances=inst_k16,
         num_features=16,
         comparable_estimator=False,
-        disclosure="Exercises Monte Carlo 2048-permutation fallback when active tree features K > 12 (maxExactFeatures).",
+        disclosure="Trees with K > 12 active features: until 3.14.0 a 2048-permutation Monte Carlo fallback; since 3.15.0 (G-058) the polynomial path-dependent algorithm is exact, so the gate requires exact attributions with additivity. The workload ID keeps its historical `_mc` suffix for run-to-run comparison.",
     )
 
     # --- Group E: SwiftStats (`ddof=1` convention) ---

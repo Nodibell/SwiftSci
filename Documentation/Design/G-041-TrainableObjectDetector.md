@@ -1,7 +1,11 @@
 # G-041: Trainable Custom-Class Object Detector — R&D and Proposed Design
 
-**Status:** Proposal, awaiting approval (adds public API; nothing implemented yet).
-**Target:** `3.15.0` if approved early; otherwise `3.16.0`.
+**Status:** Implemented in `3.15.0` with native MLX training (the Ultralytics recipe ported to Swift), not Create ML:
+`YOLOv8Detector.train(on:validation:configuration:progress:)`, `evaluate(on:)`, `loadPretrainedWeights(contentsOf:)`,
+`saveWeights(to:)`, `exportONNX(to:imageSize:)`, `exportCoreML(to:imageSize:)` and
+`NeuralObjectDetector.trainYOLO(...)`; see the DocC article *Training YOLO Models* and `CHANGELOG.md`. Fine-tuning
+`yolov8n` on 2,000 coco_car images reaches mAP@50 `0.679` / mAP@50:95 `0.452` under Ultralytics `val` (Ultralytics
+itself: `0.686` / `0.450`). The sections below are the original proposal and are kept for the design record.
 **Gap:** `G-041` in Saura `SWIFTSCI_GAPS.md` (fit, mAP@50 / mAP@50:95 validation, checkpoints, Core ML export).
 
 ## 1. Current state (`release/3.15.0`)

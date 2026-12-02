@@ -21,11 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **YOLOv8 reference parity on real weights**: `Benchmarks/Python/yolo_reference.py` records Ultralytics detections for an ONNX export, and the env-gated `YOLOReferenceParityTests` (`SWIFTSCI_YOLO_REFERENCE_JSON`) requires SwiftSci to reproduce every detection with confidence ≥ 0.5 (same class, IoU ≥ 0.85, confidence within 0.05).
 
 ### Changed
-- **Untrained YOLO detection heads start from the Ultralytics prior**: `YOLOv8Detector` initializes box biases to 2 and class biases to `log(5 / classes / (640 / stride)²)` (`Detect.bias_init`), so a detector without weights no longer reports confident random boxes and training of new class heads starts stable.
 
 - **Polynomial path-dependent `TreeSHAP` (`G-058`)**: `TreeSHAP` now solves every finite tree exactly with Lundberg's path-tracking recursion (`extend`/`unwind`) in `O(T · L · D²)`, replacing `2^K` coalition enumeration (`K ≤ 12`) and the seeded `2,048`-permutation Monte Carlo fallback (`K > 12`). Wide one-hot encoded forests no longer hang. Applies to `DecisionTreeClassifier`, `DecisionTreeRegressor`, `RandomForestClassifier`, `RandomForestRegressor`, `GradientBoostedTreesRegressor`, per-class probability explanations, and both `TreeNodeWeighting` modes. No public symbols were added, removed, or changed.
 - **Generation memory (`G-056`)**: `KVCache` stores four-dimensional attention keys and values in buffers that grow in `256`-token blocks instead of concatenating the full history on every step (amortized `O(T)` instead of `O(T²)` copying). `keys`, `values`, `count`, and the tensors returned by `update(keys:values:axis:)` are unchanged; other layouts still concatenate. `TransformerDecoder` generation releases MLX's buffer cache after prefill, every `256` decoded tokens, and at the end of generation, wraps each decoding step in `autoreleasepool`, and prefills in `512`-token chunks instead of `2048`. `Sampler` finds the top-K threshold by partial selection instead of a full sort and masks with a broadcast `-inf` scalar instead of `[vocab_size]` tensors; masked logits are identical to `3.14.0`.
 - **Model loading memory (`G-057`)**: `TransformerDecoder.load(directory:)` no longer evaluates the learned position table of RoPE models, which never read it; the random `maxSeqLen × hiddenDim` initialization (about 2 GB at 131,072 × 4,096 in Float32) stays lazy and unallocated. The table keeps its `[maxSeqLen, hiddenDim]` shape, so saved parameter sets remain loadable. `SafeTensorsParser` reads the header and tensor payloads through slices of the memory-mapped file instead of `subdata(in:)` heap copies.
+- **Untrained YOLO detection heads start from the Ultralytics prior**: `YOLOv8Detector` initializes box biases to 2 and class biases to `log(5 / classes / (640 / stride)²)` (`Detect.bias_init`), so a detector without weights no longer reports confident random boxes and training of new class heads starts stable.
 
 ### Fixed
 
@@ -54,9 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Known limitations
 
 - Peak-memory reductions from `G-056` / `G-057` and the `TreeSHAP` speed-up have not yet been measured against `3.14.0` on AC power.
-- YOLOv8 parity is verified for the `yolov8n` export only; larger variants (s/m/l/x) need a different architecture configuration that `YOLOv8Detector` does not provide.
+- Real-weight YOLO parity is verified on `yolov8n`, `yolov8s` and `yolov8n-cls`; the other sizes are verified with exact Ultralytics parameter counts and onnxruntime parity on random weights. Mosaic training decodes four images per sample, so a detection epoch is about 1.3× slower than Ultralytics on the same Mac (65 s vs 50 s for 2,000 images at 640 px).
+- Core ML exports contain no NMS stage; apply `NonMaximumSuppression` to `output0` (or decode it in a Vision request).
 - `StratifiedKFold` is declared in both `SwiftPreprocessing` and `SwiftOptimize`; files importing both must module-qualify it. Renaming either is a breaking change deferred to 4.0.
-- `G-041` (trainable object detector) is a design proposal only: see `Documentation/Design/G-041-TrainableObjectDetector.md`.
 
 ## [3.14.0] - 2026-11-27
 

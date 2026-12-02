@@ -94,28 +94,43 @@ public struct YOLOClassificationPreprocessor: Sendable {
 
     /// Returns an NHWC tensor `[1, size, size, 3]`.
     public func preprocess(image: ImageDataset) -> MLXArray {
+        MLXArray(planes(image: image), [1, 3, size, size]).transposed(0, 2, 3, 1)
+    }
+
+    /// Planar RGB output `[3 · size · size]`.
+    func planes(image: ImageDataset) -> [Float] {
         let w = image.width, h = image.height
-        guard w > 0, h > 0 else { return MLXArray.zeros([1, size, size, 3]) }
+        guard w > 0, h > 0 else { return [Float](repeating: 0, count: 3 * size * size) }
         // torchvision Resize(int): shorter side becomes `size`, the longer side is truncated.
         let (newW, newH) = w <= h ? (size, Int(Double(size) * Double(h) / Double(w))) : (Int(Double(size) * Double(w) / Double(h)), size)
         let top = Int((Double(newH - size) / 2).rounded()), left = Int((Double(newW - size) / 2).rounded())
-        let pixels = w * h
-        let channels = image.channels >= 3 && image.data.count >= pixels * 3 ? 3 : 1
-        var output = [Float](repeating: 0, count: size * size * 3)
-        for channel in 0..<channels {
-            let src = (0..<pixels).map { Float(image.data[channel * pixels + $0]) }
+        var output = [Float](repeating: 0, count: 3 * size * size)
+        for (channel, src) in Self.rgbPlanes(image).enumerated() {
             let dst = ImageResampling.resizeAntialiasedBilinear(src, width: w, height: h, toWidth: newW, toHeight: newH)
             for y in 0..<size {
                 for x in 0..<size {
-                    let value = dst[(top + y) * newW + (left + x)]
-                    for c in (channels == 3 ? [channel] : [0, 1, 2]) {
-                        output[(y * size + x) * 3 + c] = value
-                    }
+                    output[channel * size * size + y * size + x] = dst[(top + y) * newW + (left + x)]
                 }
             }
         }
-        return MLXArray(output, [1, size, size, 3])
+        return output
     }
+
+    /// Three planar `Float` channels; grayscale images are replicated.
+    static func rgbPlanes(_ image: ImageDataset) -> [[Float]] {
+        let pixels = image.width * image.height
+        let channels = image.channels >= 3 && image.data.count >= pixels * 3 ? 3 : 1
+        let planes = (0..<channels).map { c in (0..<pixels).map { Float(image.data[c * pixels + $0]) } }
+        return channels == 3 ? planes : [planes[0], planes[0], planes[0]]
+    }
+}
+
+/// Outcome of ``YOLOv8Classifier/loadPretrainedWeights(contentsOf:)``.
+public struct YOLOWeightTransfer: Sendable, Equatable {
+    /// Number of tensors copied from the checkpoint.
+    public let transferred: Int
+    /// Parameters that kept their initialization (e.g. `head.linear.weight` for a new class count).
+    public let reinitialized: [String]
 }
 
 /// YOLOv8 image classifier (`yolov8{n,s,m,l,x}-cls`) running on MLX.
@@ -145,27 +160,63 @@ public actor YOLOv8Classifier {
         model.train(false)
     }
 
-    /// Loads an Ultralytics `-cls` ONNX export, converting `[out, in, kH, kW]` kernels to MLX layout.
+    /// ConvBlocks whose BatchNorm was folded from a fused export and has identity statistics.
+    private(set) var fusedBatchNormBlocks: Set<String> = []
+
+    /// Loads classifier weights, replacing every parameter.
     ///
-    /// When the file carries Ultralytics `names` metadata with as many classes as the model, ``classLabels`` are
-    /// replaced by those names.
-    /// - Throws: `VisionError.invalidInput` if the file is not `.onnx`, cannot be read, or fails validation.
+    /// Supported files:
+    /// - Ultralytics `-cls` ONNX exports (`[out, in, kH, kW]` kernels are converted to MLX layout);
+    /// - SafeTensors written by ``saveWeights(to:)``;
+    /// - SafeTensors of an Ultralytics PyTorch state dict (`model.0.conv.weight`, …, PyTorch layout).
+    ///
+    /// When the file carries class names (Ultralytics `names` metadata or names saved by ``saveWeights(to:)``) with as
+    /// many classes as the model, ``classLabels`` are replaced by those names.
+    /// - Throws: `VisionError.invalidInput` if the file type is unsupported, cannot be read, or fails validation.
     public func loadWeights(contentsOf url: URL) throws {
-        guard url.pathExtension.lowercased() == "onnx" else {
-            throw VisionError.invalidInput("Unsupported YOLOv8 classifier weight file '.\(url.pathExtension)': export to ONNX.")
+        let checkpoint = try readCheckpoint(url)
+        try apply(checkpoint.parameters, strict: true)
+        fusedBatchNormBlocks = checkpoint.fused
+        if let names = checkpoint.names, names.count == model.numClasses { classLabels = names }
+    }
+
+    /// Loads pretrained weights for transfer learning: every tensor whose name and shape match is copied, everything
+    /// else keeps its initialization — typically the final linear layer when the class count differs (Ultralytics
+    /// `intersect_dicts`).
+    /// - Returns: The transfer summary.
+    /// - Throws: `VisionError.invalidInput` if the file cannot be read or no tensor matches (wrong model size).
+    @discardableResult
+    public func loadPretrainedWeights(contentsOf url: URL) throws -> YOLOWeightTransfer {
+        let checkpoint = try readCheckpoint(url)
+        let current = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
+        let matching = checkpoint.parameters.filter { current[$0.key]?.shape == $0.value.shape }
+        let backbone = current.keys.filter { !$0.hasPrefix("head.linear") }
+        guard backbone.allSatisfy({ matching[$0] != nil }) else {
+            let missing = backbone.filter { matching[$0] == nil }.sorted()
+            throw VisionError.invalidInput("Pretrained weights do not fit \(scale.size)-cls: \(missing.count) backbone "
+                                           + "tensors missing or mis-shaped (e.g. \(missing.prefix(3).joined(separator: ", ")))")
         }
-        let data: Data
-        do {
-            data = try Data(contentsOf: url, options: .mappedIfSafe)
-        } catch {
-            throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path): \(error.localizedDescription)")
+        model.update(parameters: NestedDictionary.unflattened(matching))
+        MLX.eval(model.parameters().flattened().map(\.1))
+        fusedBatchNormBlocks = checkpoint.fused
+        let reinitialized = current.keys.filter { matching[$0] == nil }.sorted()
+        if reinitialized.isEmpty, let names = checkpoint.names, names.count == model.numClasses { classLabels = names }
+        return YOLOWeightTransfer(transferred: matching.count, reinitialized: reinitialized)
+    }
+
+    /// Saves all weights, the model size and the class names as SafeTensors, readable by ``loadWeights(contentsOf:)``.
+    /// - Throws: Errors from writing the file.
+    public func saveWeights(to url: URL) throws {
+        var metadata = [
+            "format": Self.checkpointFormat,
+            "size": scale.size.rawValue,
+            "imgsz": String(preprocessor.size),
+        ]
+        if let data = try? JSONEncoder().encode(classLabels), let json = String(data: data, encoding: .utf8) {
+            metadata["names"] = json
         }
-        let weights = ONNXWeightReader.parse(data: data).mapValues { $0.ndim == 4 ? $0.transposed(0, 2, 3, 1) : $0 }
-        try loadWeights(validating: YOLOWeightLoader(weights: weights))
-        if let literal = ONNXWeightReader.metadata(data: data)["names"],
-           let names = ONNXWeightReader.classNames(fromNamesMetadata: literal), names.count == model.numClasses {
-            classLabels = names
-        }
+        if !fusedBatchNormBlocks.isEmpty { metadata["fused_batchnorm"] = fusedBatchNormBlocks.sorted().joined(separator: ",") }
+        try MLX.save(arrays: Dictionary(uniqueKeysWithValues: model.parameters().flattened()), metadata: metadata, url: url)
     }
 
     /// Binds weights in MLX layout after checking that every network parameter is covered with a matching shape.
@@ -173,7 +224,54 @@ public actor YOLOv8Classifier {
     ///   applied unless all checks pass.
     public func loadWeights(validating loader: YOLOWeightLoader) throws {
         let current = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
-        let params = YOLOv8Detector.foldingFusedConvBias(model.weightParameters(from: loader), into: current)
+        let raw = model.weightParameters(from: loader)
+        try apply(YOLOv8Detector.foldingFusedConvBias(raw, into: current), strict: true)
+        fusedBatchNormBlocks = Self.fusedBlocks(raw, current: current)
+    }
+
+    static let checkpointFormat = "swiftsci-yolov8-cls"
+
+    /// Parameters in module paths, fused BatchNorm blocks, and class names read from a weight file.
+    private func readCheckpoint(_ url: URL) throws -> (parameters: [String: MLXArray], fused: Set<String>, names: [String]?) {
+        let ext = url.pathExtension.lowercased()
+        let current = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
+        func mapped(_ weights: [String: MLXArray]) -> ([String: MLXArray], Set<String>) {
+            let raw = model.weightParameters(from: YOLOWeightLoader(weights: weights))
+            return (YOLOv8Detector.foldingFusedConvBias(raw, into: current), Self.fusedBlocks(raw, current: current))
+        }
+        switch ext {
+        case "onnx":
+            let data: Data
+            do {
+                data = try Data(contentsOf: url, options: .mappedIfSafe)
+            } catch {
+                throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path): \(error.localizedDescription)")
+            }
+            let (params, fused) = mapped(ONNXWeightReader.parse(data: data).mapValues { $0.ndim == 4 ? $0.transposed(0, 2, 3, 1) : $0 })
+            let names = ONNXWeightReader.metadata(data: data)["names"].flatMap(ONNXWeightReader.classNames(fromNamesMetadata:))
+            return (params, fused, names)
+        case "safetensors":
+            let arrays: [String: MLXArray], metadata: [String: String]
+            do {
+                (arrays, metadata) = try MLX.loadArraysAndMetadata(url: url)
+            } catch {
+                throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path): \(error.localizedDescription)")
+            }
+            if metadata["format"] == Self.checkpointFormat {
+                let names = metadata["names"].flatMap { try? JSONDecoder().decode([String].self, from: Data($0.utf8)) }
+                let fused = Set((metadata["fused_batchnorm"] ?? "").split(separator: ",").map(String.init))
+                return (arrays, fused, names)
+            }
+            // Ultralytics state dict saved with `safetensors.torch.save_file`: PyTorch kernel layout.
+            let (params, fused) = mapped(arrays.mapValues { $0.ndim == 4 ? $0.transposed(0, 2, 3, 1) : $0 })
+            return (params, fused, metadata["names"].flatMap(ONNXWeightReader.classNames(fromNamesMetadata:)))
+        default:
+            throw VisionError.invalidInput("Unsupported YOLOv8 classifier weight file '.\(url.pathExtension)': use .onnx or .safetensors.")
+        }
+    }
+
+    private func apply(_ params: [String: MLXArray], strict: Bool) throws {
+        let current = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
         let unknown = params.keys.filter { current[$0] == nil }.sorted()
         let missing = current.keys.filter { params[$0] == nil }.sorted()
         let mismatched = params.keys.sorted().compactMap { key -> String? in
@@ -190,6 +288,14 @@ public actor YOLOv8Classifier {
         }
         model.update(parameters: NestedDictionary.unflattened(params))
     }
+
+    /// Module paths of ConvBlocks whose checkpoint had a fused convolution bias instead of BatchNorm tensors.
+    static func fusedBlocks(_ raw: [String: MLXArray], current: [String: MLXArray]) -> Set<String> {
+        Set(raw.keys.filter { $0.hasSuffix(".conv.bias") && current[$0] == nil }.map { String($0.dropLast(".conv.bias".count)) })
+    }
+
+    func adoptClassLabels(_ labels: [String]) { classLabels = labels }
+    func clearFusedBatchNorm() { fusedBatchNormBlocks = [] }
 
     /// Class probabilities for an image, in ``classLabels`` order.
     public func probabilities(image: ImageDataset) throws -> [Double] {

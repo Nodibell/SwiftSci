@@ -73,6 +73,11 @@ struct YOLOScaleAndClassifierTests {
         // OpenCV INTER_LINEAR 4→2 samples at 0.5 and 2.5 → (0+64)/2 and (128+255)/2.
         let cv = ImageResampling.resizeLinear(row, width: 4, height: 1, toWidth: 2, toHeight: 1)
         #expect(cv.map { Int(($0 * 255).rounded()) } == [32, 192])
+        // Values off the 8-bit grid are not rounded: a constant plane keeps its exact value (letterbox contract).
+        let constant = [Float](repeating: 0.125, count: 6)
+        #expect(ImageResampling.resizeLinear(constant, width: 3, height: 2, toWidth: 7, toHeight: 5).allSatisfy { abs($0 - 0.125) < 1e-6 })
+        #expect(ImageResampling.resizeAntialiasedBilinear(constant, width: 3, height: 2, toWidth: 2, toHeight: 1)
+                    .allSatisfy { abs($0 - 0.125) < 1e-6 })
         // Identity sizes return the input unchanged.
         #expect(ImageResampling.resizeLinear(row, width: 4, height: 1, toWidth: 4, toHeight: 1) == row)
     }

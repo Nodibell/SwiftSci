@@ -3,8 +3,9 @@ import Foundation
 /// Resampling that reproduces the reference Python pipelines YOLO weights were trained with, so SwiftSci inputs match
 /// Ultralytics to within one 8-bit level.
 ///
-/// Planes are row-major `Float` values in `[0, 1]`. Like the 8-bit libraries they mirror, every pass rounds to the
-/// nearest `1/255` and clamps to `[0, 1]`.
+/// Planes are row-major `Float` values in `[0, 1]`. When the input holds 8-bit data (every value a multiple of `1/255`,
+/// as for decoded images), each pass rounds to the nearest `1/255` like the 8-bit libraries it mirrors; other inputs
+/// are interpolated without rounding, so e.g. a constant plane keeps its exact value.
 enum ImageResampling {
 
     /// OpenCV `cv2.resize(..., interpolation=INTER_LINEAR)`: two-tap bilinear sampling at
@@ -24,6 +25,7 @@ enum ImageResampling {
             }
         }
         let xs = taps(width, newW), ys = taps(height, newH)
+        let quantize = isEightBit(plane) ? Self.quantize : { $0 }
         var out = [Float](repeating: 0, count: newW * newH)
         for (y, (y0, y1, fy)) in ys.enumerated() {
             for (x, (x0, x1, fx)) in xs.enumerated() {
@@ -41,6 +43,7 @@ enum ImageResampling {
                                           toWidth newW: Int, toHeight newH: Int) -> [Float] {
         var current = plane
         var currentW = width
+        let quantize = isEightBit(plane) ? Self.quantize : { $0 }
         if newW != width {
             let coefficients = pillowCoefficients(inSize: width, outSize: newW)
             var out = [Float](repeating: 0, count: newW * height)
@@ -86,6 +89,11 @@ enum ImageResampling {
             if total > 0 { weights = weights.map { $0 / total } }
             return (xmin, weights.map(Float.init))
         }
+    }
+
+    /// Whether every value lies on the 8-bit grid `k / 255`.
+    static func isEightBit(_ plane: [Float]) -> Bool {
+        plane.allSatisfy { abs($0 * 255 - ($0 * 255).rounded()) < 1e-3 }
     }
 
     @inline(__always)

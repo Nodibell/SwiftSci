@@ -6,6 +6,8 @@ import MLXNN
 public class ConvBlock: Module, UnaryLayer {
     @ModuleInfo public var conv: Conv2d
     @ModuleInfo public var bn: BatchNorm
+    /// Set only while calibrating BatchNorm statistics before training (see `YOLOBatchNormCalibration`).
+    var calibration: YOLOBatchNormCalibration?
 
     /// Creates a Convolutional block.
     /// - Parameters:
@@ -26,7 +28,9 @@ public class ConvBlock: Module, UnaryLayer {
     /// - Parameter x: Input feature tensor.
     /// - Returns: Processed output feature map array.
     public func callAsFunction(_ x: MLXArray) -> MLXArray {
-        return silu(bn(conv(x)))
+        let y = conv(x)
+        calibration?.record(self, input: y)
+        return silu(bn(y))
     }
 }
 

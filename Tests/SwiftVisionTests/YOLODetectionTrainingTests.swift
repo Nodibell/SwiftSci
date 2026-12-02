@@ -157,10 +157,14 @@ struct YOLODetectionTrainingTests {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-nod-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let train = try makeDataset(root, count: 4, seed: 3)
+        let updates = LockedBatchProgress()
         let result = try await NeuralObjectDetector.trainYOLO(
             classLabels: ["square"], training: train,
-            configuration: YOLODetectionTrainingConfiguration(epochs: 1, batchSize: 4, imageSize: 64, workers: 2))
+            configuration: YOLODetectionTrainingConfiguration(epochs: 1, batchSize: 2, imageSize: 64, workers: 2),
+            batchProgress: { updates.add($0) })
         #expect(result.report.epochs.count == 1)
+        #expect(updates.values.map(\.batch) == [1, 2])
+        #expect(updates.values.allSatisfy { Set($0.runningLosses.keys) == ["box", "cls", "dfl"] && $0.batchesPerEpoch == 2 })
         let boxes = try await result.detector.detect(imageURL: train[0].imageURL)
         #expect(boxes.allSatisfy { $0.classLabel == "square" })
         await #expect(throws: VisionError.self) {

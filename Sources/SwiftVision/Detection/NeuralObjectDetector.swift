@@ -346,7 +346,7 @@ extension NeuralObjectDetector {
     ///
     /// Creates a ``YOLOv8Detector`` for `classLabels`, optionally transfers `pretrainedWeights` (`.onnx` or
     /// `.safetensors`; class layers are re-initialized when the class count differs), runs
-    /// ``YOLOv8Detector/train(on:validation:configuration:progress:)``, and returns the trained detector with
+    /// ``YOLOv8Detector/train(on:validation:configuration:progress:batchProgress:)``, and returns the trained detector with
     /// `confidenceThreshold` and `iouThreshold` for inference. Use ``YOLOv8Detector/saveWeights(to:)``,
     /// ``YOLOv8Detector/exportONNX(to:imageSize:)`` or ``YOLOv8Detector/exportCoreML(to:imageSize:)`` on
     /// `detector.engine` to keep the result.
@@ -359,7 +359,8 @@ extension NeuralObjectDetector {
     ///   - configuration: Training settings.
     ///   - confidenceThreshold: Inference confidence threshold of the returned detector.
     ///   - iouThreshold: Inference NMS threshold of the returned detector.
-    ///   - progress: Called after every epoch.
+    ///   - progress: Called after every epoch (an unlabeled trailing closure binds here).
+    ///   - batchProgress: Called after every training batch.
     /// - Returns: The trained detector and the training report.
     /// - Throws: `VisionError.invalidInput` for invalid weights or settings, `CancellationError`, and decoding errors.
     public static func trainYOLO(
@@ -371,7 +372,8 @@ extension NeuralObjectDetector {
         configuration: YOLODetectionTrainingConfiguration = .init(),
         confidenceThreshold: Double = 0.25,
         iouThreshold: Double = 0.45,
-        progress: (@Sendable (YOLODetectionEpochReport) -> Void)? = nil
+        progress: (@Sendable (YOLODetectionEpochReport) -> Void)? = nil,
+        batchProgress: (@Sendable (YOLOTrainingBatchProgress) -> Void)? = nil
     ) async throws -> (detector: NeuralObjectDetector, report: YOLODetectionTrainingReport) {
         guard !classLabels.isEmpty, Set(classLabels).count == classLabels.count else {
             throw VisionError.invalidInput("classLabels must be non-empty and unique")
@@ -382,7 +384,7 @@ extension NeuralObjectDetector {
             try await yolo.loadPretrainedWeights(contentsOf: pretrainedWeights)
         }
         let report = try await yolo.train(on: training, validation: validation, configuration: configuration,
-                                          progress: progress)
+                                          progress: progress, batchProgress: batchProgress)
         return (NeuralObjectDetector(yoloDetector: yolo), report)
     }
 }

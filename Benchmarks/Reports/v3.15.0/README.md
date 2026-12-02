@@ -22,9 +22,10 @@ This directory indexes the release-gate evidence for **SwiftSci `3.15.0`** on br
 - **Gate orchestrator interruption**: the orchestrator process of `r4` was terminated by a session restart after its comparison child had started; the child finished normally (`suite.json` at `14:41:56 UTC`), but the orchestrator never wrote `r4/summary.json`. Each step's own artifact above records its outcome.
 - **Build, inventory and unit tests (`v3.15.0-release-gate-r5`)**: re-run on the same commit to produce a gate summary for the steps without their own artifact: `build` (`passed`), `inventory` (`passed`), `unittest` (`passed`); this run was on battery power and contains no timing evidence.
 - **Earlier attempts**: `v3.15.0-release-gate` failed because sources were edited during its build, and `-r2` lacked the Polars/DuckDB engines; neither is used.
+- **Changes after the gate commit**: `G-062` (batch-level YOLO training progress) and `G-063` (bounded MLX cache during YOLO training/evaluation) landed after `e60f106`. They change only `SwiftVision` YOLO training code, which no release-gate workload exercises; they are covered by unit tests and GitHub CI on the release commit.
 - **Measurement caveat**: the `standard` campaign overlapped another workload on the same machine; all four engines are uniformly slower than in `3.14.0` there.
 - **YOLO parity and training results** were measured separately (Ultralytics `8.4`, onnxruntime) and are not power-controlled; see [accuracy.deep.md](accuracy.deep.md#yolov8-parity-measured-outside-the-release-gate).
-- **Verification & docs**: GitHub CI passed on `e60f106` (Debug/Release builds, unit tests, benchmark conformance, DocC coverage, CodeQL); `verify_doc_coverage.py` reports `100.00%` (`2,828/2,828`), `15/15` DocC archives build with `--warnings-as-errors`, all DocC snippets type-check, and `CookbookVerification` passes `74/74` recipes.
+- **Verification & docs**: GitHub CI passed on `e60f106` (Debug/Release builds, unit tests, benchmark conformance, DocC coverage, CodeQL); `verify_doc_coverage.py` reports `100.00%` (`2,842/2,842`), `15/15` DocC archives build with `--warnings-as-errors`, all DocC snippets type-check, and `CookbookVerification` passes `74/74` recipes.
 
 ## Deep Audit Reports
 

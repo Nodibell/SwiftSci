@@ -2,7 +2,7 @@ import Foundation
 import MLX
 import MLXNN
 
-/// Settings for ``YOLOv8Detector/train(on:validation:configuration:progress:)``.
+/// Settings for ``YOLOv8Detector/train(on:validation:configuration:progress:batchProgress:)``.
 public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
     /// Number of passes over the training set.
     public var epochs: Int
@@ -22,6 +22,10 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
     public var calibrationBatches: Int
     /// Images decoded and augmented concurrently.
     public var workers: Int
+    /// Upper bound, in bytes, on MLX's buffer cache while training and validating (default 1 GiB; `nil` keeps
+    /// MLX's own limit). Without a bound MLX keeps freed buffers up to the device memory limit. The previous limit
+    /// is restored and the cache is cleared when training ends.
+    public var mlxCacheLimit: Int?
     /// Confidence threshold of validation predictions (Ultralytics `val` uses 0.001).
     public var validationConfidence: Double
     /// NMS IoU threshold of validation predictions (Ultralytics `val` uses 0.7).
@@ -34,6 +38,7 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
                 optimization: YOLOOptimizationSettings = .init(), augmentation: YOLODetectionAugmentation = .init(),
                 lossGains: YOLODetectionLossGains = .init(), seed: UInt64 = 0, calibrationBatches: Int = 8,
                 workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2),
+                mlxCacheLimit: Int? = 1 << 30,
                 validationConfidence: Double = 0.001, validationIoU: Double = 0.7, maxDetections: Int = 300) {
         self.epochs = epochs
         self.batchSize = batchSize
@@ -44,6 +49,7 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
         self.seed = seed
         self.calibrationBatches = calibrationBatches
         self.workers = workers
+        self.mlxCacheLimit = mlxCacheLimit
         self.validationConfidence = validationConfidence
         self.validationIoU = validationIoU
         self.maxDetections = maxDetections
@@ -190,13 +196,16 @@ extension YOLOv8Detector {
     }
 
     /// Computes mAP@50, mAP@50:95, precision and recall on labeled samples, with Ultralytics validation settings
-    /// (letterboxed input, low confidence threshold, NMS at IoU 0.7, at most 300 detections per image).
+    /// (letterboxed input, low confidence threshold, NMS at IoU 0.7, at most 300 detections per image). MLX's buffer
+    /// cache is bounded to 1 GiB during the call and cleared afterwards.
     /// - Throws: `VisionError.invalidInput` for an empty sample list, and image decoding errors.
     public func evaluate(on samples: [YOLODatasetSample], imageSize: Int = 640, batchSize: Int = 16,
                          confidenceThreshold: Double = 0.001, iouThreshold: Double = 0.7, maxDetections: Int = 300,
                          workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2)) async throws
         -> DetectionMetrics {
         guard !samples.isEmpty else { throw VisionError.invalidInput("No validation samples") }
+        let cache = YOLOMLXCacheScope(limit: 1 << 30)
+        defer { cache.end() }
         setTraining(false)
         let classIndex = Dictionary(classLabels.enumerated().map { ($1, $0) }, uniquingKeysWith: { a, _ in a })
         var predictions: [[BoundingBox]] = []
@@ -251,13 +260,18 @@ extension YOLOv8Detector {
     ///   - training: Training samples, e.g. from `YOLOAnnotationParser.parseDatasetSamples(...)`. Boxes whose class is
     ///     not in ``classLabels`` are ignored.
     ///   - validation: Optional validation samples evaluated after every epoch.
-    ///   - configuration: Epochs, batch and image size, optimization, augmentation and loss gains.
-    ///   - progress: Called after every epoch.
+    ///   - configuration: Epochs, batch and image size, optimization, augmentation and loss gains. MLX's buffer cache
+    ///     is bounded by ``YOLODetectionTrainingConfiguration/mlxCacheLimit`` and cleared when training ends.
+    ///   - progress: Called after every epoch (an unlabeled trailing closure binds here).
+    ///   - batchProgress: Called after every training batch (running losses, throughput, memory).
     /// - Throws: `VisionError.invalidInput` for invalid settings, `CancellationError`, and image decoding errors.
     public func train(on training: [YOLODatasetSample], validation: [YOLODatasetSample]? = nil,
                       configuration: YOLODetectionTrainingConfiguration = .init(),
-                      progress: (@Sendable (YOLODetectionEpochReport) -> Void)? = nil) async throws
+                      progress: (@Sendable (YOLODetectionEpochReport) -> Void)? = nil,
+                      batchProgress: (@Sendable (YOLOTrainingBatchProgress) -> Void)? = nil) async throws
         -> YOLODetectionTrainingReport {
+        let cache = YOLOMLXCacheScope(limit: configuration.mlxCacheLimit)
+        defer { cache.end() }
         let epochs = configuration.epochs, batchSize = configuration.batchSize, size = configuration.imageSize
         guard !training.isEmpty else { throw VisionError.invalidInput("No training samples") }
         guard epochs > 0, batchSize > 0, size > 0, size % 32 == 0 else {
@@ -323,6 +337,7 @@ extension YOLOv8Detector {
             }
             var pending = loadBatch(0)
             var sums = [0.0, 0.0, 0.0]
+            var seen = 0
             for index in 0..<batches {
                 let batch = try await pending.value
                 if index + 1 < batches { pending = loadBatch(index + 1) }
@@ -347,6 +362,16 @@ extension YOLOv8Detector {
                 accumulated = accumulated.map { $0.merging(flat) { $0 + $1 } } ?? flat
                 MLX.eval(values + Array(accumulated!.values) + network.parameters().flattened().map(\.1))
                 for k in 0..<3 { sums[k] += Double(values[k + 1].item(Float.self)) }
+                seen += batch.count
+                if let batchProgress {
+                    let elapsed = Date().timeIntervalSince(started), done = Double(index + 1)
+                    batchProgress(YOLOTrainingBatchProgress(
+                        epoch: epoch + 1, epochs: epochs, batch: index + 1, batchesPerEpoch: batches,
+                        runningLosses: ["box": sums[0] / done, "cls": sums[1] / done, "dfl": sums[2] / done],
+                        imagesPerSecond: elapsed > 0 ? Double(seen) / elapsed : 0,
+                        learningRate: groupRates[.decayed] ?? scheduled, elapsedSeconds: elapsed,
+                        activeMemoryBytes: Memory.activeMemory, cacheMemoryBytes: Memory.cacheMemory))
+                }
 
                 if iteration - lastStep >= accumulate, let gradientsToApply = accumulated {
                     let clipped = yoloClipGradients(gradientsToApply, maxNorm: settings.gradientClipNorm)

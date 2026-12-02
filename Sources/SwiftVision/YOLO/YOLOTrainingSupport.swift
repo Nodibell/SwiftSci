@@ -274,3 +274,56 @@ extension ConvBlock {
         ]))
     }
 }
+
+/// Progress inside an epoch, reported after every training batch.
+public struct YOLOTrainingBatchProgress: Sendable, Equatable {
+    /// Current epoch, starting at 1.
+    public let epoch: Int
+    /// Total number of epochs.
+    public let epochs: Int
+    /// Batch just completed within the epoch, starting at 1.
+    public let batch: Int
+    /// Batches per epoch.
+    public let batchesPerEpoch: Int
+    /// Running mean of the epoch's training losses so far: `box`, `cls` and `dfl` for detection, `loss` for
+    /// classification (gains applied, as in the epoch report).
+    public let runningLosses: [String: Double]
+    /// Training throughput of the epoch so far, including data loading.
+    public let imagesPerSecond: Double
+    /// Learning rate of the weight group for this batch.
+    public let learningRate: Double
+    /// Seconds since the epoch started.
+    public let elapsedSeconds: Double
+    /// MLX memory held by live arrays, in bytes.
+    public let activeMemoryBytes: Int
+    /// MLX buffer cache size, in bytes.
+    public let cacheMemoryBytes: Int
+
+    /// Fraction of the whole run completed, in `[0, 1]`.
+    public var fractionComplete: Double {
+        guard epochs > 0, batchesPerEpoch > 0 else { return 0 }
+        return (Double(epoch - 1) + Double(batch) / Double(batchesPerEpoch)) / Double(epochs)
+    }
+}
+
+/// Bounds MLX's buffer cache for the lifetime of a training or evaluation call.
+///
+/// MLX keeps freed buffers in a cache that by default may grow to the device memory limit; during YOLO training that
+/// reaches many gigabytes and stays allocated afterwards. Create the scope at the start of the call and call
+/// ``end()`` in a `defer`: it restores the previous limit and releases cached buffers. The limit is process-wide MLX
+/// state, so concurrent runs share it.
+struct YOLOMLXCacheScope {
+    private let previous: Int
+
+    /// Lowers the cache limit to `limit` bytes (never raises it); `nil` leaves it unchanged.
+    init(limit: Int?) {
+        previous = Memory.cacheLimit
+        if let limit { Memory.cacheLimit = max(0, min(limit, previous)) }
+    }
+
+    /// Restores the previous limit and clears the cache.
+    func end() {
+        Memory.cacheLimit = previous
+        Memory.clearCache()
+    }
+}

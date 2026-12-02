@@ -1,7 +1,7 @@
 # G-041: Trainable Custom-Class Object Detector — R&D and Proposed Design
 
 **Status:** Implemented in `3.15.0` with native MLX training (the Ultralytics recipe ported to Swift), not Create ML:
-`YOLOv8Detector.train(on:validation:configuration:progress:)`, `evaluate(on:)`, `loadPretrainedWeights(contentsOf:)`,
+`YOLOv8Detector.train(on:validation:configuration:progress:batchProgress:)`, `evaluate(on:)`, `loadPretrainedWeights(contentsOf:)`,
 `saveWeights(to:)`, `exportONNX(to:imageSize:)`, `exportCoreML(to:imageSize:)` and
 `NeuralObjectDetector.trainYOLO(...)`; see the DocC article *Training YOLO Models* and `CHANGELOG.md`. Fine-tuning
 `yolov8n` on 2,000 coco_car images reaches mAP@50 `0.679` / mAP@50:95 `0.452` under Ultralytics `val` (Ultralytics

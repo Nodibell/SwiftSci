@@ -62,7 +62,7 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
     }
 }
 
-/// Settings for ``YOLOv8Classifier/train(on:validation:configuration:progress:)``.
+/// Settings for ``YOLOv8Classifier/train(on:validation:configuration:progress:batchProgress:)``.
 public struct YOLOClassificationTrainingConfiguration: Sendable, Equatable, Codable {
     /// Number of passes over the training set.
     public var epochs: Int
@@ -78,11 +78,16 @@ public struct YOLOClassificationTrainingConfiguration: Sendable, Equatable, Coda
     public var calibrationBatches: Int
     /// Images decoded and augmented concurrently.
     public var workers: Int
+    /// Upper bound, in bytes, on MLX's buffer cache while training and validating (default 1 GiB; `nil` keeps
+    /// MLX's own limit). Without a bound MLX keeps freed buffers up to the device memory limit. The previous limit
+    /// is restored and the cache is cleared when training ends.
+    public var mlxCacheLimit: Int?
 
     /// Creates a configuration; defaults follow Ultralytics `yolo classify train` (batch 16).
     public init(epochs: Int = 10, batchSize: Int = 16, optimization: YOLOOptimizationSettings = .init(),
                 augmentation: YOLOClassificationAugmentation = .init(), seed: UInt64 = 0, calibrationBatches: Int = 8,
-                workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2)) {
+                workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2),
+                mlxCacheLimit: Int? = 1 << 30) {
         self.epochs = epochs
         self.batchSize = batchSize
         self.optimization = optimization
@@ -90,6 +95,7 @@ public struct YOLOClassificationTrainingConfiguration: Sendable, Equatable, Coda
         self.seed = seed
         self.calibrationBatches = calibrationBatches
         self.workers = workers
+        self.mlxCacheLimit = mlxCacheLimit
     }
 }
 
@@ -180,11 +186,15 @@ struct YOLOClassificationBatch: Sendable {
 extension YOLOv8Classifier {
 
     /// Computes loss and top-1/top-5 accuracy on a labeled dataset with validation preprocessing.
+    ///
+    /// MLX's buffer cache is bounded to 1 GiB during the call and cleared afterwards.
     /// - Throws: `VisionError.invalidInput` if the dataset is empty or its class count differs from the model's.
     public func evaluate(on dataset: YOLOClassificationDataset, batchSize: Int = 32,
                          workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2)) async throws
         -> YOLOClassificationEvaluation {
         try checkCompatible(dataset)
+        let cache = YOLOMLXCacheScope(limit: 1 << 30)
+        defer { cache.end() }
         model.train(false)
         let size = preprocessor.size
         var lossSum = 0.0, top1 = 0, top5 = 0
@@ -221,19 +231,24 @@ extension YOLOv8Classifier {
     /// training batches so training starts from the same function.
     ///
     /// The classifier keeps the weights of the best validation epoch (or the last epoch) and the training-set class
-    /// names. Do not run inference on the same classifier while it trains.
+    /// names. Do not run inference on the same classifier while it trains. MLX's buffer cache is bounded by
+    /// ``YOLOClassificationTrainingConfiguration/mlxCacheLimit`` and cleared when training ends.
     /// - Parameters:
     ///   - training: Training images; its class count must equal the model's.
     ///   - validation: Optional validation images evaluated after every epoch.
     ///   - configuration: Epochs, batch size, optimization and augmentation.
-    ///   - progress: Called after every epoch.
+    ///   - progress: Called after every epoch (an unlabeled trailing closure binds here).
+    ///   - batchProgress: Called after every training batch (running loss, throughput, memory).
     /// - Throws: `VisionError.invalidInput` for incompatible datasets or settings, `CancellationError` when the task is
     ///   cancelled, and image decoding errors.
     public func train(on training: YOLOClassificationDataset, validation: YOLOClassificationDataset? = nil,
                       configuration: YOLOClassificationTrainingConfiguration = .init(),
-                      progress: (@Sendable (YOLOClassificationEpochReport) -> Void)? = nil) async throws
+                      progress: (@Sendable (YOLOClassificationEpochReport) -> Void)? = nil,
+                      batchProgress: (@Sendable (YOLOTrainingBatchProgress) -> Void)? = nil) async throws
         -> YOLOClassificationTrainingReport {
         try checkCompatible(training)
+        let cache = YOLOMLXCacheScope(limit: configuration.mlxCacheLimit)
+        defer { cache.end() }
         if let validation { try checkCompatible(validation) }
         guard configuration.epochs > 0, configuration.batchSize > 0 else {
             throw VisionError.invalidInput("epochs and batchSize must be positive")
@@ -291,6 +306,7 @@ extension YOLOv8Classifier {
             }
             var pending = loadBatch(0)
             var lossSum = 0.0
+            var seen = 0
             for index in 0..<batches {
                 let batch = try await pending.value
                 if index + 1 < batches { pending = loadBatch(index + 1) }
@@ -320,6 +336,16 @@ extension YOLOv8Classifier {
                 }
                 MLX.eval([loss] + Array(accumulated!.values) + model.parameters().flattened().map(\.1))
                 lossSum += Double(loss.item(Float.self)) * Double(batch.count)
+                seen += batch.count
+                if let batchProgress {
+                    let elapsed = Date().timeIntervalSince(started)
+                    batchProgress(YOLOTrainingBatchProgress(
+                        epoch: epoch + 1, epochs: epochs, batch: index + 1, batchesPerEpoch: batches,
+                        runningLosses: ["loss": lossSum / Double(seen)],
+                        imagesPerSecond: elapsed > 0 ? Double(seen) / elapsed : 0,
+                        learningRate: groupRates[.decayed] ?? scheduled, elapsedSeconds: elapsed,
+                        activeMemoryBytes: Memory.activeMemory, cacheMemoryBytes: Memory.cacheMemory))
+                }
 
                 if iteration - lastStep >= accumulate, let gradientsToApply = accumulated {
                     let clipped = yoloClipGradients(gradientsToApply, maxNorm: settings.gradientClipNorm)

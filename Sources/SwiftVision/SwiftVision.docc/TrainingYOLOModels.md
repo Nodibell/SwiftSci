@@ -4,8 +4,8 @@ Fine-tune or train YOLOv8 classifiers and detectors natively on MLX, with the Ul
 
 ## Overview
 
-``YOLOv8Classifier/train(on:validation:configuration:progress:)`` and
-``YOLOv8Detector/train(on:validation:configuration:progress:)`` run the whole training loop in Swift on the GPU:
+``YOLOv8Classifier/train(on:validation:configuration:progress:batchProgress:)`` and
+``YOLOv8Detector/train(on:validation:configuration:progress:batchProgress:)`` run the whole training loop in Swift on the GPU:
 no Python, PyTorch or Ultralytics installation is needed. Both follow the Ultralytics 8.4 recipe, so the same
 settings give comparable results:
 
@@ -100,9 +100,34 @@ let boxes = try await trained.detect(imageURL: URL(fileURLWithPath: "street.jpg"
 mAP@50, mAP@50:95, precision and recall with the Ultralytics validation settings, and
 ``YOLOv8Classifier/evaluate(on:batchSize:workers:)`` reports loss and top-1/top-5 accuracy.
 
+## Progress and memory
+
+`progress` is called after every epoch with losses and validation metrics; pass `batchProgress` to follow an epoch
+while it runs. ``YOLOTrainingBatchProgress`` reports the batch position, running losses, throughput, learning rate,
+MLX memory, and ``YOLOTrainingBatchProgress/fractionComplete`` for a progress bar.
+
+MLX keeps freed GPU buffers in a cache that may otherwise grow to the device memory limit. Training and evaluation
+bound it with ``YOLODetectionTrainingConfiguration/mlxCacheLimit`` (1 GiB by default; `nil` keeps MLX's limit), then
+restore the previous limit and clear the cache when they return.
+
+<!-- docc-snippet-setup
+let detector = YOLOv8Detector(classLabels: ["car"])
+let train: [YOLODatasetSample] = []
+-->
+```swift
+var configuration = YOLODetectionTrainingConfiguration(epochs: 30)
+configuration.mlxCacheLimit = 512 << 20   // 512 MiB
+let report = try await detector.train(on: train, configuration: configuration, progress: { epoch in
+    print("epoch \(epoch.epoch) done in \(Int(epoch.seconds)) s")
+}, batchProgress: { batch in
+    print(String(format: "%.1f%%  box %.3f  %.0f img/s", 100 * batch.fractionComplete,
+                 batch.runningLosses["box"] ?? 0, batch.imagesPerSecond))
+})
+```
+
 ## Training through NeuralObjectDetector
 
-``NeuralObjectDetector/trainYOLO(scale:classLabels:pretrainedWeights:training:validation:configuration:confidenceThreshold:iouThreshold:progress:)``
+``NeuralObjectDetector/trainYOLO(scale:classLabels:pretrainedWeights:training:validation:configuration:confidenceThreshold:iouThreshold:progress:batchProgress:)``
 does the same in one call and returns a detector ready for ``NeuralObjectDetector/detect(imageURL:)`` and
 ``NeuralObjectDetector/evaluate(samples:targetClasses:)``.
 
@@ -159,6 +184,7 @@ try await classifier.exportCoreML(to: URL(fileURLWithPath: "pets.mlmodel"))
 - ``YOLODetectionEpochReport``
 
 ### Shared
+- ``YOLOTrainingBatchProgress``
 - ``YOLOOptimizationSettings``
 - ``YOLOOptimizerKind``
 - ``YOLOWeightTransfer``

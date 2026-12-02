@@ -164,6 +164,56 @@ struct YOLOClassificationTrainingTests {
     }
 }
 
+@Suite("YOLO training progress and memory (G-062, G-063)")
+struct YOLOTrainingProgressTests {
+    @Test("Classifier training reports every batch with running loss, throughput and memory")
+    func classifierBatchProgress() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-progress-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        for (name, value) in [("a", 0.2), ("b", 0.8)] {
+            let dir = root.appendingPathComponent(name)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            for i in 0..<10 {
+                let png = try #require(ImageDataset(width: 16, height: 16, channels: 3,
+                                                    data: [Double](repeating: value, count: 16 * 16 * 3)).toPNGData())
+                try png.write(to: dir.appendingPathComponent("\(i).png"))
+            }
+        }
+        let dataset = try YOLOClassificationDataset(directory: root)
+        let classifier = YOLOv8Classifier(scale: .classification(.n), classLabels: dataset.classNames, imageSize: 32)
+        let configuration = YOLOClassificationTrainingConfiguration(epochs: 2, batchSize: 8, workers: 2,
+                                                                    mlxCacheLimit: 64 << 20)
+        let updates = LockedBatchProgress()
+        _ = try await classifier.train(on: dataset, configuration: configuration, batchProgress: { updates.add($0) })
+        let values = updates.values
+        #expect(values.count == 2 * 3)   // 20 images, batch 8 → 3 batches per epoch
+        #expect(values.map(\.batch) == [1, 2, 3, 1, 2, 3])
+        #expect(values.map(\.epoch) == [1, 1, 1, 2, 2, 2])
+        #expect(zip(values, values.dropFirst()).allSatisfy { $0.fractionComplete < $1.fractionComplete })
+        #expect(abs(values.last!.fractionComplete - 1) < 1e-12)
+        #expect(values.allSatisfy { ($0.runningLosses["loss"] ?? .nan).isFinite && $0.imagesPerSecond > 0 })
+    }
+
+    @Test("The MLX cache scope only lowers the limit and restores it")
+    func cacheScope() {
+        let before = Memory.cacheLimit
+        let scope = YOLOMLXCacheScope(limit: 12_345)
+        #expect(Memory.cacheLimit <= 12_345)
+        scope.end()
+        #expect(Memory.cacheLimit == before)
+        let unchanged = YOLOMLXCacheScope(limit: nil)
+        #expect(Memory.cacheLimit == before)
+        unchanged.end()
+    }
+}
+
+final class LockedBatchProgress: @unchecked Sendable {
+    private let lock = NSLock()
+    private var items: [YOLOTrainingBatchProgress] = []
+    func add(_ p: YOLOTrainingBatchProgress) { lock.withLock { items.append(p) } }
+    var values: [YOLOTrainingBatchProgress] { lock.withLock { items } }
+}
+
 final class LockedReports: @unchecked Sendable {
     private let lock = NSLock()
     private var items: [YOLOClassificationEpochReport] = []

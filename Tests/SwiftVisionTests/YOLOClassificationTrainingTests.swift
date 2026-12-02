@@ -194,16 +194,32 @@ struct YOLOTrainingProgressTests {
         #expect(values.allSatisfy { ($0.runningLosses["loss"] ?? .nan).isFinite && $0.imagesPerSecond > 0 })
     }
 
-    @Test("The MLX cache scope only lowers the limit and restores it")
+    @Test("Overlapping cache scopes keep the smallest limit and only the last restores the original")
     func cacheScope() {
-        let before = Memory.cacheLimit
-        let scope = YOLOMLXCacheScope(limit: 12_345)
-        #expect(Memory.cacheLimit <= 12_345)
-        scope.end()
-        #expect(Memory.cacheLimit == before)
-        let unchanged = YOLOMLXCacheScope(limit: nil)
-        #expect(Memory.cacheLimit == before)
-        unchanged.end()
+        final class FakeLimit: @unchecked Sendable {
+            let lock = NSLock(); var value = 5_000; var clears = 0
+        }
+        let fake = FakeLimit()
+        let governor = YOLOMLXCacheGovernor(store: .init(
+            get: { fake.lock.withLock { fake.value } },
+            set: { v in fake.lock.withLock { fake.value = v } },
+            clear: { fake.lock.withLock { fake.clears += 1 } }))
+        let a = YOLOMLXCacheScope(limit: 1_000, governor: governor)
+        #expect(fake.value == 1_000)
+        let b = YOLOMLXCacheScope(limit: 2_000, governor: governor)   // never raises
+        #expect(fake.value == 1_000)
+        let c = YOLOMLXCacheScope(limit: nil, governor: governor)
+        #expect(fake.value == 1_000)
+        a.end()                                                       // others still active
+        #expect(fake.value == 1_000)
+        c.end()
+        b.end()                                                       // last one restores
+        #expect(fake.value == 5_000)
+        #expect(fake.clears == 3)
+        let d = YOLOMLXCacheScope(limit: 9_000, governor: governor)   // above the original: unchanged
+        #expect(fake.value == 5_000)
+        d.end()
+        #expect(fake.value == 5_000)
     }
 }
 

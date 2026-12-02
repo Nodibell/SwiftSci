@@ -306,24 +306,63 @@ public struct YOLOTrainingBatchProgress: Sendable, Equatable {
     }
 }
 
+/// Coordinates MLX's process-wide buffer-cache limit across overlapping YOLO training and evaluation calls.
+///
+/// The first active scope records the original limit and only the last one to end restores it, so a run that
+/// finishes while another is still training does not lift that run's bound. While several scopes overlap the
+/// smallest requested limit applies.
+final class YOLOMLXCacheGovernor: @unchecked Sendable {
+    /// Access to the limit being governed (MLX's `Memory` in production, a fake in tests).
+    struct Store: Sendable {
+        var get: @Sendable () -> Int
+        var set: @Sendable (Int) -> Void
+        var clear: @Sendable () -> Void
+    }
+
+    static let shared = YOLOMLXCacheGovernor(store: Store(
+        get: { Memory.cacheLimit }, set: { Memory.cacheLimit = $0 }, clear: { Memory.clearCache() }))
+
+    private let lock = NSLock()
+    private let store: Store
+    private var depth = 0
+    private var original = 0
+
+    init(store: Store) { self.store = store }
+
+    /// Lowers the limit to `limit` bytes (never raises it); `nil` only registers the scope.
+    func begin(limit: Int?) {
+        lock.withLock {
+            if depth == 0 { original = store.get() }
+            depth += 1
+            if let limit { store.set(max(0, min(limit, store.get()))) }
+        }
+    }
+
+    /// Releases cached buffers; the last active scope also restores the original limit.
+    func end() {
+        lock.withLock {
+            depth = max(0, depth - 1)
+            if depth == 0 { store.set(original) }
+            store.clear()
+        }
+    }
+}
+
 /// Bounds MLX's buffer cache for the lifetime of a training or evaluation call.
 ///
 /// MLX keeps freed buffers in a cache that by default may grow to the device memory limit; during YOLO training that
 /// reaches many gigabytes and stays allocated afterwards. Create the scope at the start of the call and call
-/// ``end()`` in a `defer`: it restores the previous limit and releases cached buffers. The limit is process-wide MLX
-/// state, so concurrent runs share it.
+/// ``end()`` in a `defer`: cached buffers are released and, once no other scope is active, the previous limit is
+/// restored (see ``YOLOMLXCacheGovernor``).
 struct YOLOMLXCacheScope {
-    private let previous: Int
+    private let governor: YOLOMLXCacheGovernor
 
     /// Lowers the cache limit to `limit` bytes (never raises it); `nil` leaves it unchanged.
-    init(limit: Int?) {
-        previous = Memory.cacheLimit
-        if let limit { Memory.cacheLimit = max(0, min(limit, previous)) }
+    init(limit: Int?, governor: YOLOMLXCacheGovernor = .shared) {
+        self.governor = governor
+        governor.begin(limit: limit)
     }
 
-    /// Restores the previous limit and clears the cache.
-    func end() {
-        Memory.cacheLimit = previous
-        Memory.clearCache()
-    }
+    /// Ends the scope.
+    func end() { governor.end() }
 }

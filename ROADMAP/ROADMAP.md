@@ -579,6 +579,21 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 
 ---
 
+### Version 3.16.0: Complete Model Persistence *(📋 Planned)*
+
+Closes Saura gap **G-065**: every estimator Saura trains for its Predict tab must survive an app relaunch. `Sources/SwiftML/Core/ModelPersistence.swift` already covers `LinearRegression`, `LogisticRegression`, `DecisionTreeClassifier/Regressor`, `RandomForestClassifier/Regressor` and `GradientBoostedTreesRegressor`; three estimators still have no `save`/`load`:
+
+1. **`NaiveBayesClassifier` (`SwiftNLP`)**: `Codable` model state (alpha, classes, class log-priors, feature log-likelihoods) with `save(to:)` / `load(from:)`. Its fitted parameters are not public today, so callers cannot work around this.
+2. **`OneVsRestClassifier` (`SwiftML`)**: state holding `numClasses`, `classes` and one `LogisticRegressionModelState` per class.
+3. **`MLPClassifier` / `MLPRegressor` (`SwiftML`)**: state holding the architecture and hyperparameters, `trainedLayers` (`LayerWeights` is already `Codable`) and `trainedClasses`. A loaded model must predict without reimplementing the forward pass.
+
+**Acceptance criteria:**
+- Same pattern as the existing model states: public `Codable, Sendable` `...ModelState`, `save(to:) async throws` throwing `notFitted` for an untrained model, `static func load(from:)`.
+- Round-trip tests: `predict` / `predictProbability` after `load` match the original model (`< 1e-12`); errors for untrained models and corrupt JSON.
+- 100% DocC coverage for the new public symbols; CHANGELOG entry.
+
+---
+
 ### Version 4.0.0: All Apple Platforms (macOS 26 / iOS 26 / visionOS 26) *(📋 Planned)*
 
 **Positioning:** native data science and ML that ships inside your Apple app, on-device — aimed at iOS and macOS developers rather than Python data scientists.

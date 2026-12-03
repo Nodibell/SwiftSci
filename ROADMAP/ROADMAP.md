@@ -602,9 +602,9 @@ Requested by Saura during 3.15.1 and deferred as new functionality: per-class on
 
 Both are binary-only but silently accept targets with more than two classes (documented as a known issue in 3.15.1). Throw a typed error for more than two classes and point to `OneVsRestClassifier`. This changes behavior only for input that was already wrong; it is listed in the CHANGELOG.
 
-#### 4. Complete Model Persistence (`SwiftML`, `SwiftNLP`) — Saura gap G-065
+#### 4. Complete Model Persistence (`SwiftML`, `SwiftNLP`) — Saura gap G-067
 
-Closes Saura gap **G-065**: every estimator Saura trains for its Predict tab must survive an app relaunch. `Sources/SwiftML/Core/ModelPersistence.swift` already covers `LinearRegression`, `LogisticRegression`, `DecisionTreeClassifier/Regressor`, `RandomForestClassifier/Regressor` and `GradientBoostedTreesRegressor`; three estimators still have no `save`/`load`:
+Closes Saura gap **G-067**: every estimator Saura trains for its Predict tab must survive an app relaunch. `Sources/SwiftML/Core/ModelPersistence.swift` already covers `LinearRegression`, `LogisticRegression`, `DecisionTreeClassifier/Regressor`, `RandomForestClassifier/Regressor` and `GradientBoostedTreesRegressor`; three estimators still have no `save`/`load`:
 
 1. **`NaiveBayesClassifier` (`SwiftNLP`)**: `Codable` model state (alpha, classes, class log-priors, feature log-likelihoods) with `save(to:)` / `load(from:)`. Its fitted parameters are not public today, so callers cannot work around this.
 2. **`OneVsRestClassifier` (`SwiftML`)**: state holding `numClasses`, `classes` and one `LogisticRegressionModelState` per class.

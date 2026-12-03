@@ -4,7 +4,7 @@ Export trained SwiftSci estimators to native Apple Core ML (`.mlmodel`) and cros
 
 ## Overview
 
-SwiftSci provides native, wire-format serialization engines for both Apple Core ML and ONNX without requiring external Python tooling or code generation steps. Models trained natively in Swift can be directly exported to binary artifacts compatible with Apple Neural Engine (ANE), Metal GPU, CPU, and ONNX Runtime.
+SwiftSci provides native, wire-format serialization engines for both Apple Core ML and ONNX without requiring external Python tooling or code generation steps. Models trained natively in Swift can be directly exported to binary artifacts that load in Core ML and ONNX Runtime.
 
 ## 1. Core ML Binary Export (`.mlmodel`)
 
@@ -12,14 +12,19 @@ SwiftSci implements binary Protocol Buffer serialization directly conforming to 
 
 ### Supported Estimators
 
-| Estimator | Core ML Message | Target Hardware |
+| Estimator | Core ML Message | Compute units Core ML can use |
 | :--- | :--- | :--- |
-| `LinearRegression` | `GLMRegressor` | CPU / GPU / ANE |
-| `LogisticRegression` | `GLMClassifier` | CPU / GPU / ANE |
-| `DecisionTreeClassifier` | `TreeEnsembleClassifier` | CPU / GPU / ANE |
-| `DecisionTreeRegressor` | `TreeEnsembleRegressor` | CPU / GPU / ANE |
-| `RandomForestClassifier` | `TreeEnsembleClassifier` (multi-tree) | CPU / GPU / ANE |
-| `RandomForestRegressor` | `TreeEnsembleRegressor` (multi-tree) | CPU / GPU / ANE |
+| `LinearRegression` | `GLMRegressor` | CPU |
+| `LogisticRegression` | `GLMClassifier` | CPU |
+| `OneVsRestClassifier` | `GLMClassifier` (binary or multiclass OneVsRest) | CPU |
+| `DecisionTreeClassifier` | `TreeEnsembleClassifier` | CPU |
+| `DecisionTreeRegressor` | `TreeEnsembleRegressor` | CPU |
+| `RandomForestClassifier` | `TreeEnsembleClassifier` (multi-tree) | CPU |
+| `RandomForestRegressor` | `TreeEnsembleRegressor` (multi-tree) | CPU |
+| `GradientBoostedTreesRegressor` | `TreeEnsembleRegressor` (additive GBDT) | CPU |
+| `MLPClassifier` / `MLPRegressor` | `NeuralNetwork` | CPU / GPU / Neural Engine |
+
+Core ML evaluates GLM and tree-ensemble models on the CPU; only `NeuralNetwork` models are eligible for the GPU or Neural Engine, and Core ML decides at load time.
 
 ### Using the `CoreMLExportable` Protocol
 
@@ -60,7 +65,7 @@ try modelData.write(to: URL(fileURLWithPath: "HousePricePredictor.mlmodel"))
 
 ### Exporting Composite Pipelines & Modern .mlpackage
 
-SwiftSci v3.3.0 supports exporting multi-stage composite pipelines and modern `.mlpackage` directory bundles:
+Since v3.3.0, SwiftSci supports exporting multi-stage composite pipelines and modern `.mlpackage` directory bundles:
 
 ```swift
 // 1. Export each stage

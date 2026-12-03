@@ -1,12 +1,12 @@
 # Database Type System & Value Representation
 
-Explore the strongly typed, thread-safe value representations supporting relational database columns and zero-copy conversions.
+Explore the strongly typed, thread-safe value representations supporting relational database columns and their conversion to DataFrame columns.
 
 ## Overview
 
 The `SwiftDatabase` module bridges the gap between relational SQL storage engines and Swift's type-safe, actor-isolated data ecosystem. Traditional database client libraries often convert SQL fields to intermediate strings or untyped objects, imposing significant heap allocation overhead and potential loss of numeric precision.
 
-`AnySendableValue` provides a unified, zero-copy, enum-based abstraction covering primary relational types:
+`AnySendableValue` provides a unified, enum-based value abstraction covering primary relational types:
 - 64-bit IEEE 754 floating point numbers (`.double`)
 - Standard host-width integers (`.int`)
 - Explicit 64-bit signed integers (`.int64`)

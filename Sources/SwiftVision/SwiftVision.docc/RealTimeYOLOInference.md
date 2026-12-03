@@ -1,17 +1,17 @@
 # Real-Time YOLOv8 Object Detection & Hardware Acceleration
 
-Execute real-time anchor-free object detection on Apple Silicon GPU and Neural Engine using `YOLOv8Detector`, `YOLOPreprocessor`, and `ImageDataset`.
+Execute real-time anchor-free object detection on the Apple Silicon GPU with `YOLOv8Detector`, `YOLOPreprocessor`, and `ImageDataset`; export to Core ML to run on the Neural Engine.
 
 ## Overview
 
-`SwiftVision` implements the full **YOLOv8** deep learning architecture in native Swift and MLX. The pipeline combines Apple Accelerate `vImageScale_PlanarF` for bilinear letterbox scaling, deep CSPDarknet backbone evaluation, decoupled PANet feature pyramid routing, and anchorless box decoding with Non-Maximum Suppression (NMS).
+`SwiftVision` implements the full **YOLOv8** deep learning architecture in native Swift and MLX. The pipeline combines OpenCV-equivalent bilinear (`INTER_LINEAR`) letterbox scaling, deep CSPDarknet backbone evaluation, decoupled PANet feature pyramid routing, and anchorless box decoding with Non-Maximum Suppression (NMS).
 
 ```
-Input Image (RGB / File / CVPixelBuffer)
+Input Image (ImageDataset / file URL)    
                │
                ▼
 ┌────────────────────────────────────────┐
-│ Apple Accelerate vImage Letterbox      │ ───► Resizes to 640x640 with (114, 114, 114) padding
+│ YOLOPreprocessor Letterbox             │ ───► Resizes to imageSize (640 default), (114, 114, 114) padding
 └──────────────────┬─────────────────────┘
                    ▼
 ┌────────────────────────────────────────┐
@@ -23,7 +23,7 @@ Input Image (RGB / File / CVPixelBuffer)
 └──────────────────┬─────────────────────┘
                    ▼
 ┌────────────────────────────────────────┐
-│ YOLOHead (Decoupled Class & Box DFL)   │ ───► 8,400 raw candidate anchor predictions
+│ YOLOHead (Decoupled Class & Box DFL)   │ ───► Raw candidate predictions (8,400 at 640)
 └──────────────────┬─────────────────────┘
                    ▼
 ┌────────────────────────────────────────┐
@@ -35,7 +35,7 @@ Input Image (RGB / File / CVPixelBuffer)
 
 ## 1. Loading Weights and Executing Detection
 
-SwiftSci does not bundle or download pretrained YOLO weights. Export an Ultralytics YOLOv8n checkpoint whose license fits your use to ONNX (`yolo export model=yolov8n.pt format=onnx`) and load it with ``YOLOv8Detector/loadWeights(contentsOf:)``, which throws instead of silently keeping random weights when the file does not cover the backbone, neck, and head with matching shapes:
+SwiftSci does not bundle or download pretrained YOLO weights. Export an Ultralytics YOLOv8 checkpoint whose license fits your use to ONNX (`yolo export model=yolov8n.pt format=onnx`) and load it with ``YOLOv8Detector/loadWeights(contentsOf:)``, which throws instead of silently keeping random weights when the file does not cover the backbone, neck, and head with matching shapes:
 
 ```swift
 import Foundation
@@ -106,7 +106,7 @@ print("Preprocessed tensor shape: \(tensor.shape)")
 
 ---
 
-## 3. Training & Batching Image Datasets
+## 3. Loading Image Datasets
 
 Load a labeled `<class>/<image>` folder into resized images with deterministic label IDs:
 

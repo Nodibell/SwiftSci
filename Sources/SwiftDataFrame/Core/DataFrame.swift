@@ -399,7 +399,7 @@ public struct DataFrame: Sendable {
     /// Returns a zero-allocation lightweight row view at the specified index.
     /// - Parameters:
     ///   - index: Zero-based integer index position.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A lightweight ``DataFrameRow`` view of the row at `index`.
     public func row(at index: Int) -> DataFrameRow {
         DataFrameRow(columnNames: columnNames, index: index, columnMap: _columns)
     }

@@ -4,7 +4,7 @@ Master high-throughput columnar grouping, multi-key aggregations, and window tra
 
 ## Overview
 
-Tabular analytical queries frequently demand grouping by categorical columns and computing summary statistics (mean, sum, variance, min, max, count) across numerical dimensions. `SwiftDataFrame` provides SIMD-accelerated grouping algorithms optimized for Apple Silicon unified memory.
+Tabular analytical queries frequently demand grouping by categorical columns and computing summary statistics (mean, sum, variance, min, max, count) across numerical dimensions. `SwiftDataFrame` groups rows with a single hash pass and aggregates each group over typed column storage.
 
 ## 1. Basic GroupBy Aggregation
 
@@ -43,7 +43,7 @@ let multiGrouped = df.groupBy("region", "product_tier")
 ## 3. Performance & Memory Efficiency
 
 * **Single-Pass Hash Accumulation**: Group indices are computed using contiguous hash tables, avoiding unnecessary row permutations.
-* **vDSP Vector Reductions**: Numerical summaries within each group are calculated using Apple Accelerate SIMD routines (`vDSP_sveD`, `vDSP_meanvD`).
+* **Typed Reductions**: Numerical summaries within each group are accumulated in one pass over the typed column (`Double`, `Float`, `Int64`, `Int32`, `Int`) without boxing values; they are scalar loops, not Accelerate vDSP calls.
 
 ## Topics
 

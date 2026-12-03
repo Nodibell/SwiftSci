@@ -25,7 +25,7 @@ Contiguous Flat Memory Buffer:
  offset:0  offset:1  offset:2  offset:3  offset:4  offset:5
 ```
 
-All arithmetic operations (`vDSP_vsubD`, `vDSP_vsdivD`, `vDSP.sort`) execute SIMD instructions directly across contiguous memory without heap pointer indirections.
+`StandardScaler`, `MinMaxScaler` and `RobustScaler` use Accelerate vDSP routines such as `vDSP_meanvD`, `vDSP_svesqD`, `vDSP_minvD` / `vDSP_maxvD`, `vDSP_vsaddD` and `vDSP_vdivD` on these contiguous buffers. `Normalizer` uses plain Swift loops.
 
 ---
 
@@ -116,4 +116,4 @@ let l2Normalized = try normalizer.fitTransform(data)   // [[0.6, 0.8], [1.0, 0.0
 ```
 
 > **Memory & Performance Tip:**
-> Use `Float` overloads for deep learning image datasets and embeddings to halve RAM usage and maximize Neural Engine throughput.
+> The scalers fit and transform `Double` values on the CPU. Convert to `Float` after scaling if a downstream model or MLX tensor needs single precision.

@@ -97,7 +97,7 @@ public struct DataFrameRowSequence: Sequence, @unchecked Sendable {
         }
 
         /// Advances to the next row.
-        /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+        /// - Returns: The next ``DataFrameRow``, or `nil` after the last row.
         public mutating func next() -> DataFrameRow? {
             guard currentIndex < count else { return nil }
             row.index = currentIndex

@@ -9,11 +9,11 @@ Local Causal Transformer Decoder & Weight Parsers.
 ### Key Capabilities
 
 - **Quantized Metal GPU Execution**: 4-bit / 8-bit quantized linear layers (`QuantizedLinear`) supporting `q4_0`, `q4_1`, `q8_0`, `awq4`, and `awq8` formats with on-the-fly dequantization.
-- **Constrained JSON Grammar Decoding**: Token-level state machine (`JSONGrammarDecoder`) enforcing strict `Codable` JSON schema adherence via logit masking.
-- **Dynamic Paged KV-Cache**: Unified memory block allocator (`PagedKVCache`) managing physical pages (`pageSize: 16`) to prevent memory fragmentation.
+- **Constrained JSON Grammar Decoding**: Token-level state machine (`JSONGrammarDecoder`) that masks logits so the output stays syntactically valid JSON. It does not enforce a schema; decode the finished text with `JSONDecoder` to check fields and types.
+- **KV-Caches**: `KVCache`, used by `TransformerDecoder` generation, grows its key/value buffers in 256-token blocks; `PagedKVCache` is a separate page allocator (`pageSize: 16` by default) for multi-sequence experiments.
 - **Decoder Architecture**: Causal self-attention, Rotary Position Embeddings (RoPE), and SwiGLU activation functions.
 - **Weight Parsers**: Zero-copy `GGUFParser` and `SafeTensorsParser` weight loaders.
-- **Token Sampling**: `SamplingConfiguration` provides decoupled temperature, Top-K, Top-P (nucleus), and repetition-penalty controls applied at the logits level before softmax.
+- **Token Sampling**: `SamplingConfiguration` provides decoupled temperature, Top-K, Top-P (nucleus), and repetition-penalty controls applied at the logits level before softmax, and an optional `seed` that makes `temperature > 0` generation repeatable.
 - **GPU Execution**: UMA unified memory tensor acceleration via MLX integration.
 
 ### Example Usage

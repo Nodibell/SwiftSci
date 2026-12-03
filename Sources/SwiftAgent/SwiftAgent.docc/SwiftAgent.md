@@ -10,7 +10,7 @@ Agentic REPL Execution Sandbox & RAG Summary Engine.
 
 - **Autonomous ReAct Agent Reasoning Loop**: `ReActAgent` orchestrating multi-step `Thought -> Action -> Action Input -> Observation -> Final Answer` reasoning trajectories, with native Apple Silicon execution via `LLMModel`.
 - **Dynamic Tool Execution**: Sandboxed `DataFrameAgentTool` executing DataFrame transformations and queries, with extensible closure-based `CustomAgentTool`.
-- **REPL Execution Sandbox**: `SwiftAgentEvaluator` for executing dynamic Swift expressions safely with transformation lineage tracking.
+- **Command Sandbox**: `SwiftAgentEvaluator` parses a fixed DataFrame command language (`filter`, `select`, `head`, `tail`, `sample`, `rename`, `dropNulls`, `fillNulls`, …) with lineage tracking; it does not evaluate arbitrary Swift code.
 - **RAG Context Summaries**: `RAGContextGenerator` creating structured prompt context from DataFrames.
 - **Tool Calling Integration**: Seamless integration for local LLM agents (e.g. `SwiftLLM`).
 

@@ -8,7 +8,7 @@ GPU-accelerated real-time object detection inference using YOLOv8 architectures 
 
 ### 1. Preprocessing Images with Letterbox
 
-`YOLOPreprocessor` resizes input images to the model's expected `640 × 640` resolution while strictly preserving original aspect ratios using symmetric `(114, 114, 114)` gray padding:
+`YOLOPreprocessor` resizes input images to the model's input resolution (`640 × 640` by default; a detector uses its ``YOLOv8Detector/imageSize``) while strictly preserving original aspect ratios using symmetric `(114, 114, 114)` gray padding:
 
 ```swift
 import SwiftVision
@@ -48,4 +48,4 @@ for box in detections {
 
 - ``YOLOBackbone``: CSPDarknet with `ConvBlock`, `BottleneckBlock`, `C2fBlock`, and `SPPFBlock` producing multi-scale feature pyramids (`P3`, `P4`, `P5`).
 - ``YOLONeck``: PANet feature pyramid network with top-down upsampling and bottom-up strided convolutions.
-- ``YOLOHead``: Decoupled anchor-free detection head with DFL regression and classification branches evaluating 8,400 anchor cells.
+- ``YOLOHead``: Decoupled anchor-free detection head with DFL regression and classification branches evaluating one prediction per grid cell across the three strides (8,400 at `640 × 640`).

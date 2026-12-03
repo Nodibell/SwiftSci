@@ -1,5 +1,7 @@
 # 🗺️ SwiftSci Architectural Roadmap (v1.0 – v4.0)
 
+> **How to read this file.** The version sections below are a historical record of what each release set out to deliver. Some items were later changed, narrowed or replaced; where an item no longer matches the code, it carries a *Correction* note verified against `v3.15.1`. The 3.16.0 and 4.0.0 sections are plans, not shipped work. The [changelog](../CHANGELOG.md) is the authoritative record of what shipped, and the API reference is at <https://nodibell.github.io/SwiftSci/>. The detailed per-release implementation plans linked in earlier versions of this file are not kept in the repository.
+
 ## 📌 Vision & Architecture
 
 **SwiftSci** is a high-performance modular ecosystem for scientific computing, data analysis, and machine learning natively optimized for **Apple Silicon (M-series, UMA)** and **Swift 6 Strict Concurrency**.
@@ -10,7 +12,7 @@ The architecture combines two hardware engines:
 
 ### 🌐 Platform Compatibility & Multi-Target Deployment
 
-- **macOS 14+ (Apple Silicon M-Series)**: Full support for all 14 modules leveraging Accelerate (CPU) and MLX Metal (GPU).
+- **macOS 14+ (Apple Silicon M-Series)**: Full support for all 15 library modules leveraging Accelerate (CPU) and MLX Metal (GPU).
 - **iOS & visionOS — not yet supported (📋 planned for v4.0.0)**: `Package.swift` currently declares only `.macOS(.v14)`, and no iOS or visionOS build has been verified. The MLX dependency is linked only on macOS via `.when(platforms: [.macOS])`, and 28 source files are wrapped in whole-file `#if os(macOS)` guards. All system frameworks SwiftSci imports exist on iOS, so the CPU modules (`SwiftDataFrame`, `SwiftStats`, `SwiftNLP`, `SwiftForecast`, `SwiftVisualization`, `SwiftDatabase`) are the expected first candidates. See [Version 4.0.0: All Apple Platforms](#version-400-all-apple-platforms-macos-26--ios-26--visionos-26--planned).
 
 ---
@@ -20,7 +22,7 @@ The architecture combines two hardware engines:
 ### Version 1.0 – 1.3: Core Foundation *(🟢 Completed)*
 
 - **`SwiftDataFrame`**: Zero-copy Apache Arrow integration, memory-mapped CSV parser, streaming CSV/JSON, hash joins, `pivot`/`melt`.
-- **`SwiftStats`**: Vectorized descriptive statistics, probability distributions (Student-t, Chi-Square, F), t-tests, ANOVA.
+- **`SwiftStats`**: Vectorized descriptive statistics, probability distributions (Student-t, Chi-Square, F), t-tests, ANOVA. *(Correction, verified against 3.15.1: the distribution functions are internal and used only for p-values.)*
 - **`SwiftPreprocessing`**: Scalers (`StandardScaler`, `MinMaxScaler`), Encoders (`OneHotEncoder`, `OrdinalEncoder`, `TargetEncoder`), Imputers (`KNNImputer`), `Pipeline`, `ColumnTransformer`.
 - **`SwiftML`**: Vectorized Linear & Logistic Regression, Decision Trees, Random Forests, GBDT, Multi-Layer Perceptrons (MLP), synthetic dataset generators (`makeClassification`, `makeRegression`).
 - **`SwiftCluster`**: SVD PCA, DBSCAN, `IsolationForest`, `LocalOutlierFactor`, `KMeans` (KMeans++ initialization).
@@ -37,8 +39,6 @@ The architecture combines two hardware engines:
 ---
 
 ### Version 2.1: Evaluation Metrics, Core API Freeze & MLOps *(🟢 Completed)*
-
-*Detailed implementation plan:* [implementation_plan_21.md](implementation_plan_21.md)
 
 1. **Core API Freeze & Deprecation Governance**
    - Locked public protocols (`AnyColumn`, `SupportedType`, `Estimator`, `Transformer`, `Classifier`, `Regressor`, `MetricEvaluator`).
@@ -65,8 +65,6 @@ The architecture combines two hardware engines:
 ---
 
 ### Version 2.2: Performance, Tree Pre-sorting & OLS *(🟢 Completed Phases 1–16)*
-
-*Detailed implementation plan:* [implementation_plan_22.md](implementation_plan_22.md)
 
 1. **DataFrame & Preprocessing Critical Bug Fixes (Phase 1)**
    - `toFeatureMatrix`: support `Bool` `nil` → `Double.nan`.
@@ -125,8 +123,6 @@ The architecture combines two hardware engines:
 
 ### Version 2.3: SIMD Acceleration, FFT Spectral Engines & Enterprise Drivers *(🟢 Completed)*
 
-*Detailed implementation plan:* [implementation_plan_23.md](implementation_plan_23.md)
-
 1. **Phase 1**: SIMD Bitmask Boolean Filtering in `SwiftDataFrame` (`0.02×` → `>1.0× vs Pandas`).
 2. **Phase 2**: Primitive Array `vDSP.sort` Radix Indexing in `SwiftDataFrame` (`0.10×` → `>1.0× vs Pandas`).
 3. **Phase 3**: `vDSP` 1D FIR Convolution & Real FFT Spectral Engine in `SwiftForecast` (`0.09×` → `>1.0× vs Statsmodels`).
@@ -146,8 +142,6 @@ The architecture combines two hardware engines:
 ---
 
 ### Version 2.4.0: Complete 14-Module DocC Documentation & NLTK-Equivalent SwiftNLP Engine *(🟢 Completed)*
-
-*Detailed implementation plan:* [implementation_plan_24.md](implementation_plan_24.md)
 
 1. **NLTK-Equivalent SwiftNLP Engine**:
    - **Tokenizers**: `AppleWordTokenizer` (Apple OS multi-lingual boundary detection), `SentenceTokenizer`, `RegexTokenizer`, `BPETokenizer`, `NGramTokenizer`.
@@ -170,8 +164,6 @@ The architecture combines two hardware engines:
 ---
 
 ### Version 2.5.0: Arrow IPC / Feather Serialization, LazyDataFrame, MultiOutput Models, ETSModel & KVCache *(🟢 Completed)*
-
-*Detailed implementation plan:* [implementation_plan_25.md](implementation_plan_25.md)
 
 1. **Feather / Arrow IPC Serialization (`SwiftDataFrame`)**:
    - High-performance binary file and buffer I/O (`FeatherReader`, `FeatherWriter`, `DataFrame.init(feather:)`, `writeFeather(to:)`).
@@ -206,8 +198,6 @@ The architecture combines two hardware engines:
 
 ### Version 2.6.2: Authentic 100.00% Public DocC API Coverage & Automated CI Enforcement *(🟢 Completed)*
 
-*Detailed implementation plan:* [implementation_plan.md](implementation_plan.md)
-
 1. **Authentic 100.00% DocC API Coverage**:
    - Added rich Markdown `///` docstrings with parameters, return types, exceptions, and runnable usage examples for all 1,176 public/open symbols across all 14 targets (`SwiftDataFrame`, `SwiftStats`, `SwiftPreprocessing`, `SwiftML`, `SwiftCluster`, `SwiftOptimize`, `SwiftForecast`, `SwiftNLP`, `SwiftExplain`, `SwiftLLM`, `SwiftVisualization`, `SwiftVision`, `SwiftDatabase`, `SwiftAgent`).
 2. **Automated CI Coverage Verification**:
@@ -218,8 +208,6 @@ The architecture combines two hardware engines:
 ---
 
 ### Version 2.7.0: Consolidation, Value Semantics & Feature Maturity *(🟢 Completed)*
-
-*Detailed implementation plan:* [implementation_plan_27.md](implementation_plan_27.md)
 
 1. **`SwiftPreprocessing` Value Semantics & Container Composition Fix**:
    - Refactored `MinMaxScaler`, `StandardScaler`, and `RobustScaler` from `final class: @unchecked Sendable` to **`struct: Sendable`**.
@@ -241,8 +229,6 @@ The architecture combines two hardware engines:
 
 ### Version 2.8.0: Real YOLOv8 Object Detection Inference & ONNX Weight Parsing *(🟢 Completed)*
 
-*Detailed implementation plan:* [implementation_plan_yolov8.md](implementation_plan_yolov8.md)
-
 1. **Real YOLOv8n Neural Network Architecture (`SwiftVision`)**:
    - Implemented `YOLOBackbone` (CSPDarknet with `ConvBlock`, `BottleneckBlock`, `C2fBlock`, and `SPPFBlock` spatial pyramid pooling).
    - Implemented `YOLONeck` (PANet feature pyramid with top-down 2x upsampling and bottom-up strided convolutions).
@@ -257,8 +243,6 @@ The architecture combines two hardware engines:
 ---
 
 ### Version 3.0.0: API Contract Freeze: Error Unification, Duplication Removal & Concurrency Governance Completion *(🟢 Completed)*
-
-*Detailed implementation plan:* [implementation_plan_30.md](implementation_plan_30.md)
 
 1. **Error Type Consolidation**:
    - Consolidated `MLError`, `DataFrameError`, and `SwiftSciError` into `SwiftMLError`.
@@ -302,8 +286,6 @@ The architecture combines two hardware engines:
 
 ### Version 3.1.0: Binary Core ML Export (G-001 Full Resolution) *(🟢 Completed)*
 
-*Detailed implementation plan:* [implementation_plan_coreml_binary.md](implementation_plan_coreml_binary.md)
-
 1. **Shared `ProtobufWriter` (`SwiftML`)**:
    - Extracted zero-dependency protobuf encoder to `ProtobufWriter.swift`, shared across ONNX and Core ML serializers.
 2. **Binary `.mlmodel` Export (`SwiftML`)**:
@@ -322,7 +304,7 @@ The architecture combines two hardware engines:
 ### Version 3.2.0: Full Feature Completeness, Native DB Protocols & Deep Vision *(🟢 Completed)*
 
 1. **Native PostgreSQL & MySQL Wire Protocol Drivers (`SwiftDatabase`)**:
-   - Implemented pure-Swift network wire-protocol drivers (`PostgresWireClient` v3.0 protocol and `MySQLWireClient` Client/Server protocol) with zero external C dependencies, fully eliminating `notImplemented` stubs.
+   - Implemented pure-Swift network wire-protocol drivers (`PostgreSQLConnection` v3.0 protocol and `MySQLConnection` Client/Server protocol) with zero external C dependencies, fully eliminating `notImplemented` stubs.
 2. **Deep Convolutional U-Net Architecture (`SwiftVision`)**:
    - Built a real deep U-Net semantic segmentation convolutional network (`UNetArchitecture`, `UNetDoubleConv`, `UNetDown`, `UNetUp`, `UNetOutConv`) on Apple Silicon MLX GPU/CPU.
 3. **Binary Core ML NeuralNetwork Export (`SwiftML`)**:
@@ -338,15 +320,15 @@ The architecture combines two hardware engines:
 
 ---
 
-### Version 3.3.0: Core ML Pipelines, Database TLS & VectorStore Foundation *(🟢 Completed)*
+### Version 3.3.0: Core ML Pipelines, Database TLS & VectorStore Foundation *(🟢 Completed, except database TLS)*
 
 1. **End-to-End Core ML `Pipeline` Export (`SwiftML`, `SwiftPreprocessing`)**:
    - Chaining preprocessors (`StandardScaler`, `OneHotEncoder`) with estimators (`RandomForestClassifier`, `MLPClassifier`) into composite `PipelineClassifier` / `PipelineRegressor` Core ML messages.
    - Modern `.mlpackage` directory bundle serializer format.
    - FP16 ANE quantization flags (`quantizeFP16: true`).
 2. **Enterprise Database Security & Writeback (`SwiftDatabase`)**:
-   - Apple `Network.framework` (`NWConnection`) TLS/SSL socket handshakes for remote PostgreSQL and MySQL.
-   - High-throughput batch `DataFrame.toSQL` bulk insert and upsert operations.
+   - Apple `Network.framework` (`NWConnection`) TLS/SSL socket handshakes for remote PostgreSQL and MySQL. *(Correction, verified against 3.15.1: native TLS is not implemented; `sslMode: .require` throws instead of connecting in plain text.)*
+   - High-throughput batch `DataFrame.toSQL` bulk insert operations. *(Correction, verified against 3.15.1: `toSQL` supports `SQLWriteMode` `.append`, `.replace` and `.failIfExists`; there is no upsert.)*
 3. **In-Memory Vector Store & Local Text Embeddings (`SwiftCluster`, `SwiftNLP`)**:
    - In-memory `VectorStore` index supporting Cosine Similarity, Dot Product, and L2 distance.
    - Native `LocalEmbeddingEngine` for on-device RAG text embeddings.
@@ -356,20 +338,20 @@ The architecture combines two hardware engines:
 ### Version 3.4.0 – 3.5.0: Out-of-Core Data, Parquet Engine & Multimodal Perception *(🟢 Completed)*
 
 1. **Out-of-Core & Large-Scale Data Processing (`SwiftDataFrame`)**:
-   - `ChunkedDataFrame` and `LazyMemoryMappedCSVReader` for processing 100M+ row datasets exceeding RAM.
-   - Pure-Swift zero-dependency Apache Parquet reader/writer with Snappy/Zstandard decompression.
+   - `ChunkedDataFrame` and memory-mapped CSV reading for processing datasets exceeding RAM. *(Correction, verified against 3.15.1: there is no `LazyMemoryMappedCSVReader` type.)*
+   - Pure-Swift zero-dependency Apache Parquet reader/writer with Snappy decompression. *(Correction, verified against 3.15.1: Zstandard is not supported.)*
    - Precomputed dictionary maps in `DataFrame._columns` and `Schema.fieldMap` for instantaneous $O(1)$ column resolution.
 2. **On-Device LLMs & Quantized Execution (`SwiftLLM`)**:
-   - 4-bit / 8-bit quantized execution (GGUF / AWQ) on MLX Metal for Llama-3, Qwen-2.5, Gemma-2.
-   - Token-level JSON Schema constrained grammar decoding for local LLM output conforming to Swift `Codable`.
+   - 4-bit / 8-bit quantized execution (GGUF / AWQ) on MLX Metal. *(Correction, verified against 3.15.1: `TransformerDecoder.load(directory:)` supports the `llama`, `mistral`, `gemma2`, `gemma3` and `gemma4` model types; Qwen is not supported.)*
+   - Token-level constrained grammar decoding for local LLM output. *(Correction, verified against 3.15.1: `JSONGrammarDecoder` keeps output syntactically valid JSON but does not enforce a schema or `Codable` type.)*
 3. **Advanced Vision & Multimodal Perception (`SwiftVision`)**:
-   - YOLOv8-Seg instance segmentation with proto mask heads.
+   - YOLOv8-Seg instance segmentation with proto mask heads. *(Correction, verified against 3.15.1: only the `YOLOSegHead` module and `decodeMask` exist; there is no end-to-end segmentation detector.)*
    - CLIP-style vision-language feature matching on MLX Metal GPU.
-   - Apple Accelerate hardware YOLO resizing via `vImageScale_PlanarF` with high-quality resampling.
+   - Apple Accelerate hardware YOLO resizing via `vImageScale_PlanarF` with high-quality resampling. *(Correction, verified against 3.15.1: replaced in 3.15.0 by OpenCV `INTER_LINEAR`-equivalent resampling to match Ultralytics.)*
 4. **Multi-Agent Orchestration (`SwiftAgent`)**:
    - ReAct reasoning loops with multi-tool AST pipelines, dynamic backtracking, and normalized tool matching.
 5. **Polynomial TreeSHAP (`SwiftExplain`)**:
-   - Implemented $O(T \cdot L \cdot D^2)$ exact Shapley value algorithm on Data-Oriented Design flat tree node buffers.
+   - Implemented $O(T \cdot L \cdot D^2)$ exact Shapley value algorithm on Data-Oriented Design flat tree node buffers. *(Correction, verified against 3.15.1: until 3.14.0 `TreeSHAP` enumerated $2^K$ coalitions for up to 12 split features and used seeded Monte Carlo above that; the polynomial path-dependent algorithm shipped in 3.15.0, G-058.)*
 6. **Spatial Indexing & Zero-Copy Clustering (`SwiftCluster`)**:
    - `KDTree` spatial index reducing `DBSCAN` neighbor search to $O(N \log N)$ and `VectorStore` zero-copy bounded heap search.
 7. **Flat 1D Accelerate Vectorization (`SwiftPreprocessing`, `SwiftForecast`)**:
@@ -390,11 +372,11 @@ The architecture combines two hardware engines:
 Targeted architectural enhancements resolving open issues from the ecosystem audit:
 
 1. **Pure-Swift Non-Maximum Suppression (`NonMaximumSuppression`, `SwiftVision`)**:
-   - Implemented 100% native pure-Swift NMS algorithm (`NonMaximumSuppression.filter`) with `BoundingBox.area` and `BoundingBox.intersectionOverUnion(with:)` (IoU), completely eliminating `torchvision.ops.nms` and OpenCV dependencies.
-2. **Seasonal ESD Time Series Anomaly Detection (`TimeSeriesAnomalyDetector`, `SwiftForecast`)**:
-   - Implemented native statistical anomaly detection (`TimeSeriesAnomalyDetector`, `TimeSeriesAnomaly`, `AnomalyDetectionResult`) based on Seasonal Hybrid ESD (S-ESD) and Median Absolute Deviation (MAD), fully resolving G-008 without `statsmodels`.
+   - Implemented 100% native pure-Swift NMS algorithm (`NonMaximumSuppression.filter`) with `BoundingBox.area`, `BoundingBox.iou(with:)` and `BoundingBoxSIMD.intersectionOverUnion(with:)` (IoU), completely eliminating `torchvision.ops.nms` and OpenCV dependencies.
+2. **Time Series Anomaly Detection (`TimeSeriesAnomalyDetector`, `SwiftForecast`)**:
+   - Implemented native statistical anomaly detection (`TimeSeriesAnomalyDetector`, `TimeSeriesAnomaly`, `AnomalyDetectionResult`) on seasonal-decomposition residuals scored with a Median Absolute Deviation robust z-score, resolving G-008 without `statsmodels`. *(Correction, verified against 3.15.1: earlier versions of this entry called it Seasonal Hybrid ESD; it does not run the generalized ESD test.)*
 3. **Out-of-Core Hash Join on Chunked DataFrames (`ChunkedDataFrame.join`, `SwiftDataFrame`)**:
-   - Added streaming relational `join(_:on:how:)` supporting inner, left, and outer join semantics without full dataset in-memory allocations.
+   - Added streaming relational `join(_:on:how:)` supporting inner and left join semantics without full dataset in-memory allocations. *(Correction, verified against 3.15.1: other join kinds throw on `ChunkedDataFrame`.)*
 4. **95% Confidence Prediction Bounds (`ExponentialSmoothing`, `SwiftForecast`)**:
    - Extended `ForecastResult` with analytical 95% uncertainty intervals (`lowerBound`, `upperBound`) computed via residual standard error expansion.
 5. **Unified `LLMModel` Protocol Conformance (`TransformerDecoder`, `SwiftLLM`)**:
@@ -424,13 +406,12 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 5. **Extended CLI Format Support (`SwiftSciCLI`)**:
    - Enhanced `swiftsci summary` and `swiftsci convert` to inspect and convert `.parquet`, `.npy`, and `.npz` files alongside CSV and Feather.
 6. **Scientific Multi-Round Benchmark Harness (`SwiftSciBenchmarks`)**:
-   - Robust statistical runner reporting 95% confidence intervals, trimmed mean, and live Mach RSS memory tracking across 40+ performance benchmarks.
+   - Robust statistical runner reporting 95% confidence intervals, trimmed mean, and live Mach RSS memory tracking across 40+ performance benchmarks. *(Correction, verified against 3.15.1: `SwiftSciBenchmarks` was retired in 3.13.2; use `Benchmarks/Tools/bench.py`, see `Benchmarks/README.md`.)*
 
 ---
 
 ### Version 3.6.0: Next-Generation Scaling, Determinism, Memory Safety & Algorithmic Parity *(🟢 Completed)*
 
-*Detailed implementation plan:* [`ROADMAP/implementation_plan_36.md`](../implementation_plan_36.md)  
 *Primary Focus:* Resolving memory-safety invariants under concurrency, strict Scikit-Learn mathematical parity, and next-generation large-scale structures across 4 prioritized sprints.
 
 #### 🔴 Sprint 1: P0 — Critical Memory & Concurrency Safety
@@ -440,9 +421,9 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
    - Guarantees zero use-after-free when buffer slices cross asynchronous task boundaries in Swift Concurrency.
 2. **Structured GPU Memory Cleanup & `WiredMemoryTicket` Safety (`SwiftPreprocessing`, `SwiftLLM`)**:
    - Remove unstructured `Task { MLX.Memory.clearCache() }` from `WiredMemoryTicket.deinit`.
-   - Introduce scoped closure API `withMemoryTicket` ensuring Apple Silicon GPU graphs are evaluated (`MLX.eval()`) prior to cache clearance, preventing out-of-order GPU memory corruption.
+   - Introduce scoped closure API `withMemoryTicket` ensuring Apple Silicon GPU graphs are evaluated (`MLX.eval()`) prior to cache clearance, preventing out-of-order GPU memory corruption. *(Correction, verified against 3.15.1: no `withMemoryTicket` API exists.)*
 3. **Value Semantics & Data Leakage Prevention in `Pipeline` (`SwiftPreprocessing`, `SwiftOptimize`)**:
-   - Extend `PreprocessingTransformer` protocol with `copyTransformer() -> any PreprocessingTransformer`.
+   - Extend `PreprocessingTransformer` protocol with `copyTransformer() -> any PreprocessingTransformer`. *(Correction, verified against 3.15.1: not adopted; transformers are value types, so copies are independent.)*
    - Enforce deep-copy value semantics in `Pipeline` so concurrent cross-validation folds (`TaskGroup`) operate on strictly isolated transformer states without state contamination.
 
 #### 🟠 Sprint 2: P1 — Mathematical Robustness & Algorithmic Parity
@@ -458,7 +439,7 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
    - Change default parameter to `checkNaN: true` in `Stats.describe` to eliminate silent NaN propagation.
 7. **Unified Missing Value Semantics & `NullStrategy` (`SwiftDataFrame`)**:
    - Introduce internal `validityBitmap: [UInt8]?` in `TypedColumn` for fast bitmask missingness queries.
-   - Provide explicit `NullStrategy` (`.nan`, `.drop`, `.zero`) when exporting columns to contiguous Accelerate/MLX feature matrices (`toFeatureMatrix`).
+   - Provide explicit `NullStrategy` (`.nan`, `.drop`, `.zero`) when exporting columns to contiguous Accelerate/MLX feature matrices (`toFeatureMatrix`). *(Correction, verified against 3.15.1: there is no `NullStrategy`; `toFeatureMatrix(_:)` takes only column names, and Arrow export uses `ArrowNullStrategy`.)*
 
 #### 🟡 Sprint 3: P2 — Security, PRNG & Robustness
 
@@ -492,7 +473,7 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
     - Fast `HistGradientBoostingClassifier` discretizing continuous features into `UInt8` bins.
     - Accelerates split search from $O(N \log N)$ to $O(K)$ via single-pass gradient/hessian histogram accumulation (LightGBM-style).
 19. **Concurrent Cross-Validation & Multi-Class Training (`SwiftOptimize`, `SwiftML`)**:
-    - Concurrently evaluate cross-validation folds in `AutoML` and train per-class binary estimators in `OneVsRestClassifier` using `withThrowingTaskGroup`.
+    - Concurrently evaluate cross-validation folds in `AutoML` and train per-class binary estimators in `OneVsRestClassifier` using `withThrowingTaskGroup`. *(Correction, verified against 3.15.1: `AutoML` now runs candidates and folds sequentially for deterministic ordering and bounded memory; `crossValidate`, `GridSearchCV` and `RandomizedSearchCV` still use task groups.)*
 20. **Early Stopping Callback with `patience` (`SwiftML`)**:
     - Add `EarlyStopping` callback (`patience`, `minDelta`, `restoreBestWeights`) for `MLPClassifier`, `MLPRegressor`, and `GradientBoostedTrees`.
 21. **Compressed Sparse Matrix Storage — CSR / CSC (`SwiftPreprocessing`, `SwiftNLP`)**:
@@ -500,7 +481,7 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 22. **Concurrent Order Search in `AutoARIMA` / `SARIMA` (`SwiftForecast`)**:
     - Parallelize hyperparameter grid exploration across $(p, d, q) \times (P, D, Q)_s$ via `TaskGroup` evaluated against AIC/BIC criteria.
 23. **Native Metal MSL SIMD Kernels for Q4/Q8 Quantization (`SwiftLLM`)**:
-    - Custom Metal Shading Language compute kernels (`QuantizedGEMM.metal`) using `simdgroup_matrix` for hardware-accelerated 4-bit/8-bit dequantization and matrix multiply on Apple Silicon GPUs.
+    - Custom Metal Shading Language compute kernels (`QuantizedGEMM.metal`) using `simdgroup_matrix` for hardware-accelerated 4-bit/8-bit dequantization and matrix multiply on Apple Silicon GPUs. *(Correction, verified against 3.15.1: the shipped kernels are `q4_0` / `q8_0` GEMV kernels compiled from inline source in `QuantizedLinear.swift`; `Kernels/QuantizedGEMM.metal` is an unbuilt reference copy excluded from the target.)*
 24. **Multi-Agent Orchestration & Communication Channels (`SwiftAgent`)**:
     - Asynchronous message bus (`AgentMessageBus` on `AsyncStream`) orchestrating specialized agents (Analyst, Planner, Critic) with parallel tool dispatch.
 25. **Batch-Buffered SQLite Ingestion & SCRAM-SHA-256 Authentication (`SwiftDatabase`)**:
@@ -509,7 +490,7 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 #### 🧪 Verification & Quality Gate Matrix (v3.6.0)
 
 1. **Compiler Diagnostics**: Zero errors and zero warnings (`-warnings-as-errors`) under Swift 6 Complete Concurrency Checking.
-2. **Swift Testing Coverage**: 100% regression pass rate across all 14 modules with new edge-case tests (singular covariance matrices, $M \le 2$ SHAP, unseen categories).
+2. **Swift Testing Coverage**: 100% regression pass rate across all 14 modules of the time with new edge-case tests (singular covariance matrices, $M \le 2$ SHAP, unseen categories).
 3. **Mathematical Parity Gate**: Verification against Scikit-Learn / SciPy / FilterPy: $\max |y_{\text{Swift}} - y_{\text{Python}}| < 10^{-4}$; `svd_flip` component orientation parity $< 10^{-6}$.
 4. **100% DocC API Compliance**: Clean documentation generation with zero DocC warnings via `swift package generate-documentation`.
 
@@ -517,7 +498,6 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 
 ### Version 3.6.1: WordNet Lexicon Expansion, Princeton Ingestion & Database Health Protocols *(🟢 Completed)*
 
-*Detailed implementation plan:* [`ROADMAP/implementation_plan_36_1.md`](../implementation_plan_36_1.md)  
 *Primary Focus:* Expanding semantic NLP coverage with a comprehensive core WordNet taxonomy and standard file loader, and introducing connectivity health checks / endpoint symmetry for relational database drivers.
 
 1. **Comprehensive Offline WordNet Taxonomy (`SwiftNLP`)**:
@@ -578,6 +558,18 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
    - 100.00% public symbol documentation (1,902 symbols) verified via automated scripts.
 
 ---
+
+### Versions 3.8.1 – 3.15.1 *(🟢 Released)*
+
+These releases are summarized here; the [changelog](../CHANGELOG.md) has the details.
+
+- **3.10.x**: verified local LLM runtime and chat templates, agent schema validation, SQLite memory-safety hardening, `swiftsci` CLI.
+- **3.11.0**: SIMD hash joins, prepared-matrix preprocessing, bounded batch inference and memory admission, native Llama 3.2 inference.
+- **3.12.0**: `SwiftWorkflow` (the 15th module) with `PCAClassificationWorkflow`, prepared classification / PCA pipelines, vectorized CSV ingestion.
+- **3.13.x**: upstream `mlx-swift`, packed quantized checkpoints, model download, Gemma support, standardized benchmark and accuracy campaigns.
+- **3.14.0**: GBDT and per-class probability `TreeSHAP`, `ReActAgent` chat templates and `GenerationConfiguration`, vision dataset loaders, `TrainedVisionClassifier`.
+- **3.15.0**: native YOLOv8 training, evaluation, checkpoints and ONNX / Core ML export for every size, YOLOv8 classification, exact polynomial `TreeSHAP`, leaner generation memory, seeded sampling, `PipelineCrossValidation`.
+- **3.15.1**: corrected `Metrics.prAUC`, new `Metrics.averagePrecision`, and ROC curves that treat every label other than `1` as negative.
 
 ### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(📋 Planned)*
 
@@ -695,6 +687,6 @@ Thanks to its modular design, SwiftSci seamlessly integrates into applications f
 
 * **View Models:** All model initialization, dataset loading (`SwiftDataFrame`), and preprocessing pipeline configurations reside in the View Model layer.
 * **Background Tasks:** Method calls like `.fit()` for compute-heavy algorithms (e.g. Random Forest or `MLX` graph evaluations) should be executed inside isolated background tasks (`Task.detached { }`) to prevent main thread blocking and maintain smooth 120Hz UI rendering.
-* **Complexity Encapsulation:** Low-level Arrow memory buffers and non-Sendable `MLXArray` handles are encapsulated as `internal`. Client applications interact strictly with thread-safe, public Swift 6 API contracts.
+* **Complexity Encapsulation:** Low-level Arrow memory buffers are internal, and most APIs take and return Swift arrays and value types. Some public APIs do expose `MLXArray` (for example `LinearSVC.weights`, `LogisticRegression.predictProbability(X:)` and the YOLO and LLM modules); keep `MLXArray` values inside the task or actor that created them.
 
 

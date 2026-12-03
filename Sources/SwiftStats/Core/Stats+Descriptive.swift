@@ -214,7 +214,7 @@ extension Stats {
     /// Computes \(\frac{\frac{1}{n}\sum_{i=1}^{n}(x_i - \bar{x})^3}{s^3}\), where \(s\) is the
     /// sample standard deviation with `ddof = 1`. Because the numerator uses \(1/n\) while \(s\) uses
     /// \(n - 1\), this differs from Fisher's population-moment skewness \(m_3 / m_2^{3/2}\) by a factor
-    /// of \(((n - 1) / n)^{3/2}\). Retained in `v3.13.x` for API compatibility.
+    /// of \(((n - 1) / n)^{3/2}\). Retained for API compatibility.
     /// - Parameters:
     ///   - values: Numeric values array to be evaluated.
     ///   - checkNaN: Flag indicating whether to validate and reject NaN/Infinite values.
@@ -239,7 +239,7 @@ extension Stats {
     /// sample standard deviation with `ddof = 1`. Because the numerator uses \(1/n\) while \(s\) uses
     /// \(n - 1\), the fourth-moment ratio differs from Fisher's population-moment excess kurtosis
     /// \(m_4 / m_2^2 - 3\) by \(((n - 1) / n)^2\) (for example, yielding `-1.912` rather than `-1.3`
-    /// on `[1, 2, 3, 4, 5]`). Retained in `v3.13.x` for API compatibility.
+    /// on `[1, 2, 3, 4, 5]`). Retained for API compatibility.
     /// - Parameters:
     ///   - values: Numeric values array to be evaluated.
     ///   - checkNaN: Flag indicating whether to validate and reject NaN/Infinite values.

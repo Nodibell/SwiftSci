@@ -45,7 +45,7 @@ print("12-Month Out-of-Sample Forecast: \(forecast)")
 
 ## 2. High-Performance 1D Kalman Filter (LAPACK `dgesv`)
 
-`KalmanFilter` estimates the hidden state vector of a linear dynamic system over time from noisy observations. The implementation uses contiguous 1D flat buffers with Apple Accelerate LAPACK `dgesv` matrix inversions:
+`KalmanFilter` estimates the hidden state vector of a linear dynamic system over time from noisy observations. The implementation uses contiguous 1D flat buffers and solves the innovation system with LAPACK `dgesv`, falling back to an SVD Moore-Penrose pseudo-inverse when the innovation covariance is singular or ill-conditioned:
 
 > **State Prediction:** `x_{k|k-1} = F_k · x_{k-1|k-1} + B_k · u_k`  
 > **Covariance Prediction:** `P_{k|k-1} = F_k · P_{k-1|k-1} · F_k^T + Q_k`  

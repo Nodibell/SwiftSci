@@ -108,6 +108,10 @@ public protocol ClassifierEstimator: Sendable {
     func predict(features: PreparedNumericBatch) async throws -> [Int]
 
     /// Predicts class probabilities from prepared columns.
+    ///
+    /// Column `j` is the probability of the `j`-th class in ascending order of the fitted class labels, so a column
+    /// index equals the class label only when the labels are `0…K-1`. Binary-only models (`LogisticRegression`,
+    /// `LinearSVC`) always return `[P(0), P(1)]`.
     func predictProbability(features: PreparedNumericBatch) async throws -> [[Double]]
 
     /// Fits the classifier model on the provided features and targets.
@@ -117,6 +121,10 @@ public protocol ClassifierEstimator: Sendable {
     func predict(features: [[Double]]) async throws -> [Int]
 
     /// Predicts class probabilities for the given feature matrix.
+    ///
+    /// Column `j` is the probability of the `j`-th class in ascending order of the fitted class labels, so a column
+    /// index equals the class label only when the labels are `0…K-1`. Binary-only models (`LogisticRegression`,
+    /// `LinearSVC`) always return `[P(0), P(1)]`.
     func predictProbability(features: [[Double]]) async throws -> [[Double]]
 }
 

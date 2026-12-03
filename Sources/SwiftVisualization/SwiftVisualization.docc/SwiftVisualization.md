@@ -1,16 +1,17 @@
 # ``SwiftVisualization``
 
-Standalone Interactive HTML Chart Exporters.
+Interactive SwiftUI charts and Plotly HTML chart exporters.
 
 ## Overview
 
-`SwiftVisualization` generates standalone, interactive HTML chart diagnostic visualizers viewable directly in web browsers.
+`SwiftVisualization` renders native SwiftUI charts (`SwiftSciChartView`) and generates interactive Plotly HTML diagnostic charts (`ChartExporter`). The HTML documents inline their data but load Plotly.js from `cdn.plot.ly`, so viewing them needs network access.
 
 ### Key Capabilities
 
 - **Correlation Heatmaps**: Interactive correlation matrix heatmaps exported directly from `DataFrame`.
-- **Evaluation Visuals**: `ROCCurve` plots with AUC metrics and `ConfusionMatrix` displays.
-- **Feature Diagnostics**: `FeatureImportance` bar charts and partial dependence visualizers.
+- **Evaluation Visuals**: `ChartExporter.plotROCCurve` (with AUC in the title), `plotConfusionMatrix`, and `plotClassDistribution`.
+- **Feature Diagnostics**: `ChartExporter.plotFeatureImportances` bar charts and `plotBoxPlot`.
+- **Native Charts**: `SwiftSciChartView` draws line, bar, scatter, histogram and heatmap charts with SwiftUI `Canvas`.
 
 ### Example Usage
 

@@ -2,7 +2,7 @@
 
 > **Two-Tier Documentation Architecture**: Concise release-specific performance overviews live under [`PERFORMANCE/`](PERFORMANCE/) paired with [`ACCURACY/`](ACCURACY/). Raw cryptographic fingerprints, 6-decimal `Mean ± SD / CV% / IQR / z-score` dumps, and dataset byte tables live under [`Benchmarks/Reports/`](Benchmarks/Reports/). Use [`Benchmarks/README.md`](Benchmarks/README.md) to run and audit standardized suites.
 
-The latest published version is **3.15.0**. See its [performance overview](PERFORMANCE/3.15.0.md), [deep performance audit](Benchmarks/Reports/v3.15.0/performance.deep.md), and [evidence index](Benchmarks/Reports/v3.15.0/README.md).
+The latest release is **3.15.1**; the latest release with a published performance report is **3.15.0**. `3.15.1` changed only `SwiftOptimize` ranking metrics (`prAUC`, new `averagePrecision`, ROC negatives; see the [changelog](CHANGELOG.md)) and did not re-run the benchmark campaigns. See its [performance overview](PERFORMANCE/3.15.0.md), [deep performance audit](Benchmarks/Reports/v3.15.0/performance.deep.md), and [evidence index](Benchmarks/Reports/v3.15.0/README.md).
 
 ## Version Archive
 

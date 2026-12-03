@@ -41,7 +41,7 @@ try await gbdt.fit(features: X_train, targets: y_train)
 
 ## 3. Feature Importance Extraction
 
-Both tree models compute Gini/MSE feature importances directly:
+Decision trees and random forests expose impurity-based (Gini or MSE) `featureImportances`; the histogram and gradient-boosted models do not:
 
 <!-- docc-snippet-setup
 let rf = try RandomForestClassifier(nEstimators: 10, maxDepth: 4, minSamplesSplit: 2, criterion: .gini)

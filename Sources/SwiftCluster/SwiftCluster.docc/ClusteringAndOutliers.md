@@ -4,17 +4,15 @@ High-performance clustering and density-based anomaly detection powered by `KDTr
 
 ## Overview
 
-Clustering and outlier detection algorithms often suffer from quadratic distance computation bottlenecks (`O(N²)`). `SwiftCluster` employs a balanced **KD-Tree spatial index** reducing neighbor queries to `O(N · log N)`, enabling instant processing of large spatial datasets.
+Clustering and outlier detection algorithms often suffer from quadratic distance computation bottlenecks (`O(N²)`). `SwiftCluster` uses a **KD-Tree spatial index** for neighbor queries, avoiding a full distance matrix.
 
 ---
 
 ## ⚡ Spatial Indexing: KD-Tree vs Brute-Force
 
-| Dataset Size (N) | Brute-Force DBSCAN (`O(N²)` Distance Matrix) | SwiftCluster KD-Tree DBSCAN (`O(N · log N)`) | Speedup |
-| :--- | :--- | :--- | :--- |
-| **1,000 points** | 42 ms | 1.8 ms | **23.3× faster** |
-| **10,000 points** | 4,250 ms (4.25 s) | 28 ms | **151.7× faster** |
-| **100,000 points** | *Out of Memory (100k × 100k matrix = 80 GB RAM)* | 380 ms (0.38 s) | **∞ (Memory Safe)** |
+`DBSCAN` builds a `KDTree` over the input and answers each ε-neighborhood query from the tree instead of a full pairwise distance matrix, so memory grows with `N` rather than `N²`. For low-dimensional data the expected total query cost is about `O(N · log N)`; in high dimensions KD-tree pruning weakens and queries approach a linear scan.
+
+> Note: Earlier versions of this article showed a KD-tree vs brute-force timing table. Those figures were not produced by the SwiftSci benchmark suite and have been removed; see the [performance reports](https://github.com/Nodibell/SwiftSci/blob/main/PERFORMANCE.md) for measured results.
 
 ---
 

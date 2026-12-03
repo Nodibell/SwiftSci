@@ -52,7 +52,7 @@ The audit changes no public API. Where a document exposed a real defect in the c
 
 ### ROADMAP/ROADMAP.md
 
-- **Scope and links.** The title now covers v1.0 – v3.15.1, followed by a note on how to read the file. The platform section now says macOS only. Every "Detailed implementation plan" link pointed to a file that is not in the repository; those links were removed.
+- **Scope and links.** A note on how to read the file now follows the title. Every "Detailed implementation plan" link pointed to a file that is not in the repository; those links were removed.
 - **Marked as completed but not true at 3.15.1.** Each item below now has an inline *Correction, verified against 3.15.1* note:
   - Public probability distributions (they are internal).
   - Database TLS. The 3.3.0 heading now reads "Completed, except database TLS".
@@ -67,7 +67,7 @@ The audit changes no public API. Where a document exposed a real defect in the c
   - Parallel AutoML, and the `QuantizedGEMM.metal` kernel.
 - **Renamed types.** `PostgresWireClient` and `MySQLWireClient` are now `PostgreSQLConnection` and `MySQLConnection`. The `BoundingBox` IoU method names were corrected, and the anomaly entry was renamed.
 - **Other corrections.** `ChunkedDataFrame` joins support inner and left only. The module count is now "14 modules of the time". The MLXArray integration guideline was corrected.
-- **New sections.** A summary of 3.8.1 – 3.15.1 and a "Next: 3.16 (planned)" section were added. 3.16 plans YOLO11 support and rejecting multiclass targets in the binary classifiers.
+- **New section.** A summary of 3.8.1 – 3.15.1 was added before the 3.16.0 and 4.0.0 plans that landed on `main` in #110. The note at the top now says those two sections are plans. The 4.0 platform text from #110 was kept, with its "all 14 modules" corrected to 15.
 
 ### ACCURACY.md, PERFORMANCE.md, Benchmarks/README.md
 

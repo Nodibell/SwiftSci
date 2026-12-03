@@ -250,15 +250,16 @@ public enum Metrics {
 
     /// Computes False Positive Rate (FPR), True Positive Rate (TPR), and thresholds for ROC curve.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
+    ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
     ///   - yScore: Target prediction probability scores or decision margins.
-    /// - Returns: The computed [(fpr: Double, tpr: Double, threshold: Double)] result instance.
+    /// - Returns: The computed [(fpr: Double, tpr: Double, threshold: Double)] result instance; empty when the inputs
+    ///   are empty, have different lengths, or lack positive or negative labels.
     public static func rocCurve(yTrue: [Int], yScore: [Double]) -> [(fpr: Double, tpr: Double, threshold: Double)] {
         guard yTrue.count == yScore.count, !yTrue.isEmpty else { return [] }
         let paired = zip(yTrue, yScore).sorted { $0.1 > $1.1 }
         
         let totalP = Double(yTrue.filter { $0 == 1 }.count)
-        let totalN = Double(yTrue.filter { $0 == 0 }.count)
+        let totalN = Double(yTrue.count) - totalP          // every label other than 1 is negative, as in the loop below
         guard totalP > 0, totalN > 0 else { return [] }
 
         var points: [(fpr: Double, tpr: Double, threshold: Double)] = [(0.0, 0.0, Double.infinity)]
@@ -276,7 +277,7 @@ public enum Metrics {
 
     /// Computes Area Under the ROC Curve (ROC-AUC) via trapezoidal integration.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
+    ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
     ///   - yScore: Target prediction probability scores or decision margins.
     /// - Returns: Calculated area under the curve metric between 0.0 and 1.0.
     public static func rocAUC(yTrue: [Int], yScore: [Double]) -> Double {
@@ -292,8 +293,11 @@ public enum Metrics {
     }
 
     /// Computes Precision, Recall, and thresholds for Precision-Recall curve.
+    ///
+    /// Returns one point per distinct score, from the highest threshold down; it does not add a `(recall 0,
+    /// precision 1)` anchor point.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
+    ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
     ///   - yScore: Target prediction probability scores or decision margins.
     /// - Returns: The computed [(precision: Double, recall: Double, threshold: Double)] result instance.
     public static func prCurve(yTrue: [Int], yScore: [Double]) -> [(precision: Double, recall: Double, threshold: Double)] {
@@ -364,20 +368,48 @@ public enum Metrics {
     }
 
     /// Computes Area Under the Precision-Recall Curve (PR-AUC) via trapezoidal integration.
+    ///
+    /// The curve starts at recall 0 with precision 1 and then follows ``prCurve(yTrue:yScore:)`` (one point per
+    /// distinct score), so the area below the first threshold's recall is included. This equals scikit-learn's
+    /// `auc(recall, precision)` on `precision_recall_curve`. Linear interpolation between PR points can overestimate
+    /// the area; ``averagePrecision(yTrue:yScore:)`` is the step-wise summary that does not interpolate.
+    ///
+    /// Before 3.15.1 the integration started at the first threshold and left out the area below its recall.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
+    ///   - yTrue: Ground-truth binary labels (`1` is the positive class).
     ///   - yScore: Target prediction probability scores or decision margins.
-    /// - Returns: Calculated area under the curve metric between 0.0 and 1.0.
+    /// - Returns: Calculated area under the curve between 0.0 and 1.0; `0` when the inputs are empty, have different
+    ///   lengths, or contain no positive labels.
     public static func prAUC(yTrue: [Int], yScore: [Double]) -> Double {
         let points = prCurve(yTrue: yTrue, yScore: yScore)
-        guard points.count >= 2 else { return 0 }
+        guard !points.isEmpty else { return 0 }
         var auc = 0.0
-        for i in 1..<points.count {
-            let dx = abs(points[i].recall - points[i - 1].recall)
-            let avgY = (points[i].precision + points[i - 1].precision) / 2.0
-            auc += dx * avgY
+        var previous = (precision: 1.0, recall: 0.0)
+        for point in points {
+            auc += (point.recall - previous.recall) * (point.precision + previous.precision) / 2.0
+            previous = (point.precision, point.recall)
         }
         return auc
+    }
+
+    /// Average precision (AP): the step-wise area under the precision-recall curve.
+    ///
+    /// `AP = Σₙ (Rₙ − Rₙ₋₁) · Pₙ` over the thresholds of ``prCurve(yTrue:yScore:)`` with `R₋₁ = 0`, where `Pₙ` and
+    /// `Rₙ` are the precision and recall at the n-th distinct score (tied scores form one threshold). This matches
+    /// scikit-learn's `average_precision_score` for binary labels.
+    /// - Parameters:
+    ///   - yTrue: Ground-truth binary labels (`1` is the positive class).
+    ///   - yScore: Target prediction probability scores or decision margins.
+    /// - Returns: Average precision between 0.0 and 1.0; `0` when the inputs are empty, have different lengths, or
+    ///   contain no positive labels.
+    public static func averagePrecision(yTrue: [Int], yScore: [Double]) -> Double {
+        var ap = 0.0
+        var previousRecall = 0.0
+        for point in prCurve(yTrue: yTrue, yScore: yScore) {
+            ap += (point.recall - previousRecall) * point.precision
+            previousRecall = point.recall
+        }
+        return ap
     }
 
     /// R² (coefficient of determination): fraction of variance explained.

@@ -4,6 +4,23 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.15.1] - 2026-12-03
+
+### Added
+
+- **Average precision (`SwiftOptimize`, `G-065`)**: `Metrics.averagePrecision(yTrue:yScore:)` returns the step-wise area under the precision-recall curve, `Σₙ (Rₙ − Rₙ₋₁) · Pₙ` with `R₋₁ = 0` over distinct scores, equal to scikit-learn `average_precision_score` (`PrecisionRecallAreaTests`, six reference cases including ties, within `1e-12`).
+
+### Fixed
+
+- **`Metrics.prAUC` left out the area below the first threshold (`G-065`)**: the trapezoidal integration started at the first point of `prCurve`, whose recall is already above 0, so a ranking that puts positives first was scored too low (`yTrue [1, 0, 1, 0]`, `yScore [0.9, 0.8, 0.7, 0.1]` gave `0.292`). The curve now starts at recall 0 with precision 1, which equals scikit-learn `auc(recall, precision)` on `precision_recall_curve` (`0.792` for that example; its average precision is `0.833`). A single distinct score no longer returns `0`.
+
+- **`Metrics.rocCurve` / `rocAUC` with labels other than 0 and 1 (`G-066`)**: the loop counted every label other than `1` as a false positive, but the negative total counted only `0`, so a label such as `2` or `-1` pushed the false-positive rate above 1 and made the AUC wrong. Every label other than `1` is now negative in both, as `prCurve` already did (equal to scikit-learn on `y == 1`). Inputs with only `0` and `1` are unaffected.
+
+### Changed behavior
+
+- `Metrics.rocCurve` / `rocAUC` return different values only when `yTrue` contains labels other than `0` and `1`.
+- `Metrics.prAUC` returns larger values than 3.15.0 for every input whose first threshold has recall above 0. Use `averagePrecision` for the step-wise summary that does not interpolate between points.
+
 ## [3.15.0] - 2026-12-03
 
 ### Added

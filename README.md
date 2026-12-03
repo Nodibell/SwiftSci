@@ -1,4 +1,4 @@
-# SwiftSci 3.15.0
+# SwiftSci 3.15.1
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
@@ -29,7 +29,7 @@ Add SwiftSci to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.15.0")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.15.1")
 ]
 ```
 
@@ -117,6 +117,10 @@ in one versioned JSON artifact. The 14 core modules remain independently usable.
 | **`SwiftWorkflow`** | End-to-end persisted preprocessing, PCA, and classification pipelines (`PCAClassificationWorkflow`) with versioned JSON artifact serialization and strict feature schema validation. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftworkflow/) |
 
 ---
+
+## What’s new in v3.15.1
+
+- **Correct PR-AUC and new average precision (`SwiftOptimize`, `G-065`)**: `Metrics.prAUC` now includes the area below the first threshold's recall (it equals scikit-learn `auc(recall, precision)`), and `Metrics.averagePrecision(yTrue:yScore:)` returns step-wise AP (scikit-learn `average_precision_score`). `rocCurve` / `rocAUC` treat every label other than `1` as negative (`G-066`).
 
 ## What’s new in v3.15.0
 

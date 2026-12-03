@@ -579,7 +579,30 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 
 ---
 
-### Version 3.16.0: Complete Model Persistence *(📋 Planned)*
+### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(📋 Planned)*
+
+Minor release on top of 3.15.x: no breaking API changes against v3.14 / v3.15 (checked with `swift package diagnose-api-breaking-changes`).
+
+#### 1. YOLO11 Detection & Classification (`SwiftVision`) — ✅ approved
+
+YOLO11 is the most widely used of the newer Ultralytics versions and the closest to v8 (same TAL + CIoU + DFL + BCE loss), so the 3.15 training loop, augmentation, EMA, checkpoints and export emitter are reused.
+
+1. **Version-agnostic detector**: backbone, neck and head as separate parts selected by the model version. `YOLOv8Detector` / `YOLOv8Classifier` stay API-compatible; the general type is added alongside them.
+2. **New blocks**: C3k2, C2PSA (attention), depthwise convolutions in the class branch, with Ultralytics weight mapping.
+3. **Exporters**: grouped / depthwise convolutions (currently `group = 1`) and attention operations (matmul, softmax over heads) in the ONNX and Core ML writers.
+4. **Parity bar as for v8**: exact parameter counts, layer parity against onnxruntime, fine-tune mAP against Ultralytics `val`.
+
+Other versions (YOLOv5 anchor-based, v9, v10, v12) are larger efforts and not scheduled; the general architecture makes them mostly a matter of new blocks later.
+
+#### 2. Multiclass One-vs-Rest ROC & PR Curves (`SwiftML` Metrics)
+
+Requested by Saura during 3.15.1 and deferred as new functionality: per-class one-vs-rest ROC / PR curves and AUC / average precision, plus macro and weighted averages, matching scikit-learn (`roc_auc_score(multi_class="ovr")`, `average_precision_score`).
+
+#### 3. Binary-Only `LogisticRegression` & `LinearSVC` Reject Multiclass Targets (`SwiftML`)
+
+Both are binary-only but silently accept targets with more than two classes (documented as a known issue in 3.15.1). Throw a typed error for more than two classes and point to `OneVsRestClassifier`. This changes behavior only for input that was already wrong; it is listed in the CHANGELOG.
+
+#### 4. Complete Model Persistence (`SwiftML`, `SwiftNLP`) — Saura gap G-065
 
 Closes Saura gap **G-065**: every estimator Saura trains for its Predict tab must survive an app relaunch. `Sources/SwiftML/Core/ModelPersistence.swift` already covers `LinearRegression`, `LogisticRegression`, `DecisionTreeClassifier/Regressor`, `RandomForestClassifier/Regressor` and `GradientBoostedTreesRegressor`; three estimators still have no `save`/`load`:
 
@@ -591,6 +614,10 @@ Closes Saura gap **G-065**: every estimator Saura trains for its Predict tab mus
 - Same pattern as the existing model states: public `Codable, Sendable` `...ModelState`, `save(to:) async throws` throwing `notFitted` for an untrained model, `static func load(from:)`.
 - Round-trip tests: `predict` / `predictProbability` after `load` match the original model (`< 1e-12`); errors for untrained models and corrupt JSON.
 - 100% DocC coverage for the new public symbols; CHANGELOG entry.
+
+#### 5. SwiftWorkflow Implementation — ⏳ needs approval
+
+3.15.0 shipped only the design document (`Pipeline` and `GridSearchCV` already exist). Implementation starts in 3.16 or later, once the design is approved.
 
 ---
 

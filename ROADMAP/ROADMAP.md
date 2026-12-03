@@ -1,4 +1,4 @@
-# 🗺️ SwiftSci Architectural Roadmap (v1.0 – v3.8+)
+# 🗺️ SwiftSci Architectural Roadmap (v1.0 – v4.0)
 
 ## 📌 Vision & Architecture
 
@@ -11,7 +11,7 @@ The architecture combines two hardware engines:
 ### 🌐 Platform Compatibility & Multi-Target Deployment
 
 - **macOS 14+ (Apple Silicon M-Series)**: Full support for all 14 modules leveraging Accelerate (CPU) and MLX Metal (GPU).
-- **iOS 18+ & visionOS 2+**: Pure CPU vector modules (`SwiftDataFrame`, `SwiftStats`, `SwiftNLP`, `SwiftForecast`, `SwiftVisualization`, `SwiftDatabase`). MLX-dependent targets are conditionally built on macOS via `.when(platforms: [.macOS])`.
+- **iOS & visionOS — not yet supported (📋 planned for v4.0.0)**: `Package.swift` currently declares only `.macOS(.v14)`, and no iOS or visionOS build has been verified. The MLX dependency is linked only on macOS via `.when(platforms: [.macOS])`, and 28 source files are wrapped in whole-file `#if os(macOS)` guards. All system frameworks SwiftSci imports exist on iOS, so the CPU modules (`SwiftDataFrame`, `SwiftStats`, `SwiftNLP`, `SwiftForecast`, `SwiftVisualization`, `SwiftDatabase`) are the expected first candidates. See [Version 4.0.0: All Apple Platforms](#version-400-all-apple-platforms-macos-26--ios-26--visionos-26--planned).
 
 ---
 
@@ -576,6 +576,116 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
    - Thread-safe streaming message accumulation, thinking indicators, and asynchronous approval callbacks.
 6. **100% DocC API Compliance & Zero Placeholders**:
    - 100.00% public symbol documentation (1,902 symbols) verified via automated scripts.
+
+---
+
+### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(📋 Planned)*
+
+Minor release on top of 3.15.x: no breaking API changes against v3.14 / v3.15 (checked with `swift package diagnose-api-breaking-changes`).
+
+#### 1. YOLO11 Detection & Classification (`SwiftVision`) — ✅ approved
+
+YOLO11 is the most widely used of the newer Ultralytics versions and the closest to v8 (same TAL + CIoU + DFL + BCE loss), so the 3.15 training loop, augmentation, EMA, checkpoints and export emitter are reused.
+
+1. **Version-agnostic detector**: backbone, neck and head as separate parts selected by the model version. `YOLOv8Detector` / `YOLOv8Classifier` stay API-compatible; the general type is added alongside them.
+2. **New blocks**: C3k2, C2PSA (attention), depthwise convolutions in the class branch, with Ultralytics weight mapping.
+3. **Exporters**: grouped / depthwise convolutions (currently `group = 1`) and attention operations (matmul, softmax over heads) in the ONNX and Core ML writers.
+4. **Parity bar as for v8**: exact parameter counts, layer parity against onnxruntime, fine-tune mAP against Ultralytics `val`.
+
+Other versions (YOLOv5 anchor-based, v9, v10, v12) are larger efforts and not scheduled; the general architecture makes them mostly a matter of new blocks later.
+
+#### 2. Multiclass One-vs-Rest ROC & PR Curves (`SwiftML` Metrics)
+
+Requested by Saura during 3.15.1 and deferred as new functionality: per-class one-vs-rest ROC / PR curves and AUC / average precision, plus macro and weighted averages, matching scikit-learn (`roc_auc_score(multi_class="ovr")`, `average_precision_score`).
+
+#### 3. Binary-Only `LogisticRegression` & `LinearSVC` Reject Multiclass Targets (`SwiftML`)
+
+Both are binary-only but silently accept targets with more than two classes (documented as a known issue in 3.15.1). Throw a typed error for more than two classes and point to `OneVsRestClassifier`. This changes behavior only for input that was already wrong; it is listed in the CHANGELOG.
+
+#### 4. Complete Model Persistence (`SwiftML`, `SwiftNLP`) — Saura gap G-067
+
+Closes Saura gap **G-067**: every estimator Saura trains for its Predict tab must survive an app relaunch. `Sources/SwiftML/Core/ModelPersistence.swift` already covers `LinearRegression`, `LogisticRegression`, `DecisionTreeClassifier/Regressor`, `RandomForestClassifier/Regressor` and `GradientBoostedTreesRegressor`; three estimators still have no `save`/`load`:
+
+1. **`NaiveBayesClassifier` (`SwiftNLP`)**: `Codable` model state (alpha, classes, class log-priors, feature log-likelihoods) with `save(to:)` / `load(from:)`. Its fitted parameters are not public today, so callers cannot work around this.
+2. **`OneVsRestClassifier` (`SwiftML`)**: state holding `numClasses`, `classes` and one `LogisticRegressionModelState` per class.
+3. **`MLPClassifier` / `MLPRegressor` (`SwiftML`)**: state holding the architecture and hyperparameters, `trainedLayers` (`LayerWeights` is already `Codable`) and `trainedClasses`. A loaded model must predict without reimplementing the forward pass.
+
+**Acceptance criteria:**
+- Same pattern as the existing model states: public `Codable, Sendable` `...ModelState`, `save(to:) async throws` throwing `notFitted` for an untrained model, `static func load(from:)`.
+- Round-trip tests: `predict` / `predictProbability` after `load` match the original model (`< 1e-12`); errors for untrained models and corrupt JSON.
+- 100% DocC coverage for the new public symbols; CHANGELOG entry.
+
+#### 5. SwiftWorkflow Implementation — ⏳ needs approval
+
+3.15.0 shipped only the design document (`Pipeline` and `GridSearchCV` already exist). Implementation starts in 3.16 or later, once the design is approved.
+
+---
+
+### Version 4.0.0: All Apple Platforms (macOS 26 / iOS 26 / visionOS 26) *(📋 Planned)*
+
+**Positioning:** native data science and ML that ships inside your Apple app, on-device — aimed at iOS and macOS developers rather than Python data scientists.
+
+**Goal:** one library for every Apple platform (no separate "Lite" fork). The minimum OS is raised to **macOS 26 / iOS 26 / visionOS 26**, a breaking change and therefore a major version. Apple Silicon only.
+
+**Start:** after v3.15.0 is tagged.
+
+#### ✅ Prerequisites
+
+- v3.15.0 tagged (PR #108 CI green).
+- Close **G-056 / G-057** (SwiftLLM memory).
+- Close **G-059** (read YOLO checkpoint image size and class names).
+- Close **G-060** (YOLO inference image size).
+
+#### Phase 1 — Spike
+
+1. Build for `generic/platform=iOS` and the iOS / visionOS simulators; record every compile error.
+2. Check that MLX builds and runs on the iOS simulator.
+3. Measure the app size added by MLX and peak memory on a physical iPhone.
+4. Evaluate Apple Foundation Models as an on-device LLM backend for `SwiftAgent`.
+
+#### Phase 2 — Platform Enablement
+
+1. **`Package.swift`**: `platforms: [.macOS(.v26), .iOS(.v26), .visionOS(.v26)]`; extend the MLX dependency condition to `.when(platforms: [.macOS, .iOS, .visionOS])`.
+2. **Replace the 28 whole-file `#if os(macOS)` guards** with `#if canImport(MLX)` plus Accelerate CPU fallbacks:
+   - `SwiftML`: `LinearRegression`, `LogisticRegression`, `LinearSVC`, `Losses`.
+   - `SwiftCluster`: `KMeans`, `PCA`, `TSNE`, `RandomizedSVD`.
+   - `SwiftLLM` core, `SwiftPreprocessing` `HardwareRouter`, `SwiftVision` `CLIPProjector`, `SwiftWorkflow`.
+3. **Memory and thermal awareness in `HardwareRouter`**: `os_proc_available_memory()` and `ProcessInfo.thermalState`.
+4. Mark truly macOS-only APIs with `@available(iOS, unavailable)` / `@available(visionOS, unavailable)`.
+5. Remove the 7 now-redundant `#available(macOS 14/15)` checks.
+
+#### Phase 3 — Breaking API Changes
+
+1. Remove legacy TreeSHAP parameters `maxExactFeatures`, `approximationSamples`, `permutationSeed`, and the other 3.x deprecations.
+2. Typed resource-limit errors (memory, model size, input size).
+3. Sandbox-friendly, security-scoped file access for all readers and writers.
+4. Adaptive `SwiftVisualization` views for compact and regular size classes.
+5. Migration guide **3.x → 4.0**.
+
+#### Phase 4 — Mobile Features
+
+1. **Camera ingestion**: `CVPixelBuffer` input for `YOLOv8Detector`.
+2. **Resumable training** with per-epoch checkpoints.
+3. **Core ML export** as the main deployment path.
+
+#### Phase 5 — Quality
+
+1. **CI matrix**: macOS tests; iOS and visionOS builds; iOS simulator tests for the CPU modules.
+2. On-device benchmarks (iPhone, iPad, Vision Pro).
+3. `.spi.yml` for Swift Package Index platform badges and documentation.
+4. DocC platform-availability annotations.
+
+#### Phase 6 — Proof & Release
+
+1. **iOS demo app** in `Examples/`: offline CSV analysis, forecasting, camera object detection.
+2. Cookbook chapter **"On-device on iPhone"**.
+3. `4.0.0-beta.N` tags tested with Saura (macOS) and the demo app, then **4.0.0**.
+
+#### ⚠️ Risks
+
+- **MLX binary size** — may require a separate non-MLX core product.
+- **MLX on the iOS simulator** — GPU paths may be limited or unavailable there.
+- **LLMs on iPhone** — only small quantized models are realistic.
 
 ---
 

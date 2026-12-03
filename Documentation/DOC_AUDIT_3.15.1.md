@@ -157,8 +157,10 @@ These are reported here and not fixed, because the audit makes no API or behavio
 
 | Check | Result |
 | --- | --- |
-| `python3 scripts/verify_doc_coverage.py` | See the pull request description |
-| `python3 scripts/verify_docc_snippets.py` | See the pull request description |
+| `python3 scripts/verify_doc_coverage.py` | 100.00% (2863/2863 declarations), no placeholders |
+| `python3 scripts/verify_docc_snippets.py` | All 228 DocC snippets type-check |
 | README, Handbook 3.15.0 and `Documentation/*.md` Swift blocks (type-checked with the same harness) | Pass, except the historical `MIGRATION_3.5.md` free variables |
-| `scripts/build_unified_docs.sh` (DocC, `--warnings-as-errors`) | See the pull request description |
-| `swift package diagnose-api-breaking-changes v3.15.1` | See the pull request description |
+| `swift package generate-documentation --target <each of 15> --warnings-as-errors` | All 15 targets build with no warnings |
+| `swift package diagnose-api-breaking-changes v3.15.1` | No breaking changes in any of the 15 modules |
+
+`scripts/build_unified_docs.sh` does not pass `--warnings-as-errors`, so the DocC check ran each target directly. `docs/` was not regenerated in this change; regenerate it with the script at release time. The script's banner still says "14 SwiftSci targets" although it builds 15.

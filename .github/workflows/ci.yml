@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main, develop, "release/**"]
 
+# Least-privilege default for GITHUB_TOKEN; jobs that need more (Pages) declare their own permissions.
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true

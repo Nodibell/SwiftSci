@@ -164,6 +164,151 @@ struct YOLOClassificationTrainingTests {
     }
 }
 
+@Suite("YOLO classification image folders (G-068)")
+struct YOLOClassificationFolderTests {
+    private func writePNG(_ dir: URL, _ name: String) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let png = try #require(ImageDataset(width: 4, height: 4, channels: 3,
+                                            data: [Double](repeating: 0.5, count: 48)).toPNGData())
+        try png.write(to: dir.appendingPathComponent(name))
+    }
+
+    private func message(_ body: () throws -> Void) -> String? {
+        do { try body(); return nil } catch let VisionError.invalidInput(text) { return text } catch { return "\(error)" }
+    }
+
+    @Test("A YOLO detection split is rejected instead of becoming classes 'images' and 'labels'")
+    func detectionLayout() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-g068-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writePNG(root.appendingPathComponent("images"), "0.png")
+        let labels = root.appendingPathComponent("labels")
+        try FileManager.default.createDirectory(at: labels, withIntermediateDirectories: true)
+        try "0 0.5 0.5 0.2 0.2\n".write(to: labels.appendingPathComponent("0.txt"), atomically: true, encoding: .utf8)
+        let text = message { _ = try YOLOClassificationDataset(directory: root) }
+        #expect(text?.contains("YOLO detection split") == true)
+    }
+
+    @Test("Class folders without images are named in the error")
+    func emptyClassFolders() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-g068-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writePNG(root.appendingPathComponent("happy"), "0.png")
+        let notes = root.appendingPathComponent("notes")
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        try "x".write(to: notes.appendingPathComponent("readme.txt"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("sad"), withIntermediateDirectories: true)
+        let text = message { _ = try YOLOClassificationDataset(directory: root) }
+        #expect(text?.contains("notes, sad") == true)
+        #expect(text?.contains("happy") == false)
+    }
+
+    @Test("Images in nested subfolders still count for their class")
+    func nestedImages() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-g068-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writePNG(root.appendingPathComponent("a").appendingPathComponent("batch1"), "0.png")
+        try writePNG(root.appendingPathComponent("b"), "1.png")
+        let dataset = try YOLOClassificationDataset(directory: root)
+        #expect(dataset.classNames == ["a", "b"])
+        #expect(dataset.samples.map(\.label) == [0, 1])
+    }
+}
+
+@Suite("YOLO classification crops from detection splits (G-068)")
+struct YOLOClassificationCropTests {
+    /// A 40×20 image: red left half, blue right half (planar RGB).
+    private func writeSplitImage(_ url: URL) throws {
+        let (w, h) = (40, 20)
+        var data = [Double](repeating: 0, count: 3 * w * h)
+        for y in 0..<h { for x in 0..<w {
+            let left = x < w / 2
+            data[0 * w * h + y * w + x] = left ? 1 : 0
+            data[2 * w * h + y * w + x] = left ? 0 : 1
+        } }
+        let png = try #require(ImageDataset(width: w, height: h, channels: 3, data: data).toPNGData())
+        try png.write(to: url)
+    }
+
+    private func box(_ x0: Double, _ y0: Double, _ x1: Double, _ y1: Double, _ label: String) -> BoundingBox {
+        BoundingBox(xMin: x0, yMin: y0, xMax: x1, yMax: y1, confidence: 1, classLabel: label)
+    }
+
+    @Test("Labeled boxes become class folders of exact, unresampled crops that reload as an image folder")
+    func cropsBoxes() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-crops-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let image = root.appendingPathComponent("face.png")
+        try writeSplitImage(image)
+        let samples = [
+            YOLODatasetSample(imageURL: image, labelURL: nil,
+                              groundTruth: [box(0, 0, 0.5, 1, "red"), box(0.5, 0.25, 1, 0.75, "blue"),
+                                            box(0.1, 0.1, 0.11, 0.11, "red")]),   // 0.4 × 0.2 px: skipped
+            YOLODatasetSample(imageURL: root.appendingPathComponent("missing.png"), labelURL: nil, groundTruth: []),
+        ]
+        let output = root.appendingPathComponent("crops")
+        let dataset = try YOLOClassificationDataset(croppingDetectionSamples: samples, into: output)
+        #expect(dataset.classNames == ["blue", "red"])
+        #expect(dataset.samples.map(\.label) == [0, 1])
+        let blue = try ImageDataset.load(from: dataset.samples[0].url)
+        let red = try ImageDataset.load(from: dataset.samples[1].url)
+        #expect((blue.width, blue.height) == (20, 10))
+        #expect((red.width, red.height) == (20, 20))
+        let pixels = 20 * 10
+        #expect(blue.data[2 * pixels..<3 * pixels].allSatisfy { $0 > 0.99 } && blue.data[0..<pixels].allSatisfy { $0 < 0.01 })
+        #expect(red.data[0..<400].allSatisfy { $0 > 0.99 })
+        let reloaded = try YOLOClassificationDataset(directory: output)
+        #expect(reloaded.classNames == dataset.classNames)
+        #expect(reloaded.samples.map(\.label) == dataset.samples.map(\.label))
+        #expect(reloaded.samples.map(\.url.lastPathComponent) == dataset.samples.map(\.url.lastPathComponent))
+    }
+
+    @Test("Padding is clamped to the image; listed classes keep their indices and unlisted boxes are skipped")
+    func paddingAndClassNames() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-crops-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let image = root.appendingPathComponent("face.png")
+        try writeSplitImage(image)
+        let samples = [YOLODatasetSample(imageURL: image, labelURL: nil,
+                                         groundTruth: [box(0.25, 0.25, 0.5, 0.75, "red"), box(0.5, 0, 1, 1, "other")])]
+        let dataset = try YOLOClassificationDataset(croppingDetectionSamples: samples,
+                                                    into: root.appendingPathComponent("crops"),
+                                                    classNames: ["neutral", "red"], padding: 0.5)
+        #expect(dataset.classNames == ["neutral", "red"])
+        #expect(dataset.samples.map(\.label) == [1])
+        let crop = try ImageDataset.load(from: dataset.samples[0].url)
+        #expect((crop.width, crop.height) == (20, 20))   // 10×10 box + 5 px each side, clamped vertically
+    }
+
+    @Test("Invalid settings and samples without usable boxes throw")
+    func invalidInput() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-crops-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let image = root.appendingPathComponent("face.png")
+        try writeSplitImage(image)
+        let out = root.appendingPathComponent("crops")
+        let one = [YOLODatasetSample(imageURL: image, labelURL: nil, groundTruth: [box(0, 0, 0.5, 1, "red")])]
+        #expect(throws: VisionError.self) { try YOLOClassificationDataset(croppingDetectionSamples: one, into: out, padding: -1) }
+        #expect(throws: VisionError.self) { try YOLOClassificationDataset(croppingDetectionSamples: one, into: out, minimumSize: 0) }
+        #expect(throws: VisionError.self) { try YOLOClassificationDataset(croppingDetectionSamples: one, into: out, classNames: [".."]) }
+        #expect(throws: VisionError.self) { try YOLOClassificationDataset(croppingDetectionSamples: one, into: out, minimumSize: 50) }
+        #expect(throws: VisionError.self) {
+            try YOLOClassificationDataset(croppingDetectionSamples: [YOLODatasetSample(imageURL: image, labelURL: nil, groundTruth: [])],
+                                          into: out)
+        }
+        let broken = root.appendingPathComponent("broken.png")
+        try Data("not an image".utf8).write(to: broken)
+        #expect(throws: VisionError.self) {
+            try YOLOClassificationDataset(croppingDetectionSamples: [YOLODatasetSample(imageURL: broken, labelURL: nil,
+                                                                                       groundTruth: [box(0, 0, 1, 1, "red")])],
+                                          into: out)
+        }
+    }
+}
+
 @Suite("YOLO training progress and memory (G-062, G-063)")
 struct YOLOTrainingProgressTests {
     @Test("Classifier training reports every batch with running loss, throughput and memory")

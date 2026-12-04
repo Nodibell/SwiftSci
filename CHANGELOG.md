@@ -4,6 +4,17 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.16.1] - 2026-12-04
+
+### Added
+
+- **Public YOLO model names (`SwiftVision`, `G-069`)**: `YOLOv8Scale.displayName` is public (`YOLOv8n`, `YOLO11s`). `YOLOv8Detector.modelName`, `YOLOv8Classifier.modelName` and `YOLOCheckpointInfo.modelName` add the task, so classifiers read `YOLOv8n-cls` / `YOLO11s-cls`.
+- **Classification crops from detection splits (`SwiftVision`, `G-068`)**: `YOLOClassificationDataset(croppingDetectionSamples:into:classNames:padding:minimumSize:)` cuts every labeled box of `[YOLODatasetSample]` into `<output>/<class>/…png` without resampling and returns the dataset, so objects annotated for detection (faces labeled by expression, for example) train a `YOLOv8Classifier` directly. `classNames` fixes label indices across splits; `padding` adds a clamped margin; crops below `minimumSize` pixels are skipped.
+
+### Fixed
+
+- **`YOLOClassificationDataset(directory:)` rejects folders that are not image-folder classes (`SwiftVision`, `G-068`)**: every subdirectory used to become a class, so a YOLO detection split opened as a classification dataset trained on two classes, `images` and `labels`. A directory holding exactly `images/` and `labels/` now throws `VisionError.invalidInput` naming the detection layout and the cropping initializer, and class folders with no images throw an error that lists them, as torchvision's `ImageFolder` does. Images in nested subfolders still count for their class.
+
 ## [3.16.0] - 2026-12-04
 
 ### Added

@@ -43,6 +43,23 @@ typically the class layers when your dataset has a different number of classes â
 ## Fine-tuning a classifier
 
 Classification datasets use the image-folder layout `root/train/<class>/<image>` and `root/val/<class>/<image>`.
+Every class folder must contain at least one image. A YOLO detection split (`images/` and `labels/`) is not a
+classification dataset: ``YOLOClassificationDataset/init(directory:)`` rejects it rather than training on the
+classes `images` and `labels`. To classify objects annotated for detection (faces labeled by expression, for
+example), crop the boxes into class folders:
+
+```swift
+import Foundation
+import SwiftVision
+
+let faces = URL(fileURLWithPath: "faces")
+let boxes = try YOLOAnnotationParser.parseDatasetSamples(imagesDirectory: faces.appendingPathComponent("images/train"),
+                                                         labelsDirectory: faces.appendingPathComponent("labels/train"))
+let crops = try YOLOClassificationDataset(croppingDetectionSamples: boxes,
+                                          into: URL(fileURLWithPath: "faces-crops/train"), padding: 0.1)
+```
+
+Fine-tuning on an image folder:
 
 ```swift
 import Foundation
@@ -201,6 +218,7 @@ try await classifier.exportCoreML(to: URL(fileURLWithPath: "pets.mlmodel"))
 
 ### Classification
 - ``YOLOClassificationDataset``
+- ``YOLOClassificationDataset/init(croppingDetectionSamples:into:classNames:padding:minimumSize:)``
 - ``YOLOClassificationTrainingConfiguration``
 - ``YOLOClassificationAugmentation``
 - ``YOLOClassificationTrainingReport``

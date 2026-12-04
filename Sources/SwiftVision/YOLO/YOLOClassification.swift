@@ -159,6 +159,8 @@ public struct YOLOWeightTransfer: Sendable, Equatable {
 public actor YOLOv8Classifier {
     /// Architecture scale.
     public nonisolated let scale: YOLOv8Scale
+    /// Model name in Ultralytics style with the classification suffix, e.g. `YOLOv8n-cls` or `YOLO11s-cls`.
+    public nonisolated var modelName: String { scale.displayName + "-cls" }
     /// Class names in output order. Updated from ONNX metadata when the loaded model provides them.
     public private(set) var classLabels: [String]
     /// Preprocessing applied by ``classify(image:topK:)``.

@@ -358,6 +358,8 @@ public actor YOLOv8Detector {
     public let classLabels: [String]
     /// Architecture scale (`n`, `s`, `m`, `l`, `x`).
     public nonisolated let scale: YOLOv8Scale
+    /// Model name in Ultralytics style, e.g. `YOLOv8n` or `YOLO11s`.
+    public nonisolated var modelName: String { scale.displayName }
 
     /// Creates a new YOLOv8 Detector instance.
     /// - Parameters:

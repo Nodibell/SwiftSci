@@ -19,6 +19,40 @@ public actor OneVsRestClassifier: ClassifierEstimator {
         self.numClasses = numClasses
     }
 
+    /// Restores a fitted classifier from ``OneVsRestModelState``; it predicts without retraining.
+    /// - Parameter state: State from ``modelState()`` or ``load(from:)``.
+    /// - Throws: `SwiftMLError.invalidInput` if the classes or weights are inconsistent.
+    public init(modelState state: OneVsRestModelState) throws {
+        guard state.numClasses >= 1, state.numFeatures > 0, state.classes.count == state.numClasses,
+              state.estimators.count == state.numClasses, state.classes.allSatisfy(\.isFinite),
+              Set(state.classes).count == state.classes.count else {
+            throw SwiftMLError.invalidInput("One-vs-rest state needs numClasses unique classes and estimators")
+        }
+        for estimator in state.estimators {
+            guard estimator.weights.count == state.numFeatures, estimator.bias.isFinite,
+                  estimator.weights.allSatisfy(\.isFinite) else {
+                throw SwiftMLError.invalidInput("One-vs-rest state has inconsistent or nonfinite weights")
+            }
+        }
+        self.numClasses = state.numClasses
+        self.classes = state.classes
+        self.numFeatures = state.numFeatures
+        self.estimators = state.estimators.map { LogisticRegression(weights: $0.weights, bias: $0.bias, device: .cpu) }
+    }
+
+    /// Returns the fitted state for persistence.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted.
+    /// - Returns: Classes and one logistic weight vector per class.
+    public func modelState() async throws -> OneVsRestModelState {
+        guard !estimators.isEmpty, !classes.isEmpty else { throw SwiftMLError.notFitted }
+        var states: [LogisticRegressionModelState] = []
+        for c in classes.indices {
+            let (weights, bias) = try await getWeightsAndBias(forClass: c)
+            states.append(LogisticRegressionModelState(weights: weights, bias: bias))
+        }
+        return OneVsRestModelState(numClasses: numClasses, classes: classes, numFeatures: numFeatures, estimators: states)
+    }
+
     /// Fits one binary classifier per class with default optimization hyperparameters.
     /// - Parameters:
     ///   - features: Feature matrix `[numSamples × numFeatures]`.

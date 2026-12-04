@@ -2,6 +2,31 @@ import Foundation
 import SwiftML
 import Accelerate
 
+/// Serialized state of a fitted ``NaiveBayesClassifier``.
+public struct NaiveBayesModelState: Codable, Sendable, Equatable {
+    /// Additive Laplace smoothing.
+    public let alpha: Double
+    /// Sorted class labels; probability column `j` belongs to `classes[j]`.
+    public let classes: [Double]
+    /// Log prior of each class, in `classes` order.
+    public let classLogPriors: [Double]
+    /// Per-class feature log-likelihoods `[classes.count][featureCount]`, in `classes` order.
+    public let featureLogProbabilities: [[Double]]
+
+    /// Creates a serialized Naive Bayes state.
+    /// - Parameters:
+    ///   - alpha: Additive Laplace smoothing.
+    ///   - classes: Sorted class labels.
+    ///   - classLogPriors: Log prior of each class.
+    ///   - featureLogProbabilities: Per-class feature log-likelihoods.
+    public init(alpha: Double, classes: [Double], classLogPriors: [Double], featureLogProbabilities: [[Double]]) {
+        self.alpha = alpha
+        self.classes = classes
+        self.classLogPriors = classLogPriors
+        self.featureLogProbabilities = featureLogProbabilities
+    }
+}
+
 /// Actor-based Multinomial Naive Bayes classifier conforming to `ClassifierEstimator`.
 public actor NaiveBayesClassifier: ClassifierEstimator {
     /// Additive Laplace smoothing hyperparameter.
@@ -18,6 +43,51 @@ public actor NaiveBayesClassifier: ClassifierEstimator {
     /// - Parameter alpha: Additive Laplace smoothing hyperparameter. Defaults to 1.0.
     public init(alpha: Double = 1.0) {
         self.alpha = max(0.0, alpha)
+    }
+
+    /// Restores a fitted classifier from ``NaiveBayesModelState``; it predicts without retraining.
+    /// - Parameter state: State from ``modelState()`` or ``load(from:)``.
+    /// - Throws: `SwiftMLError.invalidInput` if the classes, priors or likelihoods are inconsistent.
+    public init(modelState state: NaiveBayesModelState) throws {
+        let width = state.featureLogProbabilities.first?.count ?? 0
+        guard !state.classes.isEmpty, state.alpha >= 0, state.alpha.isFinite,
+              state.classes.allSatisfy(\.isFinite), Set(state.classes).count == state.classes.count,
+              state.classLogPriors.count == state.classes.count,
+              state.featureLogProbabilities.count == state.classes.count, width > 0,
+              state.featureLogProbabilities.allSatisfy({ $0.count == width && $0.allSatisfy { !$0.isNaN } }),
+              state.classLogPriors.allSatisfy({ !$0.isNaN }) else {
+            throw SwiftMLError.invalidInput("Naive Bayes state has inconsistent classes, priors or likelihoods")
+        }
+        self.alpha = state.alpha
+        self.classes = state.classes
+        self.classLogPriors = Dictionary(uniqueKeysWithValues: zip(state.classes, state.classLogPriors))
+        self.featureLogProbs = Dictionary(uniqueKeysWithValues: zip(state.classes, state.featureLogProbabilities))
+        self.isFitted = true
+    }
+
+    /// Returns the fitted state for persistence.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted.
+    /// - Returns: Smoothing, classes, log-priors and per-class feature log-likelihoods.
+    public func modelState() throws -> NaiveBayesModelState {
+        guard isFitted, !classes.isEmpty else { throw SwiftMLError.notFitted }
+        return NaiveBayesModelState(alpha: alpha, classes: classes,
+                                    classLogPriors: classes.map { classLogPriors[$0] ?? -.infinity },
+                                    featureLogProbabilities: classes.map { featureLogProbs[$0] ?? [] })
+    }
+
+    /// Saves the fitted classifier as JSON (``NaiveBayesModelState``).
+    /// - Parameter url: Target file `URL`.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
+    public func save(to url: URL) async throws {
+        try JSONEncoder().encode(try modelState()).write(to: url)
+    }
+
+    /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
+    /// - Parameter url: Source file `URL`.
+    /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for an inconsistent state.
+    /// - Returns: A fitted ``NaiveBayesClassifier``.
+    public static func load(from url: URL) throws -> NaiveBayesClassifier {
+        try NaiveBayesClassifier(modelState: JSONDecoder().decode(NaiveBayesModelState.self, from: Data(contentsOf: url)))
     }
 
     /// Fits the classifier model given a feature count matrix and target array.
@@ -92,7 +162,7 @@ public actor NaiveBayesClassifier: ClassifierEstimator {
 
     /// Predicts the single class index for an individual feature instance vector.
     /// - Parameter instance: 1D feature array of length `P`.
-    /// - Returns: Predicted discrete class label index.
+    /// - Returns: Predicted class label.
     public func predict(instance: [Double]) async throws -> Int {
         let preds = try await predict(features: [instance])
         return preds.first ?? 0
@@ -105,15 +175,16 @@ public actor NaiveBayesClassifier: ClassifierEstimator {
         try await predict(instance: instance.toDense())
     }
 
-    /// Predicts target class integer indices for a given feature matrix.
+    /// Predicts class labels (values from ``classes``) for a given feature matrix.
     /// - Parameters:
     ///   - features: 2D array of input feature vectors of shape `[N, P]`.
     /// - Throws: `SwiftMLError` or `NLPError` if vocabulary is uninitialized, files are unreadable, or models fail.
     /// - Returns: Array of predicted discrete class labels for input observations.
     public func predict(features: [[Double]]) async throws -> [Int] {
         let probs = try await predictProbability(features: features)
+        let fittedClasses = classes
         return probs.map { row in
-            row.argmax()
+            Int(fittedClasses[row.argmax()])
         }
     }
 

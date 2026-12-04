@@ -42,6 +42,24 @@ public struct MinMaxScaler: PreprocessingTransformer, @unchecked Sendable {
         self.range = range
     }
 
+    /// Restores fitted column minima and maxima without learning from new data.
+    /// - Parameters:
+    ///   - range: Output range used when the scaler was fitted.
+    ///   - dataMin: Fitted per-column minima.
+    ///   - dataMax: Fitted per-column maxima.
+    /// - Throws: `PreprocessingError.invalidParameter` for empty, mismatched or nonfinite values, or an
+    ///   inverted range.
+    public init(range: (Double, Double), dataMin: [Double], dataMax: [Double]) throws {
+        guard !dataMin.isEmpty, dataMin.count == dataMax.count, dataMin.allSatisfy(\.isFinite),
+              dataMax.allSatisfy(\.isFinite), zip(dataMin, dataMax).allSatisfy({ $0 <= $1 }),
+              range.0.isFinite, range.1.isFinite, range.0 < range.1 else {
+            throw PreprocessingError.invalidParameter("Min-max state needs matching finite minima <= maxima and min < max range.")
+        }
+        self.init(range: range)
+        self.dataMin = dataMin
+        self.dataMax = dataMax
+    }
+
     // MARK: - fit
 
     /// Computes per-column min/max from `data`.

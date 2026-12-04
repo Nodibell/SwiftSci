@@ -28,6 +28,7 @@ private enum ModelField {
     static let treeEnsembleClassifier: Int  = 402  // TreeEnsembleClassifier
     static let neuralNetworkClassifier: Int = 403  // NeuralNetworkClassifier
     static let neuralNetwork: Int           = 500  // NeuralNetwork
+    static let imputer: Int                 = 601  // Imputer
     static let scaler: Int                  = 604  // Scaler
     static let visionFeaturePrint: Int      = 2002 // VisionFeaturePrint
 }
@@ -43,6 +44,11 @@ private enum PipelineClassifierField {
 
 private enum PipelineRegressorField {
     static let pipeline: Int = 1 // Pipeline
+}
+
+private enum ImputerField {
+    static let imputedDoubleValue: Int = 1  // double
+    static let replaceDoubleValue: Int = 11 // double
 }
 
 private enum ScalerField {
@@ -1195,3 +1201,26 @@ internal func buildPipelineRegressorModel(
     return model.data
 }
 
+
+
+// MARK: - Imputer builder
+
+/// Builds a one-feature Core ML `Imputer` that replaces NaN with `imputedValue`.
+/// - Parameters:
+///   - inputName: Input double feature.
+///   - outputName: Output double feature.
+///   - imputedValue: Replacement for NaN.
+/// - Returns: Binary `.mlmodel` payload.
+internal func buildImputerModel(inputName: String, outputName: String, imputedValue: Double) -> Data {
+    var model = ProtobufWriter()
+    model.writeVarintField(fieldNumber: ModelField.specificationVersion, value: 4)
+    var description = ProtobufWriter()
+    description.writeBytesField(fieldNumber: ModelDescriptionField.input, bytes: encodeDoubleFeature(name: inputName))
+    description.writeBytesField(fieldNumber: ModelDescriptionField.output, bytes: encodeDoubleFeature(name: outputName))
+    model.writeBytesField(fieldNumber: ModelField.description, bytes: description.data)
+    var imputer = ProtobufWriter()
+    imputer.writeDoubleField(fieldNumber: ImputerField.imputedDoubleValue, value: imputedValue)
+    imputer.writeDoubleField(fieldNumber: ImputerField.replaceDoubleValue, value: .nan)
+    model.writeBytesField(fieldNumber: ModelField.imputer, bytes: imputer.data)
+    return model.data
+}

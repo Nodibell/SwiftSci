@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "id": "metric-conformance",
+  "warmups": 0,
+  "samples": 1,
+  "batches": 1,
+  "timeout_seconds": 120,
+  "cases": [
+    {
+      "id": "ovr-metrics-noncontiguous-absent",
+      "dataset": "ovr-metrics-noncontiguous-absent",
+      "workload": "multiclass-ovr-metrics-v1"
+    },
+    {
+      "id": "ovr-metrics-contiguous-default",
+      "dataset": "ovr-metrics-contiguous-default",
+      "workload": "multiclass-ovr-metrics-v1"
+    }
+  ]
+}

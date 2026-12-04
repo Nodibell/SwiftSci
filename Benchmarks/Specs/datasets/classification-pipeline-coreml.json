@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "classification-pipeline-coreml",
+  "kind": "numerical-fixture-v1",
+  "rows": 12,
+  "sha256": "60e858d8d6aa55849369f9ba395d267a29c2f1891b10117388eae4038f35e431",
+  "size_bytes": 1338,
+  "source": "repository:Benchmarks/Fixtures/classification-workflows/source-spec.json",
+  "license": "Repository license; original synthetic fixture",
+  "generator_version": 1,
+  "fixture": "Benchmarks/Fixtures/classification-workflows/inputs/classification-pipeline-coreml.json",
+  "source_fixture": "Benchmarks/Fixtures/classification-workflows/source-spec.json",
+  "source_sha256": "ca5323e57dd05338cf07b1e837a7ed60d674f7c2c2d68849e33408d9aed4897c",
+  "source_size_bytes": 783,
+  "reference_fixture": "Benchmarks/Fixtures/classification-workflows/references/classification-pipeline-coreml.json",
+  "reference_sha256": "13998ebc6d4ab003e1cb8ce5f3a62f234246c43c580afb7b9164d4e3096498a8",
+  "reference_size_bytes": 2323,
+  "reference_basis": "classification-workflow-reference-v1",
+  "operation": "persisted-classification",
+  "tolerances": {
+    "atol": 1e-10,
+    "rtol": 1e-10
+  }
+}

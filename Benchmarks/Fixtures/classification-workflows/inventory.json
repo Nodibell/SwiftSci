@@ -1,0 +1,64 @@
+{
+  "source": {
+    "name": "SwiftSci persisted classification pipeline exact fixtures",
+    "path": "source-spec.json",
+    "sha256": "ca5323e57dd05338cf07b1e837a7ed60d674f7c2c2d68849e33408d9aed4897c",
+    "bytes": 783,
+    "kind": "synthetic rational specification",
+    "generator": "build_classification_workflow_fixtures.py"
+  },
+  "reference_basis": "classification-workflow-reference-v1",
+  "fixtures": [
+    {
+      "name": "classification-pipeline-fit",
+      "operation": "persisted-classification",
+      "route": "fit",
+      "input": "inputs/classification-pipeline-fit.json",
+      "reference": "references/classification-pipeline-fit.json",
+      "rows": 12,
+      "output_values": 48,
+      "inputIdentity": {
+        "sha256": "afa099142f62fad8b27b00fcb955d7830c5f832938c0f1adbc121828d6539e38",
+        "bytes": 1335
+      },
+      "referenceIdentity": {
+        "sha256": "36a7fdd309b3eb52475fff429fd2a4b8d81dbf87367b0e8ff7263e3c8503d181",
+        "bytes": 2107
+      }
+    },
+    {
+      "name": "classification-pipeline-artifact",
+      "operation": "persisted-classification",
+      "route": "artifact",
+      "input": "inputs/classification-pipeline-artifact.json",
+      "reference": "references/classification-pipeline-artifact.json",
+      "rows": 12,
+      "output_values": 68,
+      "inputIdentity": {
+        "sha256": "bf5b01e3bb6b501d221a1ade55cf25ccfd865bb2a947d4993bba6b52e0796125",
+        "bytes": 1340
+      },
+      "referenceIdentity": {
+        "sha256": "b577a7ac94497669015eb8b5b3d38f13698f72dddf325dda50350c2a30072685",
+        "bytes": 2327
+      }
+    },
+    {
+      "name": "classification-pipeline-coreml",
+      "operation": "persisted-classification",
+      "route": "coreml",
+      "input": "inputs/classification-pipeline-coreml.json",
+      "reference": "references/classification-pipeline-coreml.json",
+      "rows": 12,
+      "output_values": 68,
+      "inputIdentity": {
+        "sha256": "60e858d8d6aa55849369f9ba395d267a29c2f1891b10117388eae4038f35e431",
+        "bytes": 1338
+      },
+      "referenceIdentity": {
+        "sha256": "13998ebc6d4ab003e1cb8ce5f3a62f234246c43c580afb7b9164d4e3096498a8",
+        "bytes": 2323
+      }
+    }
+  ]
+}

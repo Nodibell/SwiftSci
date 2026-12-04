@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "persisted-hist-gradient-boosting-regressor",
+  "kind": "numerical-fixture-v1",
+  "rows": 36,
+  "sha256": "dfba59b8a062f91474a075fb00f231edb7f471420b263c2bb4b2da28ff767739",
+  "size_bytes": 2288,
+  "source": "repository:Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "license": "Repository license; original synthetic fixture",
+  "generator_version": 1,
+  "fixture": "Benchmarks/Fixtures/estimator-persistence/inputs/persisted-hist-gradient-boosting-regressor.json",
+  "source_fixture": "Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "source_sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+  "source_size_bytes": 405,
+  "reference_fixture": "Benchmarks/Fixtures/estimator-persistence/references/persisted-hist-gradient-boosting-regressor.json",
+  "reference_sha256": "902a2ab33e87cb942a3a890cdee5c582421d2e3c5f7c4e87fb4039cddbee0884",
+  "reference_size_bytes": 1229,
+  "reference_basis": "persistence-identity-v1",
+  "operation": "persisted-estimator",
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

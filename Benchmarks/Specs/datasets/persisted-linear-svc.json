@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "persisted-linear-svc",
+  "kind": "numerical-fixture-v1",
+  "rows": 36,
+  "sha256": "4e482323be66ec82df94aa7909c705b6dfa920b6ce1f0a1464f8e798e0528a0b",
+  "size_bytes": 2173,
+  "source": "repository:Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "license": "Repository license; original synthetic fixture",
+  "generator_version": 1,
+  "fixture": "Benchmarks/Fixtures/estimator-persistence/inputs/persisted-linear-svc.json",
+  "source_fixture": "Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "source_sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+  "source_size_bytes": 405,
+  "reference_fixture": "Benchmarks/Fixtures/estimator-persistence/references/persisted-linear-svc.json",
+  "reference_sha256": "c6b287596f22b0a8f6108e9b1e0e54bdeb3d500928e7227ac27d52bc4086b9cd",
+  "reference_size_bytes": 1185,
+  "reference_basis": "persistence-identity-v1",
+  "operation": "persisted-estimator",
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

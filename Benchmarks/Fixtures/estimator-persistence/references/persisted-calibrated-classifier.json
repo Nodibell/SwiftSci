@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "name": "persisted-calibrated-classifier",
+  "operation": "persisted-estimator",
+  "estimator": "calibrated-classifier",
+  "source": {
+    "name": "SwiftSci fresh-process estimator persistence fixtures",
+    "path": "source-spec.json",
+    "sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+    "bytes": 405,
+    "kind": "synthetic integer-formula specification",
+    "generator": "build_estimator_persistence_fixtures.py"
+  },
+  "inputIdentity": {
+    "sha256": "0577b11f5931f03e0432ad636cb16228b24957b9f067af5b2c4ac68fe97180f5",
+    "bytes": 2184
+  },
+  "model": {
+    "observations": 36,
+    "queryObservations": 8,
+    "features": 3,
+    "task": "classification",
+    "targets": "binary"
+  },
+  "outputOrder": [
+    "queryRows",
+    "outputWidth",
+    "predictionBitMismatches",
+    "probabilityBitMismatches",
+    "success"
+  ],
+  "independentReference": {
+    "method": "Persistence identity: the oracle is the in-process output before save(to:); a new process loads the file and must reproduce every Float64 bit pattern",
+    "values": [
+      8,
+      2,
+      0,
+      0,
+      1
+    ]
+  },
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

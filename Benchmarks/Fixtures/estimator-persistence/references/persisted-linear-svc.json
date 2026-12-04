@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "name": "persisted-linear-svc",
+  "operation": "persisted-estimator",
+  "estimator": "linear-svc",
+  "source": {
+    "name": "SwiftSci fresh-process estimator persistence fixtures",
+    "path": "source-spec.json",
+    "sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+    "bytes": 405,
+    "kind": "synthetic integer-formula specification",
+    "generator": "build_estimator_persistence_fixtures.py"
+  },
+  "inputIdentity": {
+    "sha256": "4e482323be66ec82df94aa7909c705b6dfa920b6ce1f0a1464f8e798e0528a0b",
+    "bytes": 2173
+  },
+  "model": {
+    "observations": 36,
+    "queryObservations": 8,
+    "features": 3,
+    "task": "classification",
+    "targets": "binary"
+  },
+  "outputOrder": [
+    "queryRows",
+    "outputWidth",
+    "predictionBitMismatches",
+    "probabilityBitMismatches",
+    "success"
+  ],
+  "independentReference": {
+    "method": "Persistence identity: the oracle is the in-process output before save(to:); a new process loads the file and must reproduce every Float64 bit pattern",
+    "values": [
+      8,
+      2,
+      0,
+      0,
+      1
+    ]
+  },
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "name": "SwiftSci multiclass one-vs-rest metric exact rational fixtures",
+  "cases": [
+    {
+      "name": "ovr-metrics-noncontiguous-absent",
+      "labels": [3, 7, 11, 3, 7, 11, 3, 7, 11, 7],
+      "classes": [3, 7, 11, 20],
+      "denominator": 20,
+      "numerators": [[8,6,4,2],[5,9,4,2],[4,4,10,2],[6,6,6,2],[6,8,3,3],[5,3,9,3],[5,5,5,5],[4,10,4,2],[6,4,6,4],[8,6,4,2]],
+      "curve_classes": [0, 2, 3]
+    },
+    {
+      "name": "ovr-metrics-contiguous-default",
+      "labels": [0, 1, 2, 0, 1, 2, 0, 1],
+      "classes": null,
+      "denominator": 20,
+      "numerators": [[10,6,4],[4,12,4],[2,6,12],[8,8,4],[8,8,4],[6,4,10],[5,10,5],[3,9,8]],
+      "curve_classes": [0, 1, 2]
+    }
+  ]
+}

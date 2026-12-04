@@ -43,6 +43,9 @@ typically the class layers when your dataset has a different number of classes â
 ## Fine-tuning a classifier
 
 Classification datasets use the image-folder layout `root/train/<class>/<image>` and `root/val/<class>/<image>`.
+Every class folder must contain at least one image. A YOLO detection split (`images/` and `labels/`) is not a
+classification dataset: ``YOLOClassificationDataset/init(directory:)`` rejects it rather than training on the
+classes `images` and `labels`.
 
 ```swift
 import Foundation

@@ -154,7 +154,7 @@ See the [performance report](PERFORMANCE/3.15.0.md) and [accuracy report](ACCURA
 ## 📚 Documentation & Resources
 
 - **API Reference**: [Interactive DocC Documentation](https://nodibell.github.io/SwiftSci/)
-- **SwiftSci 3.15.0 Handbook & Cookbook:** [Handbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Handbook_3.15.0.pdf) · [Handbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Handbook_3.15.0.epub) · [Cookbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Cookbook_3.15.0.pdf) · [Cookbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Cookbook_3.15.0.epub) · [Companion Guide](Documentation/Handbook-3.15.0.md)
+- **SwiftSci 3.16.2 Handbook & Cookbook:** [Handbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.16.2/SwiftSci_Handbook_3.16.2.pdf) · [Handbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.16.2/SwiftSci_Handbook_3.16.2.epub) · [Cookbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.16.2/SwiftSci_Cookbook_3.16.2.pdf) · [Cookbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.16.2/SwiftSci_Cookbook_3.16.2.epub) · [Companion Guide](Documentation/Handbook-3.16.2.md)
 - **Benchmarks:** [Performance](PERFORMANCE/3.16.0.md) · [Accuracy](ACCURACY/3.16.0.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
 - **Release History**: [CHANGELOG.md](CHANGELOG.md)
 - **Roadmap**: [ROADMAP.md](ROADMAP/ROADMAP.md)

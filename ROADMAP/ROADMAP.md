@@ -559,7 +559,7 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 
 ---
 
-### Versions 3.8.1 – 3.16.1 *(🟢 Released)*
+### Versions 3.8.1 – 3.16.2 *(🟢 Released)*
 
 These releases are summarized here; the [changelog](../CHANGELOG.md) has the details.
 
@@ -572,6 +572,7 @@ These releases are summarized here; the [changelog](../CHANGELOG.md) has the det
 - **3.15.1**: corrected `Metrics.prAUC`, new `Metrics.averagePrecision`, and ROC curves that treat every label other than `1` as negative.
 - **3.16.0**: YOLO11 detection and classification, multiclass one-vs-rest ROC / PR metrics, persistence for every remaining estimator (`G-067`), persisted and Core ML-exportable `SwiftWorkflow` pipelines, binary-only checks for `LogisticRegression` / `LinearSVC`, and measured `G-056` / `G-057` memory reductions.
 - **3.16.1**: `YOLOClassificationDataset(directory:)` rejects YOLO detection splits and image-less class folders and crops detection splits into classification datasets (`G-068`); public YOLO model names (`G-069`).
+- **3.16.2**: `TreeSHAP()` defaults to cover weighting, so `baseValue` is the expected training prediction and attributions equal `shap` (`G-070`).
 
 ### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(✅ Released)*
 

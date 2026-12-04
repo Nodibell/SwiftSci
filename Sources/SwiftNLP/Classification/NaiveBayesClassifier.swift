@@ -160,7 +160,7 @@ public actor NaiveBayesClassifier: ClassifierEstimator {
         try await fit(features: features, targets: targets.map { Double($0) })
     }
 
-    /// Predicts the single class index for an individual feature instance vector.
+    /// Predicts the class label for an individual feature instance vector.
     /// - Parameter instance: 1D feature array of length `P`.
     /// - Returns: Predicted class label.
     public func predict(instance: [Double]) async throws -> Int {
@@ -168,9 +168,9 @@ public actor NaiveBayesClassifier: ClassifierEstimator {
         return preds.first ?? 0
     }
 
-    /// Predicts the single class index for a sparse vector instance.
+    /// Predicts the class label for a sparse vector instance.
     /// - Parameter instance: Sparse vector representation.
-    /// - Returns: Predicted discrete class label index.
+    /// - Returns: Predicted class label.
     public func predict(instance: SparseVector) async throws -> Int {
         try await predict(instance: instance.toDense())
     }

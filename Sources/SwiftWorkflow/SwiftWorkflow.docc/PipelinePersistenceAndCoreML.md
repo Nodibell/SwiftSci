@@ -38,9 +38,13 @@ let restored = try ClassificationPipeline.load(from: url)
 let labels = try await restored.predict(features: newRows)
 ```
 
-Steps and estimators that cannot be captured throw `SwiftMLError.unsupportedOperation` naming the part, and an
-unfitted pipeline throws `SwiftMLError.notFitted`. Regression pipelines use the same calls on
-`RegressionPipeline`.
+Saving supports `StandardScaler`, `MinMaxScaler`, `RobustScaler`, `Imputer`, `Normalizer` and nested `Pipeline`
+steps, and every SwiftML estimator: logistic regression, `LinearSVC`, decision tree, random forest, histogram
+gradient boosting, MLP, one-vs-rest and calibrated classifiers, and linear, tree, random forest, gradient-boosted,
+histogram gradient boosting and MLP regressors. Any other step throws `PreprocessingError.unsupportedOperation`
+and any other estimator `SwiftMLError.unsupportedOperation`, each naming the type; an unfitted step throws
+`PreprocessingError.fitNotCalled` and an unfitted estimator `SwiftMLError.notFitted`. Regression pipelines use the
+same calls on `RegressionPipeline`.
 
 ### Inspect the artifact
 
@@ -58,7 +62,8 @@ let pipeline = try artifact.makeClassificationPipeline()
 ### Export the pipeline to Core ML
 
 Pipelines conform to `CoreMLExportable`. The export is one Core ML `PipelineClassifier` or `PipelineRegressor`:
-`Imputer` and `Scaler` stages followed by the estimator. Supported estimators are logistic regression,
+`Imputer` and `Scaler` stages followed by the estimator. Supported steps are `StandardScaler`, `MinMaxScaler`,
+`RobustScaler`, `Imputer` and nested `Pipeline`s of them. Supported estimators are logistic regression,
 one-vs-rest, decision tree and random forest classifiers, and linear, tree, random forest and gradient-boosted
 regressors. MLP estimators and `Normalizer` steps throw `SwiftMLError.unsupportedOperation`.
 

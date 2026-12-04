@@ -15,6 +15,32 @@ public actor CalibratedClassifier: ClassifierEstimator {
     public init(baseEstimator: any ClassifierEstimator) {
         self.baseEstimator = baseEstimator
     }
+
+    /// Restores a fitted calibrated classifier from ``CalibratedClassifierModelState``; it predicts without
+    /// retraining.
+    /// - Parameter state: State from ``modelState()`` or ``load(from:)``.
+    /// - Throws: `SwiftMLError.invalidInput` if the classes or Platt parameters are inconsistent, or the base
+    ///   estimator's restoring error.
+    public init(modelState state: CalibratedClassifierModelState) throws {
+        guard state.classes.count == 2, state.classes[0] < state.classes[1],
+              state.plattA.isFinite, state.plattB.isFinite else {
+            throw SwiftMLError.invalidInput("Calibrated classifier state needs two sorted classes and finite Platt parameters")
+        }
+        self.baseEstimator = try state.baseEstimator.makeClassifier()
+        self.a = state.plattA
+        self.b = state.plattB
+        self.classes = state.classes
+    }
+
+    /// Returns the fitted state for persistence, including the base estimator's state.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or `SwiftMLError.unsupportedOperation` if the
+    ///   base estimator cannot be persisted.
+    /// - Returns: Base estimator state, Platt parameters and classes.
+    public func modelState() async throws -> CalibratedClassifierModelState {
+        guard classes.count == 2 else { throw SwiftMLError.notFitted }
+        return CalibratedClassifierModelState(baseEstimator: try await EstimatorModelState(classifier: baseEstimator),
+                                              plattA: a, plattB: b, classes: classes)
+    }
     
     /// Fits the base classifier and learns Platt scaling calibration parameters over binary targets.
     /// - Parameters:

@@ -3,7 +3,7 @@ import Foundation
 // MARK: - Tree Node Representation for Histogram GBDT
 
 /// A node in a histogram-binned decision tree.
-public struct HistTreeNode: Sendable {
+public struct HistTreeNode: Sendable, Codable, Equatable {
     /// Index of the feature split.
     public let featureIndex: Int
     /// Discrete integer bin threshold for the split (`<= binThreshold` goes to left child).
@@ -129,6 +129,65 @@ public actor HistGradientBoostingClassifier: ClassifierEstimator {
         self.minSamplesLeaf = minSamplesLeaf
         self.l2Regularization = l2Regularization
         self.randomState = randomState
+    }
+
+    /// Restores a fitted classifier from ``HistGradientBoostingClassifierModelState``; it predicts without
+    /// retraining.
+    /// - Parameter state: State from ``modelState()`` or ``load(from:)``.
+    /// - Throws: `SwiftMLError.invalidParameter` for out-of-range hyperparameters, or `SwiftMLError.invalidInput`
+    ///   if the bins, classes or trees are inconsistent.
+    public init(modelState state: HistGradientBoostingClassifierModelState) throws {
+        try validateHistHyperparameters(nEstimators: state.nEstimators, learningRate: state.learningRate,
+                                        maxDepth: state.maxDepth, maxBins: state.maxBins,
+                                        minSamplesLeaf: state.minSamplesLeaf, l2Regularization: state.l2Regularization)
+        self.nEstimators = state.nEstimators
+        self.learningRate = state.learningRate
+        self.maxDepth = state.maxDepth
+        self.maxBins = state.maxBins
+        self.minSamplesLeaf = state.minSamplesLeaf
+        self.l2Regularization = state.l2Regularization
+        self.randomState = state.randomState
+        let width = state.binEdges.count
+        let binary = state.classes.count == 2
+        guard width > 0, state.classes.count >= 2, state.classes == state.classes.sorted(),
+              Set(state.classes).count == state.classes.count,
+              histBinEdgesAreValid(state.binEdges, maxBins: state.maxBins) else {
+            throw SwiftMLError.invalidInput("Histogram gradient boosting state has inconsistent bins or classes")
+        }
+        if binary {
+            guard !state.trees.isEmpty, state.multiclassTrees.isEmpty, state.initialLogOdds.isFinite,
+                  state.trees.allSatisfy({ histTreeIsValid($0, featureCount: width) }) else {
+                throw SwiftMLError.invalidInput("Histogram gradient boosting state has inconsistent binary trees")
+            }
+        } else {
+            guard state.trees.isEmpty, !state.multiclassTrees.isEmpty,
+                  state.multiclassInitialLogOdds.count == state.classes.count,
+                  state.multiclassInitialLogOdds.allSatisfy(\.isFinite),
+                  state.multiclassTrees.allSatisfy({ iteration in
+                      iteration.count == state.classes.count
+                          && iteration.allSatisfy { histTreeIsValid($0, featureCount: width) }
+                  }) else {
+                throw SwiftMLError.invalidInput("Histogram gradient boosting state has inconsistent multiclass trees")
+            }
+        }
+        self.binEdges = state.binEdges
+        self.classes = state.classes
+        self.trees = state.trees
+        self.initialLogOdds = state.initialLogOdds
+        self.multiclassTrees = state.multiclassTrees
+        self.multiclassInitialLogOdds = state.multiclassInitialLogOdds
+    }
+
+    /// Returns the fitted state for persistence.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted.
+    /// - Returns: Hyperparameters, bin edges, classes and trees.
+    public func modelState() throws -> HistGradientBoostingClassifierModelState {
+        guard !trees.isEmpty || !multiclassTrees.isEmpty, !classes.isEmpty else { throw SwiftMLError.notFitted }
+        return HistGradientBoostingClassifierModelState(
+            nEstimators: nEstimators, learningRate: learningRate, maxDepth: maxDepth, maxBins: maxBins,
+            minSamplesLeaf: minSamplesLeaf, l2Regularization: l2Regularization, randomState: randomState,
+            binEdges: binEdges, classes: classes, initialLogOdds: initialLogOdds, trees: trees,
+            multiclassInitialLogOdds: multiclassInitialLogOdds, multiclassTrees: multiclassTrees)
     }
 
     /// Fits the histogram GBDT classifier on training features and labels.
@@ -674,6 +733,41 @@ public actor HistGradientBoostingRegressor: RegressorEstimator {
         self.maxBins = maxBins
         self.minSamplesLeaf = minSamplesLeaf
         self.l2Regularization = l2Regularization
+    }
+
+    /// Restores a fitted regressor from ``HistGradientBoostingRegressorModelState``; it predicts without retraining.
+    /// - Parameter state: State from ``modelState()`` or ``load(from:)``.
+    /// - Throws: `SwiftMLError.invalidParameter` for out-of-range hyperparameters, or `SwiftMLError.invalidInput`
+    ///   if the bins or trees are inconsistent.
+    public init(modelState state: HistGradientBoostingRegressorModelState) throws {
+        try validateHistHyperparameters(nEstimators: state.nEstimators, learningRate: state.learningRate,
+                                        maxDepth: state.maxDepth, maxBins: state.maxBins,
+                                        minSamplesLeaf: state.minSamplesLeaf, l2Regularization: state.l2Regularization)
+        self.nEstimators = state.nEstimators
+        self.learningRate = state.learningRate
+        self.maxDepth = state.maxDepth
+        self.maxBins = state.maxBins
+        self.minSamplesLeaf = state.minSamplesLeaf
+        self.l2Regularization = state.l2Regularization
+        let width = state.binEdges.count
+        guard width > 0, histBinEdgesAreValid(state.binEdges, maxBins: state.maxBins), !state.trees.isEmpty,
+              state.initialMean.isFinite, state.trees.allSatisfy({ histTreeIsValid($0, featureCount: width) }) else {
+            throw SwiftMLError.invalidInput("Histogram gradient boosting state has inconsistent bins or trees")
+        }
+        self.binEdges = state.binEdges
+        self.trees = state.trees
+        self.initialMean = state.initialMean
+    }
+
+    /// Returns the fitted state for persistence.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted.
+    /// - Returns: Hyperparameters, bin edges, baseline and trees.
+    public func modelState() throws -> HistGradientBoostingRegressorModelState {
+        guard !trees.isEmpty else { throw SwiftMLError.notFitted }
+        return HistGradientBoostingRegressorModelState(
+            nEstimators: nEstimators, learningRate: learningRate, maxDepth: maxDepth, maxBins: maxBins,
+            minSamplesLeaf: minSamplesLeaf, l2Regularization: l2Regularization, binEdges: binEdges,
+            initialMean: initialMean, trees: trees)
     }
 
     /// Fits the histogram GBDT regressor on features and continuous targets.

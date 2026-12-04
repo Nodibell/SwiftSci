@@ -2,9 +2,10 @@ import Foundation
 
 /// Serializable fitted state of any persistable SwiftML estimator, used to persist pipelines.
 ///
-/// Classifiers: ``LogisticRegression``, ``DecisionTreeClassifier``, ``RandomForestClassifier``,
-/// ``MLPClassifier``, ``OneVsRestClassifier``. Regressors: ``LinearRegression``, ``DecisionTreeRegressor``,
-/// ``RandomForestRegressor``, ``GradientBoostedTreesRegressor``, ``MLPRegressor``.
+/// Classifiers: ``LogisticRegression``, `LinearSVC`, ``DecisionTreeClassifier``, ``RandomForestClassifier``,
+/// ``HistGradientBoostingClassifier``, ``MLPClassifier``, ``OneVsRestClassifier``, and ``CalibratedClassifier``
+/// over any of them. Regressors: ``LinearRegression``, ``DecisionTreeRegressor``, ``RandomForestRegressor``,
+/// ``GradientBoostedTreesRegressor``, ``HistGradientBoostingRegressor``, ``MLPRegressor``.
 public enum EstimatorModelState: Codable, Sendable {
     /// ``LinearRegression`` weights.
     case linearRegression(LinearRegressionModelState)
@@ -26,6 +27,14 @@ public enum EstimatorModelState: Codable, Sendable {
     case mlpRegressor(MLPRegressorModelState)
     /// ``OneVsRestClassifier`` per-class logistic models.
     case oneVsRest(OneVsRestModelState)
+    /// `LinearSVC` weights.
+    case linearSVC(LinearSVCModelState)
+    /// ``HistGradientBoostingClassifier`` bins and trees.
+    case histGradientBoostingClassifier(HistGradientBoostingClassifierModelState)
+    /// ``HistGradientBoostingRegressor`` bins and trees.
+    case histGradientBoostingRegressor(HistGradientBoostingRegressorModelState)
+    /// ``CalibratedClassifier`` base estimator and Platt parameters.
+    indirect case calibratedClassifier(CalibratedClassifierModelState)
 
     /// Captures a fitted classifier.
     /// - Parameter classifier: A fitted supported classifier.
@@ -49,10 +58,21 @@ public enum EstimatorModelState: Codable, Sendable {
             self = .mlpClassifier(try await model.modelState())
         case let model as OneVsRestClassifier:
             self = .oneVsRest(try await model.modelState())
+        case let model as HistGradientBoostingClassifier:
+            self = .histGradientBoostingClassifier(try await model.modelState())
+        case let model as CalibratedClassifier:
+            self = .calibratedClassifier(try await model.modelState())
         default:
+            #if os(macOS)
+            if let model = classifier as? LinearSVC {
+                self = .linearSVC(try await model.modelState())
+                return
+            }
+            #endif
             throw SwiftMLError.unsupportedOperation(
-                "\(type(of: classifier)) cannot be persisted; supported: LogisticRegression, DecisionTreeClassifier, "
-                + "RandomForestClassifier, MLPClassifier, OneVsRestClassifier")
+                "\(type(of: classifier)) cannot be persisted; supported: LogisticRegression, LinearSVC, "
+                + "DecisionTreeClassifier, RandomForestClassifier, HistGradientBoostingClassifier, MLPClassifier, "
+                + "OneVsRestClassifier, CalibratedClassifier")
         }
     }
 
@@ -80,10 +100,12 @@ public enum EstimatorModelState: Codable, Sendable {
             self = .gradientBoostedTreesRegressor(state)
         case let model as MLPRegressor:
             self = .mlpRegressor(try await model.modelState())
+        case let model as HistGradientBoostingRegressor:
+            self = .histGradientBoostingRegressor(try await model.modelState())
         default:
             throw SwiftMLError.unsupportedOperation(
                 "\(type(of: regressor)) cannot be persisted; supported: LinearRegression, DecisionTreeRegressor, "
-                + "RandomForestRegressor, GradientBoostedTreesRegressor, MLPRegressor")
+                + "RandomForestRegressor, GradientBoostedTreesRegressor, HistGradientBoostingRegressor, MLPRegressor")
         }
     }
 
@@ -112,6 +134,17 @@ public enum EstimatorModelState: Codable, Sendable {
             return try MLPClassifier(modelState: state)
         case let .oneVsRest(state):
             return try OneVsRestClassifier(modelState: state)
+        case let .histGradientBoostingClassifier(state):
+            return try HistGradientBoostingClassifier(modelState: state)
+        case let .calibratedClassifier(state):
+            return try CalibratedClassifier(modelState: state)
+        case let .linearSVC(state):
+            #if os(macOS)
+            return try LinearSVC(modelState: state)
+            #else
+            _ = state
+            throw SwiftMLError.unsupportedOperation("LinearSVC is available on macOS only")
+            #endif
         default:
             throw SwiftMLError.invalidInput("Estimator state holds a regressor, not a classifier")
         }
@@ -140,6 +173,8 @@ public enum EstimatorModelState: Codable, Sendable {
                                                      numFeatures: state.numFeatures)
         case let .mlpRegressor(state):
             return try MLPRegressor(modelState: state)
+        case let .histGradientBoostingRegressor(state):
+            return try HistGradientBoostingRegressor(modelState: state)
         default:
             throw SwiftMLError.invalidInput("Estimator state holds a classifier, not a regressor")
         }

@@ -148,10 +148,12 @@ try onnxData.write(to: URL(fileURLWithPath: "model.onnx"))
 ## 3. Saving Fitted Models (`save(to:)` / `load(from:)`)
 
 Every SwiftML estimator saves its fitted state as JSON and reloads it without retraining: linear and logistic
-regression, decision trees, random forests, gradient-boosted trees and, since v3.16.0, `MLPClassifier`,
-`MLPRegressor` and `OneVsRestClassifier`. Loading checks that the stored weights are consistent and throws
+regression, decision trees, random forests and gradient-boosted trees, and since v3.16.0 `MLPClassifier`,
+`MLPRegressor`, `OneVsRestClassifier`, `LinearSVC`, `HistGradientBoostingClassifier`,
+`HistGradientBoostingRegressor` and `CalibratedClassifier` (which stores its base estimator too). Loading checks that the stored weights are consistent and throws
 `SwiftMLError.invalidInput` otherwise. `modelState()` and `init(modelState:)` expose the same state as `Codable`
-values (`MLPClassifierModelState`, `MLPRegressorModelState`, `OneVsRestModelState`).
+values (for example `MLPClassifierModelState`, `HistGradientBoostingClassifierModelState` or
+`CalibratedClassifierModelState`).
 
 ```swift
 let ovr = OneVsRestClassifier(numClasses: 3)

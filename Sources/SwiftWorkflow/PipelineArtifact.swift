@@ -33,7 +33,8 @@ public struct PipelineArtifact: Codable, Sendable {
 
     /// Captures a fitted classification pipeline.
     /// - Parameter pipeline: A fitted pipeline whose steps and classifier are persistable.
-    /// - Throws: `SwiftMLError.notFitted` or `SwiftMLError.unsupportedOperation` naming the unsupported part.
+    /// - Throws: `PreprocessingError.fitNotCalled` or `PreprocessingError.unsupportedOperation` for a step, and
+    ///   `SwiftMLError.notFitted` or `SwiftMLError.unsupportedOperation` for the estimator, naming the unsupported part.
     public init(classificationPipeline pipeline: ClassificationPipeline) async throws {
         self.formatVersion = Self.currentFormatVersion
         self.kind = .classification
@@ -45,7 +46,8 @@ public struct PipelineArtifact: Codable, Sendable {
 
     /// Captures a fitted regression pipeline.
     /// - Parameter pipeline: A fitted pipeline whose steps and regressor are persistable.
-    /// - Throws: `SwiftMLError.notFitted` or `SwiftMLError.unsupportedOperation` naming the unsupported part.
+    /// - Throws: `PreprocessingError.fitNotCalled` or `PreprocessingError.unsupportedOperation` for a step, and
+    ///   `SwiftMLError.notFitted` or `SwiftMLError.unsupportedOperation` for the estimator, naming the unsupported part.
     public init(regressionPipeline pipeline: RegressionPipeline) async throws {
         self.formatVersion = Self.currentFormatVersion
         self.kind = .regression
@@ -109,7 +111,7 @@ public struct PipelineArtifact: Codable, Sendable {
 extension ClassificationPipeline {
     /// Saves the fitted pipeline as a versioned ``PipelineArtifact`` JSON file.
     /// - Parameter url: Destination file.
-    /// - Throws: `SwiftMLError.notFitted`, `SwiftMLError.unsupportedOperation`, or I/O errors.
+    /// - Throws: `PreprocessingError` or `SwiftMLError` for an unfitted or unsupported step or estimator, or I/O errors.
     public func save(to url: URL) async throws {
         try await PipelineArtifact(classificationPipeline: self).write(to: url)
     }
@@ -126,7 +128,7 @@ extension ClassificationPipeline {
 extension RegressionPipeline {
     /// Saves the fitted pipeline as a versioned ``PipelineArtifact`` JSON file.
     /// - Parameter url: Destination file.
-    /// - Throws: `SwiftMLError.notFitted`, `SwiftMLError.unsupportedOperation`, or I/O errors.
+    /// - Throws: `PreprocessingError` or `SwiftMLError` for an unfitted or unsupported step or estimator, or I/O errors.
     public func save(to url: URL) async throws {
         try await PipelineArtifact(regressionPipeline: self).write(to: url)
     }

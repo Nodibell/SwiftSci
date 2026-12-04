@@ -45,3 +45,37 @@ struct NaiveBayesPersistenceTests {
         #expect(throws: (any Error).self) { try NaiveBayesClassifier.load(from: url) }
     }
 }
+
+/// 3.16: `ComplementNaiveBayesClassifier` survives save/load and `predict` returns class labels.
+@Suite("Complement Naive Bayes persistence and labels")
+struct ComplementNaiveBayesPersistenceTests {
+    let features: [[Double]] = [[3, 0, 1], [2, 1, 0], [0, 3, 1], [1, 2, 0], [0, 0, 4], [1, 0, 3]]
+
+    @Test("predict returns the fitted class labels", arguments: [[0.0, 1, 2], [1.0, 3, 7]])
+    func predictsLabels(_ labels: [Double]) async throws {
+        let targets = [labels[0], labels[0], labels[1], labels[1], labels[2], labels[2]]
+        let model = ComplementNaiveBayesClassifier()
+        try await model.fit(features: features, targets: targets)
+        #expect(try await model.predict(features: features) == targets.map { Int($0) })
+    }
+
+    @Test("Round-trip keeps probabilities and labels; bad states are rejected")
+    func roundTrip() async throws {
+        let model = ComplementNaiveBayesClassifier(alpha: 0.5)
+        try await model.fit(features: features, targets: [1, 1, 3, 3, 7, 7])
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("cnb-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await model.save(to: url)
+        let loaded = try ComplementNaiveBayesClassifier.load(from: url)
+        let a = try await loaded.predictProbability(features: features)
+        let b = try await model.predictProbability(features: features)
+        #expect(zip(a, b).allSatisfy { zip($0, $1).allSatisfy { abs($0 - $1) < 1e-12 } })
+        #expect(try await loaded.predict(features: features) == (try await model.predict(features: features)))
+        #expect(try await loaded.modelState() == (try await model.modelState()))
+        await #expect(throws: SwiftMLError.self) { try await ComplementNaiveBayesClassifier().save(to: url) }
+        #expect(throws: SwiftMLError.self) {
+            try ComplementNaiveBayesClassifier(modelState: ComplementNaiveBayesModelState(
+                alpha: 1, classes: [0, 1], featureWeights: [[0.1, 0.2]]))
+        }
+    }
+}

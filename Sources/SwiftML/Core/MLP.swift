@@ -133,7 +133,7 @@ public actor MLPClassifier: ClassifierEstimator {
 
     /// Restores a fitted classifier from ``MLPClassifierModelState``; it predicts without retraining.
     /// - Parameters:
-    ///   - modelState: State from ``modelState()`` or ``load(from:)``.
+    ///   - state: State from ``modelState()`` or ``load(from:)``.
     ///   - requestedDevice: Preferred execution device for later training.
     /// - Throws: `SwiftMLError.invalidInput` if the layers or classes are inconsistent.
     public init(modelState state: MLPClassifierModelState, requestedDevice: ExecutionDevice = .auto) throws {
@@ -417,7 +417,7 @@ public actor MLPRegressor: RegressorEstimator {
 
     /// Restores a fitted regressor from ``MLPRegressorModelState``; it predicts without retraining.
     /// - Parameters:
-    ///   - modelState: State from ``modelState()`` or ``load(from:)``.
+    ///   - state: State from ``modelState()`` or ``load(from:)``.
     ///   - requestedDevice: Preferred execution device for later training.
     /// - Throws: `SwiftMLError.invalidInput` if the layers are inconsistent.
     public init(modelState state: MLPRegressorModelState, requestedDevice: ExecutionDevice = .auto) throws {

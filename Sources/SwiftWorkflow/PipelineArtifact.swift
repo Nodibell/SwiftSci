@@ -1,17 +1,17 @@
 import Foundation
 import SwiftML
 
-/// A versioned, self-describing file format for fitted ``ClassificationPipeline`` and ``RegressionPipeline``
-/// values: preprocessing steps (``TransformerState``) plus the final estimator (``EstimatorModelState``).
+/// A versioned, self-describing file format for fitted `ClassificationPipeline` and `RegressionPipeline`
+/// values: preprocessing steps (`TransformerState`) plus the final estimator (`EstimatorModelState`).
 ///
 /// A restored pipeline predicts exactly like the original without refitting. Files are JSON; ``formatVersion``
 /// is checked on load so later versions can migrate older files.
 public struct PipelineArtifact: Codable, Sendable {
     /// Whether the pipeline ends in a classifier or a regressor.
     public enum Kind: String, Codable, Sendable {
-        /// A ``ClassificationPipeline``.
+        /// A `ClassificationPipeline`.
         case classification
-        /// A ``RegressionPipeline``.
+        /// A `RegressionPipeline`.
         case regression
     }
 

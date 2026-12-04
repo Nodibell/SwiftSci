@@ -39,8 +39,10 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
 
     /// Loads an image-folder split (`<directory>/<class name>/<image>`), the layout Ultralytics and torchvision use.
     ///
-    /// Class names are the subdirectory names sorted alphabetically; files are sorted by path.
-    /// - Throws: `VisionError.invalidInput` if the directory has no class subdirectories.
+    /// Class names are the subdirectory names sorted alphabetically; files are sorted by path. Every class
+    /// subdirectory must contain at least one image (searched recursively), as torchvision's `ImageFolder` requires.
+    /// - Throws: `VisionError.invalidInput` if the directory has no class subdirectories, if a class subdirectory has
+    ///   no images, or if the directory is a YOLO detection split (`images/` and `labels/`) rather than an image folder.
     public init(directory: URL) throws {
         let fm = FileManager.default
         let entries = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
@@ -50,15 +52,28 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
         guard !classDirs.isEmpty else {
             throw VisionError.invalidInput("No class subdirectories in \(directory.path)")
         }
+        let names = classDirs.map(\.lastPathComponent)
+        if Set(names) == ["images", "labels"] {
+            throw VisionError.invalidInput(
+                "\(directory.path) is a YOLO detection split (images/ and labels/), not a classification image folder "
+                + "(<class name>/<image>). Train a YOLOv8Detector on [YOLODatasetSample], or crop the labeled boxes into class folders.")
+        }
         var samples: [Sample] = []
+        var empty: [String] = []
         for (label, dir) in classDirs.enumerated() {
             let files = (fm.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])?
                 .compactMap { $0 as? URL } ?? [])
                 .filter { Self.imageExtensions.contains($0.pathExtension.lowercased()) }
                 .sorted { $0.path < $1.path }
+            if files.isEmpty { empty.append(dir.lastPathComponent) }
             samples += files.map { Sample(url: $0, label: label) }
         }
-        try self.init(classNames: classDirs.map(\.lastPathComponent), samples: samples)
+        guard empty.isEmpty else {
+            throw VisionError.invalidInput(
+                "Class folder\(empty.count == 1 ? "" : "s") \(empty.joined(separator: ", ")) in \(directory.path) "
+                + "contain\(empty.count == 1 ? "s" : "") no images (\(Self.imageExtensions.sorted().joined(separator: ", ")))")
+        }
+        try self.init(classNames: names, samples: samples)
     }
 }
 

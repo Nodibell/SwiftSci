@@ -164,6 +164,57 @@ struct YOLOClassificationTrainingTests {
     }
 }
 
+@Suite("YOLO classification image folders (G-068)")
+struct YOLOClassificationFolderTests {
+    private func writePNG(_ dir: URL, _ name: String) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let png = try #require(ImageDataset(width: 4, height: 4, channels: 3,
+                                            data: [Double](repeating: 0.5, count: 48)).toPNGData())
+        try png.write(to: dir.appendingPathComponent(name))
+    }
+
+    private func message(_ body: () throws -> Void) -> String? {
+        do { try body(); return nil } catch let VisionError.invalidInput(text) { return text } catch { return "\(error)" }
+    }
+
+    @Test("A YOLO detection split is rejected instead of becoming classes 'images' and 'labels'")
+    func detectionLayout() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-g068-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writePNG(root.appendingPathComponent("images"), "0.png")
+        let labels = root.appendingPathComponent("labels")
+        try FileManager.default.createDirectory(at: labels, withIntermediateDirectories: true)
+        try "0 0.5 0.5 0.2 0.2\n".write(to: labels.appendingPathComponent("0.txt"), atomically: true, encoding: .utf8)
+        let text = message { _ = try YOLOClassificationDataset(directory: root) }
+        #expect(text?.contains("YOLO detection split") == true)
+    }
+
+    @Test("Class folders without images are named in the error")
+    func emptyClassFolders() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-g068-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writePNG(root.appendingPathComponent("happy"), "0.png")
+        let notes = root.appendingPathComponent("notes")
+        try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
+        try "x".write(to: notes.appendingPathComponent("readme.txt"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("sad"), withIntermediateDirectories: true)
+        let text = message { _ = try YOLOClassificationDataset(directory: root) }
+        #expect(text?.contains("notes, sad") == true)
+        #expect(text?.contains("happy") == false)
+    }
+
+    @Test("Images in nested subfolders still count for their class")
+    func nestedImages() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-g068-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writePNG(root.appendingPathComponent("a").appendingPathComponent("batch1"), "0.png")
+        try writePNG(root.appendingPathComponent("b"), "1.png")
+        let dataset = try YOLOClassificationDataset(directory: root)
+        #expect(dataset.classNames == ["a", "b"])
+        #expect(dataset.samples.map(\.label) == [0, 1])
+    }
+}
+
 @Suite("YOLO training progress and memory (G-062, G-063)")
 struct YOLOTrainingProgressTests {
     @Test("Classifier training reports every batch with running loss, throughput and memory")

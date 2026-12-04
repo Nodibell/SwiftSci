@@ -46,6 +46,9 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
         task == .detect ? .detection(size, architecture: architecture) : .classification(size, architecture: architecture)
     }
 
+    /// Model name in Ultralytics style, e.g. `YOLO11n` for detection or `YOLOv8s-cls` for classification.
+    public var modelName: String { scale.displayName + (task == .classify ? "-cls" : "") }
+
     /// Reads the description from an `.onnx` or `.safetensors` checkpoint without building a model.
     /// - Throws: `VisionError.invalidInput` if the file cannot be read or is not a recognizable YOLOv8 checkpoint.
     public static func read(contentsOf url: URL) throws -> YOLOCheckpointInfo {

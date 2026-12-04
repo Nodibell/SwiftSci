@@ -138,8 +138,11 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     /// Ultralytics layer index of the classification head (`model.9` for YOLOv8, `model.10` for YOLO11).
     var classificationHeadIndex: Int { architecture == .yolo11 ? 10 : 9 }
 
-    /// Display name, e.g. `YOLOv8n` or `YOLO11s`.
-    var displayName: String { (architecture == .yolo11 ? "YOLO11" : "YOLOv8") + size.rawValue }
+    /// Architecture family and size, e.g. `YOLOv8n` or `YOLO11s`.
+    ///
+    /// Detection and classification models of the same family and size share a name here; use
+    /// ``YOLOv8Classifier/modelName`` or ``YOLOCheckpointInfo/modelName`` for the `-cls` suffix.
+    public var displayName: String { (architecture == .yolo11 ? "YOLO11" : "YOLOv8") + size.rawValue }
 
     /// Classification scales from Ultralytics `yolov8-cls.yaml`.
     public static func classification(_ size: YOLOv8Size) -> YOLOv8Scale {

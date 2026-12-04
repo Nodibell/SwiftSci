@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [3.16.1] - 2026-12-04
 
+### Added
+
+- **Public YOLO model names (`SwiftVision`, `G-069`)**: `YOLOv8Scale.displayName` is public (`YOLOv8n`, `YOLO11s`). `YOLOv8Detector.modelName`, `YOLOv8Classifier.modelName` and `YOLOCheckpointInfo.modelName` add the task, so classifiers read `YOLOv8n-cls` / `YOLO11s-cls`.
+
 ### Fixed
 
 - **`YOLOClassificationDataset(directory:)` rejects folders that are not image-folder classes (`SwiftVision`, `G-068`)**: every subdirectory used to become a class, so a YOLO detection split opened as a classification dataset trained on two classes, `images` and `labels`. A directory holding exactly `images/` and `labels/` now throws `VisionError.invalidInput` naming the detection layout, and class folders with no images throw an error that lists them, as torchvision's `ImageFolder` does. Images in nested subfolders still count for their class.

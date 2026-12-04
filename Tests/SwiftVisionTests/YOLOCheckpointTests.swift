@@ -280,3 +280,19 @@ extension YOLOv8Detector {
         return self
     }
 }
+
+@Suite("YOLO model names (G-069)")
+struct YOLOModelNameTests {
+    @Test("Scales, models and checkpoint descriptions report Ultralytics-style names")
+    func names() {
+        #expect(YOLOv8Scale.detection(.n).displayName == "YOLOv8n")
+        #expect(YOLOv8Scale.detection(.s, architecture: .yolo11).displayName == "YOLO11s")
+        #expect(YOLOv8Scale.classification(.x, architecture: .yolo11).displayName == "YOLO11x")
+        #expect(YOLOv8Detector(scale: .detection(.n, architecture: .yolo11)).modelName == "YOLO11n")
+        #expect(YOLOv8Classifier(scale: .classification(.m), numClasses: 2, imageSize: 32).modelName == "YOLOv8m-cls")
+        let detect = YOLOCheckpointInfo(task: .detect, size: .l, classLabels: [], imageSize: nil, architecture: .yolo11)
+        let classify = YOLOCheckpointInfo(task: .classify, size: .s, classLabels: [], imageSize: nil)
+        #expect(detect.modelName == "YOLO11l")
+        #expect(classify.modelName == "YOLOv8s-cls")
+    }
+}

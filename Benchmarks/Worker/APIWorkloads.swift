@@ -95,12 +95,13 @@ extension Worker {
     try await model.fit(features: input.features, targets: input.targets)
     let classes = await model.classes
     let probabilities = try await model.predictProbability(features: input.query)
-    let indices = try await model.predict(features: input.query)
+    // `predict` returns class labels (SwiftSci 3.16+); the fixture records sorted-class indices.
+    let labels = try await model.predict(features: input.query)
+    let indices = labels.compactMap { label in classes.firstIndex(of: Double(label)) }
     guard !classes.isEmpty, classes == Array(Set(input.targets)).sorted(),
       probabilities.count == input.query.count,
       probabilities.allSatisfy({ $0.count == classes.count }),
-      indices.count == input.query.count,
-      indices.allSatisfy({ classes.indices.contains($0) })
+      labels.count == input.query.count, indices.count == labels.count
     else { throw BenchmarkFailure("Missing or invalid Naive Bayes result dimensions") }
     return .values(classes + probabilities.flatMap { $0 } + indices.map(Double.init))
   }

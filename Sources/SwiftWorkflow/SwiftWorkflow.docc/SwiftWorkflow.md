@@ -55,6 +55,10 @@ let predictions = try await loadedWorkflow.predict(heldOutBatch.features)
 ### Workflows
 - ``PCAClassificationWorkflow``
 
+### Persistence and export
+- ``PipelineArtifact``
+- <doc:PipelinePersistenceAndCoreML>
+
 ### Model selection
 - ``PipelineCrossValidation``
 - ``PipelineCandidate``

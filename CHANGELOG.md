@@ -4,6 +4,48 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.16.0] - 2026-12-04
+
+### Added
+
+- **YOLO11 detection and classification (`SwiftVision`)**: `YOLOv8Detector` and `YOLOv8Classifier` run Ultralytics YOLO11 (`yolo11{n,s,m,l,x}` and `-cls`) when created with a YOLO11 scale, `YOLOv8Scale.detection(_:architecture:)` / `classification(_:architecture:)` with `YOLOArchitecture.yolo11`. New blocks are `C3kBlock`, `YOLOAttention`, `PSABlock`, and `C2PSABlock`. `C2fBlock` builds YOLO11 `C3k2`, and the detection head's class branch gains depthwise `ConvBlock`s (`YOLOHead.cv3_*_dw`). `ConvBlock.init(cIn:cOut:k:s:p:g:activates:)` adds convolutions without SiLU. Every size has exactly the Ultralytics parameter count (`2,624,080` for `yolo11n`, `2,812,104` for `yolo11n-cls`). Ultralytics ONNX exports and converted `.pt` state dicts load with the same validation as YOLOv8. Training, `loadPretrainedWeights(contentsOf:)`, `saveWeights(to:)`, and checkpoints work for both families. ONNX and Core ML export express attention with `MatMul`, `Softmax`, and grouped convolutions. `YOLODetector` and `YOLOClassifier` are version-neutral aliases.
+- **Checkpoint architecture (`SwiftVision`)**: `YOLOCheckpointInfo.architecture` and `YOLOCheckpointInfo.scale` come from `architecture` metadata or YOLO11-only layers. `YOLOv8Detector.load(contentsOf:)` and `YOLOv8Classifier.load(contentsOf:)` build the matching architecture. SwiftSci checkpoints and exports record `architecture` and `size`.
+- **Multiclass one-vs-rest ROC and PR metrics (`SwiftOptimize`)**:
+  - `Metrics.rocCurve(yTrue:probabilities:classIndex:classes:)` and `prCurve(...)`.
+  - `rocAUCPerClass` and `averagePrecisionPerClass`, which return `NaN` for classes without positives or negatives.
+  - `rocAUC(yTrue:probabilities:classes:average:)` and `averagePrecision(...)` with `MulticlassAveraging` (`macro`, `weighted`, `micro`). Macro and weighted averages skip classes whose score is undefined.
+
+  Results equal scikit-learn's `roc_auc_score(multi_class="ovr")` and `average_precision_score` on `label_binarize` targets within `1e-12`. Columns follow the sorted class labels, the same order as every SwiftSci `predictProbability`.
+- **Complete model persistence (`SwiftML`, `SwiftNLP`, `G-067`)**:
+  - New model states: `MLPClassifierModelState`, `MLPRegressorModelState`, `OneVsRestModelState`, and `NaiveBayesModelState`.
+  - Each type gets `modelState()`, `init(modelState:)`, `save(to:)`, and `load(from:)`.
+  - Restored models predict without retraining and match the original within `1e-12`. Inconsistent weights throw `SwiftMLError.invalidInput`.
+- **Fitted pipeline persistence (`SwiftWorkflow`)**: `PipelineArtifact` is a versioned JSON format (`formatVersion` 1) for fitted `ClassificationPipeline` and `RegressionPipeline` values, with `save(to:)` and `load(from:)` on both. `TransformerState` (`SwiftPreprocessing`) and `EstimatorModelState` (`SwiftML`) capture the fitted steps and estimators. `MinMaxScaler` and `RobustScaler` gain restoring initializers, and pipelines gain restoring initializers plus `fittedFeatureNames` / `preparedFeatureNames`.
+- **Pipeline Core ML export (`SwiftML`)**: `ClassificationPipeline` and `RegressionPipeline` conform to `CoreMLExportable`. Each exports one `PipelineClassifier` / `PipelineRegressor` whose `Scaler` and `Imputer` stages precede a logistic regression, one-vs-rest, decision tree, or random forest classifier, or a linear, tree, random forest, or gradient-boosted regressor. MLP estimators and `Normalizer` throw `SwiftMLError.unsupportedOperation`. Compiled models match SwiftSci predictions within `1e-6` on continuous inputs. Core ML's `Scaler` multiplies by a reciprocal, so a value exactly on a tree split may fall on the other side.
+- **LLM memory harness (`Benchmarks/LLMMemory`)**: reproducible peak-memory measurement of `TransformerDecoder` loading and cached decoding on synthetic checkpoints.
+
+### Fixed
+
+- **Ultralytics classification state dicts load with the right BatchNorm epsilon (`SwiftVision`)**: Ultralytics classification models use BatchNorm epsilon `1e-5`, while SwiftSci `ConvBlock`s use `1e-3`. SafeTensors converted from `-cls` `.pt` files therefore gave probabilities up to `0.01` away from the ONNX export of the same model. The loader now folds the source epsilon into the running variances (`bn_eps` metadata, written by `Benchmarks/Python/yolo_checkpoint_to_safetensors.py`, defaulting to `1e-5` for classification). Agreement is now within `2e-6`. ONNX exports were not affected.
+
+### Changed behavior
+
+- **`LogisticRegression` rejects targets outside `[0, 1]`** and **`LinearSVC` rejects more than two distinct targets**. Both throw `SwiftMLError.invalidInput` pointing to `OneVsRestClassifier`, where they previously trained a meaningless binary model.
+- **`NaiveBayesClassifier.predict` returns class labels** (values from `classes`) instead of column indices. Results differ only when the labels are not `0, 1, …, k−1`.
+
+### Performance
+
+- **Generation and loading memory measured (`G-056`, `G-057`)**: against `3.14.0` on AC power (Apple M4 Pro, `Benchmarks/LLMMemory`, three runs per cell):
+  - Loading a 131,072-token RoPE model drops its MLX peak from `2,272 MB` to `224 MB` and its process footprint from `2,432 MB` to `230 MB`.
+  - 2,048 cached decode steps drop the process footprint peak from `17.5 GB` to `0.89 GB`; MLX's buffer cache no longer fills with one stale buffer per step. Throughput rises from `200–239` to `499–502` tokens/s.
+
+### Verification
+
+- **YOLO11 against Ultralytics**:
+  - Real-weight parity on `yolo11n` and `yolo11n-cls`: detections, boxes, and scores, and the classifier's top-1 and probabilities, match Ultralytics' own pipeline (`YOLOReferenceParityTests`, `YOLOClassifierReferenceParityTests`).
+  - SwiftSci's ONNX re-export of `yolo11n` / `yolo11n-cls` is bit-identical to Ultralytics' export under onnxruntime 1.32 (max difference `0.0`).
+  - Fine-tuning `yolo11n`: on 2,000 COCO car images (10 epochs, batch 16, 640 px, AC power), SwiftSci scores mAP@50 `0.645` / mAP@50:95 `0.426` against Ultralytics' own fine-tune at `0.644` / `0.422`, both measured with Ultralytics `val` on the exported ONNX models. Training takes about `77 s` per epoch in SwiftSci and `78 s` in Ultralytics (MPS) on the same Mac.
+
 ## [3.15.1] - 2026-12-03
 
 ### Added

@@ -127,8 +127,10 @@ struct YOLOClassificationTrainingTests {
         #expect(train.classNames == ["blue", "red"])
         #expect(train.samples.count == 24)
 
-        MLXRandom.seed(0)
-        let classifier = YOLOv8Classifier(scale: .classification(.n), classLabels: train.classNames, imageSize: 32)
+        // Task-local random state: the global MLX state is shared with tests running in parallel.
+        let classifier = withRandomState(MLXRandom.RandomState(seed: 0)) {
+            YOLOv8Classifier(scale: .classification(.n), classLabels: train.classNames, imageSize: 32)
+        }
         // From scratch, BatchNorm running statistics (momentum 0.03) need ~100 steps to settle.
         var configuration = YOLOClassificationTrainingConfiguration(epochs: 16, batchSize: 4, workers: 4)
         configuration.optimization.optimizer = .adamW
@@ -137,7 +139,9 @@ struct YOLOClassificationTrainingTests {
         configuration.optimization.warmupEpochs = 1
         configuration.augmentation.hue = 0   // hue is the signal
         let epochs = LockedReports()
-        let report = try await classifier.train(on: train, validation: val, configuration: configuration) { epochs.add($0) }
+        let report = try await withRandomState(MLXRandom.RandomState(seed: 1)) {
+            try await classifier.train(on: train, validation: val, configuration: configuration) { epochs.add($0) }
+        }
         #expect(report.epochs.count == 16)
         #expect(epochs.values.map(\.epoch) == Array(1...16))
         #expect(report.epochs.last!.trainingLoss < report.epochs.first!.trainingLoss)

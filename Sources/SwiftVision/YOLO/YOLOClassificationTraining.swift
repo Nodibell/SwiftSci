@@ -56,7 +56,8 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
         if Set(names) == ["images", "labels"] {
             throw VisionError.invalidInput(
                 "\(directory.path) is a YOLO detection split (images/ and labels/), not a classification image folder "
-                + "(<class name>/<image>). Train a YOLOv8Detector on [YOLODatasetSample], or crop the labeled boxes into class folders.")
+                + "(<class name>/<image>). Train a YOLOv8Detector on [YOLODatasetSample], or crop the labeled boxes into class "
+                + "folders with YOLOClassificationDataset(croppingDetectionSamples:into:).")
         }
         var samples: [Sample] = []
         var empty: [String] = []

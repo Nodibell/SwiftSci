@@ -636,6 +636,31 @@ Peak memory measured against `3.14.0` on AC power with `Benchmarks/LLMMemory`; s
 - Close **G-059** (read YOLO checkpoint image size and class names).
 - Close **G-060** (YOLO inference image size).
 
+#### Phase 0 — Honest Code Audit
+
+Before any 4.0 code changes, audit the whole codebase for compromises: places where the code, its documentation or its release history do less than they claim. 4.0 is the one release where breaking fixes are allowed, so the findings feed Phase 3. The audit only records findings; fixes are planned from it.
+
+1. **Semver and API evolution.**
+   - New public API shipped in patch releases: `Metrics.averagePrecision` in 3.15.1; `YOLOClassificationDataset(croppingDetectionSamples:into:)` and `modelName` in 3.16.1.
+   - Public enums that clients may switch over exhaustively, such as `AutoMLStrategy`. Without library evolution, adding a case is source-breaking.
+   - Write down a release policy for what may go into a patch, a minor and a major version, and decide which enums become extensible structs in 4.0.
+2. **Features narrower than their names.**
+   - `AutoML` only selects among fixed baseline models; hyperparameter search is "intentionally not offered yet".
+   - `YOLOv8*` type names also cover YOLO11.
+   - Every other API whose documentation says "not yet", "only" or "approximation".
+3. **Documentation versus code.** Check every "every", "all", "exact" and "equal to scikit-learn / Ultralytics" claim against code and tests. Resolve the *Correction* notes in this file.
+4. **Silent failure paths.**
+   - `try?` that turns I/O errors into empty results, for example directory listings.
+   - `fatalError`, force unwraps, `@unchecked Sendable`, and preconditions reachable from public input.
+5. **Known failures and gaps.**
+   - Untriaged benchmark conformance failures from the 3.16 follow-up: Core ML probabilities and `LinearSVC` NaN weights.
+   - `known-failures` in `Benchmarks/Specs` (pandas NIST Wampler).
+   - Open gaps in Saura's `SWIFTSCI_GAPS.md`.
+6. **Platform compromises.** The 28 whole-file `#if os(macOS)` guards, `#available` checks, and macOS-only behavior without a CPU fallback. This feeds Phase 2.
+7. **Deprecations and leftovers.** 3.x deprecated parameters, duplicated code paths, `TODO` / `FIXME` markers, and test-only workarounds such as long timeouts or skipped tests.
+
+**Output:** `Documentation/Audit/4.0.0.md`. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
+
 #### Phase 1 — Spike
 
 1. Build for `generic/platform=iOS` and the iOS / visionOS simulators; record every compile error.
@@ -660,7 +685,8 @@ Peak memory measured against `3.14.0` on AC power with `Benchmarks/LLMMemory`; s
 2. Typed resource-limit errors (memory, model size, input size).
 3. Sandbox-friendly, security-scoped file access for all readers and writers.
 4. Adaptive `SwiftVisualization` views for compact and regular size classes.
-5. Migration guide **3.x → 4.0**.
+5. Breaking fixes chosen in the Phase 0 audit, such as extensible option types instead of closed public enums.
+6. Migration guide **3.x → 4.0**.
 
 #### Phase 4 — Mobile Features
 

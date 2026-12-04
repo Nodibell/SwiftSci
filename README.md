@@ -1,4 +1,4 @@
-# SwiftSci 3.16.0
+# SwiftSci 3.16.1
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
@@ -29,7 +29,7 @@ Add SwiftSci to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.16.0")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.16.1")
 ]
 ```
 
@@ -117,6 +117,10 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 | **`SwiftWorkflow`** | End-to-end persisted preprocessing, PCA, and classification pipelines (`PCAClassificationWorkflow`) with versioned JSON artifact serialization and strict feature schema validation, plus leakage-safe cross-validated model selection (`PipelineCrossValidation`). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftworkflow/) |
 
 ---
+
+## What’s new in v3.16.1
+
+- **YOLO classification folders are checked (`SwiftVision`, `G-068`)**: `YOLOClassificationDataset(directory:)` throws for a YOLO detection split (`images/` and `labels/`) and for class folders without images, where it previously trained on classes such as `images` and `labels`.
 
 ## What’s new in v3.16.0
 

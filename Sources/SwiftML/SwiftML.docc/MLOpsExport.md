@@ -99,6 +99,18 @@ try CoreMLExporter.writeMLPackage(
 )
 ```
 
+Since v3.16.0 a fitted `ClassificationPipeline` or `RegressionPipeline` builds this chain itself: `writeCoreML(to:featureNames:outputName:)` exports its `Imputer` and `Scaler` steps and its estimator as one `PipelineClassifier` or `PipelineRegressor`:
+
+```swift
+let pipeline = ClassificationPipeline(transformers: [StandardScaler()],
+                                      estimator: RandomForestClassifier(nEstimators: 20, maxDepth: 6))
+try await pipeline.fit(features: [[-1.2, 0.4], [0.8, -0.3], [1.5, 1.1], [-0.4, -1.0]], targets: [0, 1, 1, 0])
+try await pipeline.writeCoreML(to: URL(fileURLWithPath: "/path/to/Pipeline.mlmodel"),
+                               featureNames: ["age", "income"], outputName: "approved")
+```
+
+MLP estimators and `Normalizer` steps throw `SwiftMLError.unsupportedOperation`. To keep the fitted pipeline itself, use `save(to:)` from `SwiftWorkflow`.
+
 ### Loading in Client Applications
 
 Exported `.mlmodel` and `.mlpackage` files can be compiled and loaded dynamically using Apple's `CoreML` framework:
@@ -131,6 +143,25 @@ let onnxData = ONNXExporter.exportBinaryONNX(
 )
 
 try onnxData.write(to: URL(fileURLWithPath: "model.onnx"))
+```
+
+## 3. Saving Fitted Models (`save(to:)` / `load(from:)`)
+
+Every SwiftML estimator saves its fitted state as JSON and reloads it without retraining: linear and logistic
+regression, decision trees, random forests and gradient-boosted trees, and since v3.16.0 `MLPClassifier`,
+`MLPRegressor`, `OneVsRestClassifier`, `LinearSVC`, `HistGradientBoostingClassifier`,
+`HistGradientBoostingRegressor` and `CalibratedClassifier` (which stores its base estimator too). Loading checks that the stored weights are consistent and throws
+`SwiftMLError.invalidInput` otherwise. `modelState()` and `init(modelState:)` expose the same state as `Codable`
+values (for example `MLPClassifierModelState`, `HistGradientBoostingClassifierModelState` or
+`CalibratedClassifierModelState`).
+
+```swift
+let ovr = OneVsRestClassifier(numClasses: 3)
+try await ovr.fit(features: X_train, targets: y_train)
+let url = URL(fileURLWithPath: "ovr.json")
+try await ovr.save(to: url)
+let restored = try OneVsRestClassifier.load(from: url)
+let labels = try await restored.predict(features: X_test)
 ```
 
 ## Topics

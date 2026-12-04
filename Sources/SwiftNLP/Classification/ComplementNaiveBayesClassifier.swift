@@ -2,6 +2,27 @@ import Foundation
 import SwiftML
 import Accelerate
 
+/// Serialized state of a fitted ``ComplementNaiveBayesClassifier``.
+public struct ComplementNaiveBayesModelState: Codable, Sendable, Equatable {
+    /// Additive Laplace smoothing.
+    public let alpha: Double
+    /// Sorted class labels; probability column `j` belongs to `classes[j]`.
+    public let classes: [Double]
+    /// Per-class complement feature weights `[classes.count][featureCount]`, in `classes` order.
+    public let featureWeights: [[Double]]
+
+    /// Creates a serialized Complement Naive Bayes state.
+    /// - Parameters:
+    ///   - alpha: Additive Laplace smoothing.
+    ///   - classes: Sorted class labels.
+    ///   - featureWeights: Per-class complement feature weights.
+    public init(alpha: Double, classes: [Double], featureWeights: [[Double]]) {
+        self.alpha = alpha
+        self.classes = classes
+        self.featureWeights = featureWeights
+    }
+}
+
 /// Complement Naive Bayes classifier designed for imbalanced text datasets, conforming to `ClassifierEstimator`.
 public actor ComplementNaiveBayesClassifier: ClassifierEstimator {
     /// Additive Laplace smoothing hyperparameter.
@@ -17,6 +38,49 @@ public actor ComplementNaiveBayesClassifier: ClassifierEstimator {
     /// - Parameter alpha: Additive Laplace smoothing hyperparameter. Defaults to 1.0.
     public init(alpha: Double = 1.0) {
         self.alpha = max(0.0, alpha)
+    }
+
+    /// Restores a fitted classifier from ``ComplementNaiveBayesModelState``; it predicts without retraining.
+    /// - Parameter state: State from ``modelState()`` or ``load(from:)``.
+    /// - Throws: `SwiftMLError.invalidInput` if the classes or weights are inconsistent.
+    public init(modelState state: ComplementNaiveBayesModelState) throws {
+        let width = state.featureWeights.first?.count ?? 0
+        guard !state.classes.isEmpty, state.alpha >= 0, state.alpha.isFinite,
+              state.classes.allSatisfy(\.isFinite), state.classes == state.classes.sorted(),
+              Set(state.classes).count == state.classes.count,
+              state.featureWeights.count == state.classes.count, width > 0,
+              state.featureWeights.allSatisfy({ $0.count == width && $0.allSatisfy { !$0.isNaN } }) else {
+            throw SwiftMLError.invalidInput("Complement Naive Bayes state has inconsistent classes or weights")
+        }
+        self.alpha = state.alpha
+        self.classes = state.classes
+        self.featureWeights = Dictionary(uniqueKeysWithValues: zip(state.classes, state.featureWeights))
+        self.isFitted = true
+    }
+
+    /// Returns the fitted state for persistence.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted.
+    /// - Returns: Smoothing, classes and per-class complement feature weights.
+    public func modelState() throws -> ComplementNaiveBayesModelState {
+        guard isFitted, !classes.isEmpty else { throw SwiftMLError.notFitted }
+        return ComplementNaiveBayesModelState(alpha: alpha, classes: classes,
+                                              featureWeights: classes.map { featureWeights[$0] ?? [] })
+    }
+
+    /// Saves the fitted classifier as JSON (``ComplementNaiveBayesModelState``).
+    /// - Parameter url: Target file `URL`.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
+    public func save(to url: URL) async throws {
+        try JSONEncoder().encode(try modelState()).write(to: url, options: .atomic)
+    }
+
+    /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
+    /// - Parameter url: Source file `URL`.
+    /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for an inconsistent state.
+    /// - Returns: A fitted ``ComplementNaiveBayesClassifier``.
+    public static func load(from url: URL) throws -> ComplementNaiveBayesClassifier {
+        try ComplementNaiveBayesClassifier(
+            modelState: JSONDecoder().decode(ComplementNaiveBayesModelState.self, from: Data(contentsOf: url)))
     }
 
     /// Fits Complement Naive Bayes on count matrix X and class target array y.
@@ -89,14 +153,15 @@ public actor ComplementNaiveBayesClassifier: ClassifierEstimator {
         self.isFitted = true
     }
 
-    /// Predicts target class integer indices for a feature matrix.
+    /// Predicts class labels (values from ``classes``) for a feature matrix.
     /// - Parameters:
     ///   - features: 2D array of input feature vectors of shape `[N, P]`.
     /// - Throws: `SwiftMLError` or `NLPError` if vocabulary is uninitialized, files are unreadable, or models fail.
-    /// - Returns: Array of predicted discrete class labels for input observations.
+    /// - Returns: Array of predicted class labels for input observations.
     public func predict(features: [[Double]]) async throws -> [Int] {
         let probs = try await predictProbability(features: features)
-        return probs.map { $0.argmax() }
+        let fittedClasses = classes
+        return probs.map { Int(fittedClasses[$0.argmax()]) }
     }
 
     /// Predicts normalized probability scores for each class.

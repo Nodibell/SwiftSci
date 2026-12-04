@@ -1,6 +1,6 @@
 # 🗺️ SwiftSci Architectural Roadmap (v1.0 – v4.0)
 
-> **How to read this file.** The version sections below are a historical record of what each release set out to deliver. Some items were later changed, narrowed or replaced; where an item no longer matches the code, it carries a *Correction* note verified against `v3.15.1`. The 3.16.0 and 4.0.0 sections are plans, not shipped work. The [changelog](../CHANGELOG.md) is the authoritative record of what shipped, and the API reference is at <https://nodibell.github.io/SwiftSci/>. The detailed per-release implementation plans linked in earlier versions of this file are not kept in the repository.
+> **How to read this file.** The version sections below are a historical record of what each release set out to deliver. Some items were later changed, narrowed or replaced; where an item no longer matches the code, it carries a *Correction* note verified against `v3.15.1`. The 4.0.0 section is a plan, not shipped work. The [changelog](../CHANGELOG.md) is the authoritative record of what shipped, and the API reference is at <https://nodibell.github.io/SwiftSci/>. The detailed per-release implementation plans linked in earlier versions of this file are not kept in the repository.
 
 ## 📌 Vision & Architecture
 
@@ -570,12 +570,13 @@ These releases are summarized here; the [changelog](../CHANGELOG.md) has the det
 - **3.14.0**: GBDT and per-class probability `TreeSHAP`, `ReActAgent` chat templates and `GenerationConfiguration`, vision dataset loaders, `TrainedVisionClassifier`.
 - **3.15.0**: native YOLOv8 training, evaluation, checkpoints and ONNX / Core ML export for every size, YOLOv8 classification, exact polynomial `TreeSHAP`, leaner generation memory, seeded sampling, `PipelineCrossValidation`.
 - **3.15.1**: corrected `Metrics.prAUC`, new `Metrics.averagePrecision`, and ROC curves that treat every label other than `1` as negative.
+- **3.16.0**: YOLO11 detection and classification, multiclass one-vs-rest ROC / PR metrics, persistence for every remaining estimator (`G-067`), persisted and Core ML-exportable `SwiftWorkflow` pipelines, binary-only checks for `LogisticRegression` / `LinearSVC`, and measured `G-056` / `G-057` memory reductions.
 
-### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(📋 Planned)*
+### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(✅ Released)*
 
 Minor release on top of 3.15.x: no breaking API changes against v3.14 / v3.15 (checked with `swift package diagnose-api-breaking-changes`).
 
-#### 1. YOLO11 Detection & Classification (`SwiftVision`) — ✅ approved
+#### 1. YOLO11 Detection & Classification (`SwiftVision`) — ✅ shipped
 
 YOLO11 is the most widely used of the newer Ultralytics versions and the closest to v8 (same TAL + CIoU + DFL + BCE loss), so the 3.15 training loop, augmentation, EMA, checkpoints and export emitter are reused.
 
@@ -586,15 +587,15 @@ YOLO11 is the most widely used of the newer Ultralytics versions and the closest
 
 Other versions (YOLOv5 anchor-based, v9, v10, v12) are larger efforts and not scheduled; the general architecture makes them mostly a matter of new blocks later.
 
-#### 2. Multiclass One-vs-Rest ROC & PR Curves (`SwiftML` Metrics)
+#### 2. Multiclass One-vs-Rest ROC & PR Curves (`SwiftOptimize` Metrics) — ✅ shipped
 
 Requested by Saura during 3.15.1 and deferred as new functionality: per-class one-vs-rest ROC / PR curves and AUC / average precision, plus macro and weighted averages, matching scikit-learn (`roc_auc_score(multi_class="ovr")`, `average_precision_score`).
 
-#### 3. Binary-Only `LogisticRegression` & `LinearSVC` Reject Multiclass Targets (`SwiftML`)
+#### 3. Binary-Only `LogisticRegression` & `LinearSVC` Reject Multiclass Targets (`SwiftML`) — ✅ shipped
 
 Both are binary-only but silently accept targets with more than two classes (documented as a known issue in 3.15.1). Throw a typed error for more than two classes and point to `OneVsRestClassifier`. This changes behavior only for input that was already wrong; it is listed in the CHANGELOG.
 
-#### 4. Complete Model Persistence (`SwiftML`, `SwiftNLP`) — Saura gap G-067
+#### 4. Complete Model Persistence (`SwiftML`, `SwiftNLP`) — Saura gap G-067 — ✅ shipped
 
 Closes Saura gap **G-067**: every estimator Saura trains for its Predict tab must survive an app relaunch. `Sources/SwiftML/Core/ModelPersistence.swift` already covers `LinearRegression`, `LogisticRegression`, `DecisionTreeClassifier/Regressor`, `RandomForestClassifier/Regressor` and `GradientBoostedTreesRegressor`; three estimators still have no `save`/`load`:
 
@@ -602,14 +603,20 @@ Closes Saura gap **G-067**: every estimator Saura trains for its Predict tab mus
 2. **`OneVsRestClassifier` (`SwiftML`)**: state holding `numClasses`, `classes` and one `LogisticRegressionModelState` per class.
 3. **`MLPClassifier` / `MLPRegressor` (`SwiftML`)**: state holding the architecture and hyperparameters, `trainedLayers` (`LayerWeights` is already `Codable`) and `trainedClasses`. A loaded model must predict without reimplementing the forward pass.
 
+Shipped beyond the gap so that every estimator persists: `LinearSVC`, `ComplementNaiveBayesClassifier`, `HistGradientBoostingClassifier` / `HistGradientBoostingRegressor`, and `CalibratedClassifier` (with its base estimator's state).
+
 **Acceptance criteria:**
 - Same pattern as the existing model states: public `Codable, Sendable` `...ModelState`, `save(to:) async throws` throwing `notFitted` for an untrained model, `static func load(from:)`.
 - Round-trip tests: `predict` / `predictProbability` after `load` match the original model (`< 1e-12`); errors for untrained models and corrupt JSON.
 - 100% DocC coverage for the new public symbols; CHANGELOG entry.
 
-#### 5. SwiftWorkflow Implementation — ⏳ needs approval
+#### 5. SwiftWorkflow Implementation — ✅ shipped (persistence and Core ML export)
 
-3.15.0 shipped only the design document (`Pipeline` and `GridSearchCV` already exist). Implementation starts in 3.16 or later, once the design is approved.
+Approved scope for 3.16: fitted `ClassificationPipeline` / `RegressionPipeline` values persist in a versioned JSON format (`PipelineArtifact`) and export to Core ML as one `PipelineClassifier` / `PipelineRegressor`. The remaining parts of the design document (new composition APIs) stay unscheduled.
+
+#### 6. SwiftLLM Memory Measurement (`G-056` / `G-057`) — ✅ shipped
+
+Peak memory measured against `3.14.0` on AC power with `Benchmarks/LLMMemory`; see the 3.16.0 changelog.
 
 ---
 
@@ -624,7 +631,7 @@ Closes Saura gap **G-067**: every estimator Saura trains for its Predict tab mus
 #### ✅ Prerequisites
 
 - v3.15.0 tagged (PR #108 CI green).
-- Close **G-056 / G-057** (SwiftLLM memory).
+- Close **G-056 / G-057** (SwiftLLM memory). ✅ Measured in 3.16.0.
 - Close **G-059** (read YOLO checkpoint image size and class names).
 - Close **G-060** (YOLO inference image size).
 

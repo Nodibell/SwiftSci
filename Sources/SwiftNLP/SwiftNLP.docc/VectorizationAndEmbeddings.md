@@ -78,6 +78,20 @@ let prediction = try await classifier.predict(features: testSample)
 print("Predicted Topic: \(prediction.first == 1 ? "Finance" : "Sports")")
 ```
 
+`predict` returns the class labels seen in training. A fitted classifier saves and reloads without retraining
+(since v3.16.0); `NaiveBayesModelState` is the `Codable` state behind it, and `ComplementNaiveBayesClassifier`
+saves the same way:
+
+<!-- docc-snippet-setup
+let classifier = NaiveBayesClassifier(alpha: 1.0)
+try await classifier.fit(features: [[1, 0], [0, 1]], targets: [0, 1])
+-->
+```swift
+let modelURL = URL(fileURLWithPath: "topics-nb.json")
+try await classifier.save(to: modelURL)
+let restored = try NaiveBayesClassifier.load(from: modelURL)
+```
+
 ---
 
 ## 3. Local On-Device Embeddings (`LocalEmbeddingEngine`)

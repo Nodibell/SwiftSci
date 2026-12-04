@@ -86,12 +86,12 @@ final class ONNXGraphWriter: YOLOGraphBuilder {
     }
 
     func conv(_ input: String, weight: [Float], bias: [Float], outChannels: Int, inChannels: Int, kernel: Int,
-              stride: Int, padding: Int, name: String) -> String {
-        let w = initializer("\(name).weight", floats: weight, shape: [outChannels, inChannels, kernel, kernel])
+              stride: Int, padding: Int, groups: Int, name: String) -> String {
+        let w = initializer("\(name).weight", floats: weight, shape: [outChannels, inChannels / groups, kernel, kernel])
         let b = initializer("\(name).bias", floats: bias, shape: [outChannels])
         return node("Conv", [input, w, b], attributes: [
             .ints("kernel_shape", [kernel, kernel]), .ints("strides", [stride, stride]),
-            .ints("pads", [padding, padding, padding, padding]), .ints("dilations", [1, 1]), .int("group", 1),
+            .ints("pads", [padding, padding, padding, padding]), .ints("dilations", [1, 1]), .int("group", groups),
         ])[0]
     }
     func sigmoid(_ input: String) -> String { node("Sigmoid", [input])[0] }
@@ -99,9 +99,10 @@ final class ONNXGraphWriter: YOLOGraphBuilder {
     func add(_ a: String, _ b: String) -> String { node("Add", [a, b])[0] }
     func sub(_ a: String, _ b: String) -> String { node("Sub", [a, b])[0] }
     func concat(_ inputs: [String], axis: Int) -> String { node("Concat", inputs, attributes: [.int("axis", axis)])[0] }
-    func splitChannels(_ input: String, sizes: [Int]) -> [String] {
-        node("Split", [input, int64Initializer(sizes)], outputs: sizes.count, attributes: [.int("axis", 1)])
+    func split(_ input: String, axis: Int, sizes: [Int]) -> [String] {
+        node("Split", [input, int64Initializer(sizes)], outputs: sizes.count, attributes: [.int("axis", axis)])
     }
+    func matmul(_ a: String, _ b: String) -> String { node("MatMul", [a, b])[0] }
     func maxPool(_ input: String, kernel: Int, padding: Int) -> String {
         node("MaxPool", [input], attributes: [.ints("kernel_shape", [kernel, kernel]), .ints("strides", [1, 1]),
                                              .ints("pads", [padding, padding, padding, padding])])[0]

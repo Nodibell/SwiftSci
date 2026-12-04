@@ -37,6 +37,20 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
         self.estimator = estimator
     }
 
+    /// Restores a fitted classification pipeline: `transformers` and `estimator` must already be fitted.
+    /// - Parameters:
+    ///   - transformers: Fitted preprocessing steps.
+    ///   - estimator: Fitted classifier.
+    ///   - fittedFeatureNames: Prepared-batch column names seen during fitting, or `nil` for row-array fits.
+    public init(transformers: [any PreprocessingTransformer], estimator: any ClassifierEstimator,
+                fittedFeatureNames: [String]?) {
+        self.state = State(transformers: transformers, fittedFeatureNames: fittedFeatureNames)
+        self.estimator = estimator
+    }
+
+    /// Prepared-batch column names seen during the last successful fit; `nil` after a row-array fit.
+    public var fittedFeatureNames: [String]? { lock.withLock { state.fittedFeatureNames } }
+
     /// Fits preprocessing only on the supplied training rows, then fits the classifier.
     public func fit(features: [[Double]], targets: [Double]) async throws {
         var configuration = try beginFit()
@@ -253,6 +267,21 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
         self.transformers = transformers
         self.estimator = estimator
     }
+
+    /// Restores a fitted regression pipeline: `transformers` and `estimator` must already be fitted.
+    /// - Parameters:
+    ///   - transformers: Fitted preprocessing steps.
+    ///   - estimator: Fitted regressor.
+    ///   - fittedFeatureNames: Prepared-batch column names seen during fitting, or `nil` for row-array fits.
+    public init(transformers: [any PreprocessingTransformer], estimator: any RegressorEstimator,
+                fittedFeatureNames: [String]?) {
+        self.transformers = transformers
+        self.estimator = estimator
+        self.fittedFeatureNames = fittedFeatureNames
+    }
+
+    /// Prepared-batch column names seen during the last successful fit; `nil` after a row-array fit.
+    public var preparedFeatureNames: [String]? { fittedFeatureNames }
 
     /// Fit.
     /// - Parameters:

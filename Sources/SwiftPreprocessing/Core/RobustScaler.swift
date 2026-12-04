@@ -50,6 +50,25 @@ public struct RobustScaler: PreprocessingTransformer, @unchecked Sendable {
         self.quantileRange  = quantileRange
     }
 
+    /// Restores fitted centers and scales without learning from new data.
+    /// - Parameters:
+    ///   - withCentering: Whether the fitted scaler subtracts `center`.
+    ///   - withScaling: Whether the fitted scaler divides by `scale`.
+    ///   - quantileRange: Quantile bounds used for the fitted IQR.
+    ///   - center: Fitted per-column medians.
+    ///   - scale: Fitted per-column IQRs (constant columns use 1).
+    /// - Throws: `PreprocessingError.invalidParameter` for empty, mismatched, nonfinite or nonpositive values.
+    public init(withCentering: Bool, withScaling: Bool, quantileRange: (Double, Double),
+                center: [Double], scale: [Double]) throws {
+        guard !center.isEmpty, center.count == scale.count, center.allSatisfy(\.isFinite),
+              scale.allSatisfy({ $0.isFinite && $0 > 0 }) else {
+            throw PreprocessingError.invalidParameter("Robust scaler state needs matching finite centers and positive scales.")
+        }
+        self.init(withCentering: withCentering, withScaling: withScaling, quantileRange: quantileRange)
+        self.center = center
+        self.scale = scale
+    }
+
     // MARK: - fit
 
     /// Computes per-column median and IQR from `data`.

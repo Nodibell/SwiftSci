@@ -90,6 +90,8 @@ public actor LogisticRegression: ClassifierEstimator {
     }
 
     /// Fits finite rectangular rows and aligned finite targets, including soft targets.
+    /// Targets must lie in `[0, 1]` (binary 0/1 labels or probabilities); other values, such as multiclass labels,
+    /// throw ``SwiftMLError/invalidInput(_:)`` — use ``OneVsRestClassifier`` for more than two classes.
     /// Zero epochs initializes zero parameters. Every fit starts from zero.
     /// Failure or cancellation preserves the previous complete fitted state.
     public func fit(features: [[Double]], targets: [Double],
@@ -130,6 +132,11 @@ public actor LogisticRegression: ClassifierEstimator {
         guard !targets.isEmpty else { throw SwiftMLError.emptyInput }
         guard targets.count == features.count, targets.allSatisfy(\.isFinite) else {
             throw SwiftMLError.invalidParameter("Logistic targets must be finite and match feature rows")
+        }
+        if let target = targets.first(where: { !(0.0...1.0).contains($0) }) {
+            throw SwiftMLError.invalidInput(
+                "LogisticRegression is binary: targets must be 0/1 labels or probabilities in [0, 1], got \(target). "
+                + "For more than two classes use OneVsRestClassifier.")
         }
         guard learningRate.isFinite, learningRate > 0, epochs >= 0 else {
             throw SwiftMLError.invalidParameter("Learning rate must be finite and positive; epochs must be nonnegative")

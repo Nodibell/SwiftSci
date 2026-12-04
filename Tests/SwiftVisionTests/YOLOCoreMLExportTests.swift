@@ -44,10 +44,10 @@ struct YOLOCoreMLExportTests {
         return (0..<array.count).map { array[$0].floatValue }
     }
 
-    @Test("Classifier Core ML export compiles and matches MLX probabilities")
-    func classifier() async throws {
+    @Test("Classifier Core ML export compiles and matches MLX probabilities", arguments: YOLOArchitecture.allCases)
+    func classifier(architecture: YOLOArchitecture) async throws {
         MLXRandom.seed(6)
-        let classifier = YOLOv8Classifier(scale: .classification(.n), classLabels: ["a", "b", "c", "d"], imageSize: 64)
+        let classifier = YOLOv8Classifier(scale: .classification(.n, architecture: architecture), classLabels: ["a", "b", "c", "d"], imageSize: 64)
         await classifier.withModel { randomizeBatchNorm($0) }
         let file = temporaryFile("cls.mlmodel")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -59,10 +59,10 @@ struct YOLOCoreMLExportTests {
         #expect(zip(coreml, mlx).allSatisfy { abs($0 - $1) < 2e-3 }, "\(coreml) vs \(mlx)")
     }
 
-    @Test("Detector Core ML export compiles and matches MLX boxes and scores")
-    func detector() async throws {
+    @Test("Detector Core ML export compiles and matches MLX boxes and scores", arguments: YOLOArchitecture.allCases)
+    func detector(architecture: YOLOArchitecture) async throws {
         MLXRandom.seed(7)
-        let detector = YOLOv8Detector(scale: .detection(.n), classLabels: ["a", "b"])
+        let detector = YOLOv8Detector(scale: .detection(.n, architecture: architecture), classLabels: ["a", "b"])
         await detector.withNetwork { randomizeBatchNorm($0) }
         let file = temporaryFile("det.mlmodel")
         defer { try? FileManager.default.removeItem(at: file) }

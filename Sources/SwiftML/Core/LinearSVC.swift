@@ -64,7 +64,8 @@ public actor LinearSVC: ClassifierEstimator {
     ///   - targets: 1D array of ground-truth target values of length `N`.
     ///   - lr: Learning rate step size scaling factor for optimization updates.
     ///   - epochs: Total number of optimization training epochs.
-    /// - Throws: `SwiftMLError` if feature-target dimensions mismatch, inputs are empty, or optimization fails.
+    /// - Throws: `SwiftMLError` if feature-target dimensions mismatch, inputs are empty, targets have more than two
+    ///   distinct values (use ``OneVsRestClassifier`` for multiclass), or optimization fails.
     public func fit(
         features: [[Double]],
         targets: [Double],
@@ -76,6 +77,12 @@ public actor LinearSVC: ClassifierEstimator {
         }
         guard features.count == targets.count else {
             throw SwiftMLError.invalidInput("Features count (\(features.count)) != targets count (\(targets.count))")
+        }
+        let classCount = Set(targets).count
+        guard classCount <= 2 else {
+            throw SwiftMLError.invalidInput(
+                "LinearSVC is binary: targets must have at most two distinct values, got \(classCount). "
+                + "For more than two classes use OneVsRestClassifier.")
         }
         
         let numFeatures = features[0].count

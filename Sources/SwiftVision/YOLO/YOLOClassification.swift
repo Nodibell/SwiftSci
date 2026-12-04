@@ -23,7 +23,8 @@ public final class YOLOClassificationHead: Module, UnaryLayer {
     }
 }
 
-/// YOLOv8 classification network (`yolov8{n,s,m,l,x}-cls`): the detection backbone stages 0–8 and a `Classify` head.
+/// YOLOv8 or YOLO11 classification network (`yolov8{n,s,m,l,x}-cls`, `yolo11{n,s,m,l,x}-cls`): the detection
+/// backbone stages 0–8 (YOLO11 adds `C2PSA` attention as ``b9``) and a `Classify` head.
 public final class YOLOv8ClassificationModel: Module, UnaryLayer {
     @ModuleInfo public var b0: ConvBlock
     @ModuleInfo public var b1: ConvBlock
@@ -34,17 +35,32 @@ public final class YOLOv8ClassificationModel: Module, UnaryLayer {
     @ModuleInfo public var b6: C2fBlock
     @ModuleInfo public var b7: ConvBlock
     @ModuleInfo public var b8: C2fBlock
+    /// YOLO11 `C2PSA` attention (`model.9`); `nil` for YOLOv8.
+    @ModuleInfo public var b9: C2PSABlock?
     @ModuleInfo public var head: YOLOClassificationHead
     /// Number of output classes.
     public let numClasses: Int
+    /// Ultralytics layer index of the `Classify` head (`9` for YOLOv8, `10` for YOLO11).
+    let headIndex: Int
 
     /// Creates a classification network.
     /// - Parameters:
-    ///   - scale: Architecture scale, e.g. `.classification(.n)`.
+    ///   - scale: Architecture scale, e.g. `.classification(.n)` or `.classification(.n, architecture: .yolo11)`.
     ///   - numClasses: Number of output classes.
     public init(scale: YOLOv8Scale, numClasses: Int) {
         let c = scale.channels, r = scale.repeats
         self.numClasses = numClasses
+        self.headIndex = scale.classificationHeadIndex
+        self.head = YOLOClassificationHead(inputChannels: c(1024), numClasses: numClasses)
+        if scale.architecture == .yolo11 {
+            let st = YOLO11Stages(scale: scale).stages
+            self.b0 = st.0; self.b1 = st.1; self.b2 = st.2; self.b3 = st.3; self.b4 = st.4
+            self.b5 = st.5; self.b6 = st.6; self.b7 = st.7; self.b8 = st.8
+            self.b9 = C2PSABlock(c: c(1024), n: r(2))
+            super.init()
+            return
+        }
+        self.b9 = nil
         self.b0 = ConvBlock(cIn: 3, cOut: c(64), k: 3, s: 2)
         self.b1 = ConvBlock(cIn: c(64), cOut: c(128), k: 3, s: 2)
         self.b2 = C2fBlock(cIn: c(128), cOut: c(128), n: r(3))
@@ -54,17 +70,17 @@ public final class YOLOv8ClassificationModel: Module, UnaryLayer {
         self.b6 = C2fBlock(cIn: c(512), cOut: c(512), n: r(6))
         self.b7 = ConvBlock(cIn: c(512), cOut: c(1024), k: 3, s: 2)
         self.b8 = C2fBlock(cIn: c(1024), cOut: c(1024), n: r(3))
-        self.head = YOLOClassificationHead(inputChannels: c(1024), numClasses: numClasses)
         super.init()
     }
 
     /// Returns class logits `[batch, numClasses]` for NHWC images in `[0, 1]`.
     public func callAsFunction(_ x: MLXArray) -> MLXArray {
-        let features = b8(b7(b6(b5(b4(b3(b2(b1(b0(x)))))))))
-        return head(features)
+        let x8 = b8(b7(b6(b5(b4(b3(b2(b1(b0(x)))))))))
+        return head(b9.map { $0(x8) } ?? x8)
     }
 
-    /// Maps checkpoint tensors (`model.0` … `model.9`) to this module's parameter paths without applying them.
+    /// Maps checkpoint tensors (`model.0` … `model.9`, or `model.10` for YOLO11) to this module's parameter paths
+    /// without applying them.
     func weightParameters(from loader: YOLOWeightLoader, prefix: String = "model") -> [String: MLXArray] {
         var params: [String: MLXArray] = [:]
         for index in [0, 1, 3, 5, 7] {
@@ -73,9 +89,13 @@ public final class YOLOv8ClassificationModel: Module, UnaryLayer {
         for index in [2, 4, 6, 8] {
             loader.mapC2f("\(prefix).\(index)", to: "b\(index)", into: &params)
         }
-        loader.mapConvBlock("\(prefix).9.conv", to: "head.conv", into: &params)
-        if let w = loader.get("\(prefix).9.linear.weight") { params["head.linear.weight"] = w }
-        if let b = loader.get("\(prefix).9.linear.bias") { params["head.linear.bias"] = b }
+        if let b9 {
+            loader.mapC2PSA("\(prefix).9", to: "b9", blocks: b9.m.count, into: &params)
+        }
+        let h = "\(prefix).\(headIndex)"
+        loader.mapConvBlock("\(h).conv", to: "head.conv", into: &params)
+        if let w = loader.get("\(h).linear.weight") { params["head.linear.weight"] = w }
+        if let b = loader.get("\(h).linear.bias") { params["head.linear.bias"] = b }
         return params
     }
 }
@@ -133,7 +153,9 @@ public struct YOLOWeightTransfer: Sendable, Equatable {
     public let reinitialized: [String]
 }
 
-/// YOLOv8 image classifier (`yolov8{n,s,m,l,x}-cls`) running on MLX.
+/// YOLOv8 or YOLO11 image classifier (`yolov8{n,s,m,l,x}-cls`, `yolo11{n,s,m,l,x}-cls`) running on MLX.
+///
+/// The architecture follows ``scale``. ``YOLOClassifier`` is an alias that reads better for YOLO11.
 public actor YOLOv8Classifier {
     /// Architecture scale.
     public nonisolated let scale: YOLOv8Scale
@@ -196,7 +218,7 @@ public actor YOLOv8Classifier {
         let backbone = current.keys.filter { !$0.hasPrefix("head.linear") }
         guard backbone.allSatisfy({ matching[$0] != nil }) else {
             let missing = backbone.filter { matching[$0] == nil }.sorted()
-            throw VisionError.invalidInput("Pretrained weights do not fit \(scale.size)-cls: \(missing.count) backbone "
+            throw VisionError.invalidInput("Pretrained weights do not fit \(scale.displayName)-cls: \(missing.count) backbone "
                                            + "tensors missing or mis-shaped (e.g. \(missing.prefix(3).joined(separator: ", ")))")
         }
         model.update(parameters: NestedDictionary.unflattened(matching))
@@ -219,6 +241,7 @@ public actor YOLOv8Classifier {
             "format": Self.checkpointFormat,
             "size": scale.size.rawValue,
             "imgsz": String(preprocessor.size),
+            "architecture": scale.architecture.rawValue,
         ]
         if let data = try? JSONEncoder().encode(classLabels), let json = String(data: data, encoding: .utf8) {
             metadata["names"] = json
@@ -271,9 +294,12 @@ public actor YOLOv8Classifier {
                 let fused = Set((metadata["fused_batchnorm"] ?? "").split(separator: ",").map(String.init))
                 return (arrays, fused, names)
             }
-            // Ultralytics state dict saved with `safetensors.torch.save_file`: PyTorch kernel layout.
+            // Ultralytics state dict saved with `safetensors.torch.save_file`: PyTorch kernel layout. Ultralytics
+            // classification models keep PyTorch's BatchNorm epsilon (1e-5) unless the converter recorded another.
             let (params, fused) = mapped(arrays.mapValues { $0.ndim == 4 ? $0.transposed(0, 2, 3, 1) : $0 })
-            return (params, fused, metadata["names"].flatMap(ONNXWeightReader.classNames(fromNamesMetadata:)))
+            let epsilon = metadata["bn_eps"].flatMap(Float.init) ?? 1e-5
+            return (YOLOWeightLoader.adjustingBatchNormEpsilon(params, from: epsilon), fused,
+                    metadata["names"].flatMap(ONNXWeightReader.classNames(fromNamesMetadata:)))
         default:
             throw VisionError.invalidInput("Unsupported YOLOv8 classifier weight file '.\(url.pathExtension)': use .onnx or .safetensors.")
         }
@@ -292,7 +318,7 @@ public actor YOLOv8Classifier {
             if !missing.isEmpty { problems.append("missing \(missing.count) (e.g. \(missing.prefix(3).joined(separator: ", ")))") }
             if !unknown.isEmpty { problems.append("unknown \(unknown.count) (e.g. \(unknown.prefix(3).joined(separator: ", ")))") }
             if !mismatched.isEmpty { problems.append("shape mismatch: \(mismatched.prefix(3).joined(separator: "; "))") }
-            throw VisionError.invalidInput("YOLOv8 classifier weights do not fit \(scale.size)-cls with \(model.numClasses) classes: "
+            throw VisionError.invalidInput("\(scale.displayName)-cls weights do not fit with \(model.numClasses) classes: "
                                            + problems.joined(separator: "; "))
         }
         model.update(parameters: NestedDictionary.unflattened(params))

@@ -1,7 +1,7 @@
 import Foundation
 import MLX
 
-/// What a YOLOv8 checkpoint describes: task, model size, class names and input size.
+/// What a YOLOv8 or YOLO11 checkpoint describes: task, architecture, model size, class names and input size.
 ///
 /// Read it with ``read(contentsOf:)`` before creating a model, or let ``YOLOv8Detector/load(contentsOf:confidenceThreshold:iouThreshold:)``
 /// and ``YOLOv8Classifier/load(contentsOf:)`` do it. Supported files: Ultralytics ONNX exports, SafeTensors written by
@@ -23,13 +23,27 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
     public let classLabels: [String]
     /// Square input size recorded in the file's metadata (`imgsz`), or `nil` when the file does not record one.
     public let imageSize: Int?
+    /// Architecture family: from the file's metadata, or inferred from YOLO11-only layers (`C2PSA` attention).
+    public let architecture: YOLOArchitecture
+
+    /// Creates a YOLOv8 description.
+    public init(task: Task, size: YOLOv8Size, classLabels: [String], imageSize: Int?) {
+        self.init(task: task, size: size, classLabels: classLabels, imageSize: imageSize, architecture: .yolov8)
+    }
 
     /// Creates a description.
-    public init(task: Task, size: YOLOv8Size, classLabels: [String], imageSize: Int?) {
+    public init(task: Task, size: YOLOv8Size, classLabels: [String], imageSize: Int?, architecture: YOLOArchitecture) {
         self.task = task
         self.size = size
         self.classLabels = classLabels
         self.imageSize = imageSize
+        self.architecture = architecture
+    }
+
+    /// Scale to build the model with: ``YOLOv8Scale/detection(_:architecture:)`` or
+    /// ``YOLOv8Scale/classification(_:architecture:)``.
+    public var scale: YOLOv8Scale {
+        task == .detect ? .detection(size, architecture: architecture) : .classification(size, architecture: architecture)
     }
 
     /// Reads the description from an `.onnx` or `.safetensors` checkpoint without building a model.
@@ -61,27 +75,45 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
     /// Infers the description from tensor names, shapes and metadata (ONNX / PyTorch `[out, …]` kernels and MLX
     /// `[out, …]` kernels both store output channels first).
     static func describe(shapes: [String: [Int]], metadata: [String: String]) throws -> YOLOCheckpointInfo {
+        // YOLO11 is the only family with C2PSA attention (`…attn.qkv…`) or depthwise class-branch layers.
+        let architecture = metadata["architecture"].flatMap(YOLOArchitecture.init(rawValue:))
+            ?? (shapes.keys.contains { $0.contains(".attn.qkv.") || $0.hasPrefix("head.cv3_0_0_dw.") } ? .yolo11 : .yolov8)
+        let headIndex = architecture == .yolo11 ? 23 : 22, classifyIndex = architecture == .yolo11 ? 10 : 9
         let task: Task
         switch metadata["format"] ?? metadata["task"] {
         case YOLOv8Detector.checkpointFormat, "detect": task = .detect
         case YOLOv8Classifier.checkpointFormat, "classify": task = .classify
         default:
-            if shapes.keys.contains(where: { $0.hasPrefix("model.22.") || $0.hasPrefix("head.cv3_") }) {
+            if shapes.keys.contains(where: { $0.hasPrefix("model.\(headIndex).") || $0.hasPrefix("head.cv3_") }) {
                 task = .detect
-            } else if shapes.keys.contains(where: { $0.hasPrefix("model.9.linear") || $0.hasPrefix("head.linear") }) {
+            } else if shapes.keys.contains(where: { $0.hasPrefix("model.\(classifyIndex).linear") || $0.hasPrefix("head.linear") }) {
                 task = .classify
             } else {
-                throw VisionError.invalidInput("Not a YOLOv8 detection or classification checkpoint")
+                throw VisionError.invalidInput("Not a YOLOv8 or YOLO11 detection or classification checkpoint")
             }
         }
-        guard let width = ["model.0.conv.weight", "backbone.b0.conv.weight", "b0.conv.weight"].lazy
-            .compactMap({ shapes[$0]?.first }).first,
-              let size = YOLOv8Size.allCases.first(where: { YOLOv8Scale.detection($0).channels(64) == width }) else {
-            throw VisionError.invalidInput("Cannot infer the YOLOv8 size: the first convolution is missing or has an unknown width")
+        let size: YOLOv8Size
+        if let recorded = metadata["size"].flatMap(YOLOv8Size.init(rawValue:)) {
+            size = recorded
+        } else {
+            guard let width = ["model.0.conv.weight", "backbone.b0.conv.weight", "b0.conv.weight"].lazy
+                .compactMap({ shapes[$0]?.first }).first else {
+                throw VisionError.invalidInput("Cannot infer the YOLO size: the first convolution is missing")
+            }
+            let candidates = YOLOv8Size.allCases.filter {
+                YOLOv8Scale.detection($0, architecture: architecture).channels(64) == width
+            }
+            // YOLO11m and YOLO11l share widths; l repeats every C3k2 twice (`model.2.m.1`).
+            let deeper = shapes.keys.contains { $0.hasPrefix("model.2.m.1.") || $0.contains("b2.bottleneckList.1.") }
+            guard let match = candidates.count > 1 ? candidates.last(where: { _ in deeper }) ?? candidates.first
+                                                   : candidates.first else {
+                throw VisionError.invalidInput("Cannot infer the YOLO size: the first convolution has an unknown width \(width)")
+            }
+            size = match
         }
         let countKeys = task == .detect
-            ? ["model.22.cv3.0.2.bias", "head.cv3_0_2.bias"]
-            : ["model.9.linear.bias", "head.linear.bias"]
+            ? ["model.\(headIndex).cv3.0.2.bias", "head.cv3_0_2.bias"]
+            : ["model.\(classifyIndex).linear.bias", "head.linear.bias"]
         guard let classCount = countKeys.lazy.compactMap({ shapes[$0]?.first }).first, classCount > 0 else {
             throw VisionError.invalidInput("Cannot infer the class count from the checkpoint's output layer")
         }
@@ -94,7 +126,8 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
         let imageSize = metadata["imgsz"].flatMap { text in
             text.split(whereSeparator: { !$0.isNumber }).first.flatMap { Int($0) }
         }
-        return YOLOCheckpointInfo(task: task, size: size, classLabels: labels, imageSize: imageSize)
+        return YOLOCheckpointInfo(task: task, size: size, classLabels: labels, imageSize: imageSize,
+                                  architecture: architecture)
     }
 }
 
@@ -113,7 +146,7 @@ extension YOLOv8Detector {
         guard info.task == .detect else {
             throw VisionError.invalidInput("\(url.lastPathComponent) is a classification checkpoint; use YOLOv8Classifier.load(contentsOf:)")
         }
-        let detector = YOLOv8Detector(scale: .detection(info.size), confidenceThreshold: confidenceThreshold,
+        let detector = YOLOv8Detector(scale: info.scale, confidenceThreshold: confidenceThreshold,
                                       iouThreshold: iouThreshold, classLabels: info.classLabels,
                                       imageSize: info.imageSize ?? 640)
         try await detector.loadWeights(contentsOf: url)
@@ -131,7 +164,7 @@ extension YOLOv8Classifier {
         guard info.task == .classify else {
             throw VisionError.invalidInput("\(url.lastPathComponent) is a detection checkpoint; use YOLOv8Detector.load(contentsOf:)")
         }
-        let classifier = YOLOv8Classifier(scale: .classification(info.size), classLabels: info.classLabels,
+        let classifier = YOLOv8Classifier(scale: info.scale, classLabels: info.classLabels,
                                           imageSize: info.imageSize ?? 224)
         try await classifier.loadWeights(contentsOf: url)
         return classifier

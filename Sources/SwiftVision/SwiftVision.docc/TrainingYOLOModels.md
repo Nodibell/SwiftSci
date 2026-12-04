@@ -95,8 +95,11 @@ let trained = try await YOLOv8Detector.load(contentsOf: URL(fileURLWithPath: "ca
 let boxes = try await trained.detect(imageURL: URL(fileURLWithPath: "street.jpg"))
 ```
 
+YOLO11 trains the same way: create the detector with `.detection(.n, architecture: .yolo11)` and start from a YOLO11
+checkpoint (`yolo11n.onnx`, or `yolo11n.pt` converted with `Benchmarks/Python/yolo_checkpoint_to_safetensors.py`).
+
 After training, the detector detects at the training ``YOLOv8Detector/imageSize`` and `saveWeights(to:)` records it.
-``YOLOCheckpointInfo/read(contentsOf:)`` reports a checkpoint's task, size, class names and input size without
+``YOLOCheckpointInfo/read(contentsOf:)`` reports a checkpoint's task, architecture, size, class names and input size without
 building a model, for ONNX exports, SwiftSci SafeTensors and converted Ultralytics state dicts alike;
 ``YOLOv8Classifier/load(contentsOf:)`` reopens classifiers the same way.
 

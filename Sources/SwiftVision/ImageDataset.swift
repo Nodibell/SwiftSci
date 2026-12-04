@@ -331,7 +331,10 @@ public actor UNetSegmentationModel {
     }
 }
 
-/// Real YOLOv8n object detector executing deep neural network forward pass on MLX/MLXNN.
+/// YOLOv8 or YOLO11 object detector (any Ultralytics size) running on MLX.
+///
+/// The architecture follows ``scale``: `.detection(.n)` builds YOLOv8n and `.detection(.n, architecture: .yolo11)`
+/// builds YOLO11n. ``YOLODetector`` is an alias that reads better for YOLO11.
 public actor YOLOv8Detector {
     /// The confidence threshold.
     public let confidenceThreshold: Double
@@ -392,8 +395,9 @@ public actor YOLOv8Detector {
         self.iouThreshold = iouThreshold
         self.backbone = YOLOBackbone(scale: scale)
         self.neck = YOLONeck(scale: scale)
-        self.head = YOLOHead(numClasses: classLabels?.count ?? 80,
-                             inputChannels: [scale.channels(256), scale.channels(512), scale.channels(1024)])
+        self.head = YOLOHead(numClasses: classLabels?.count ?? 80, regMax: 16,
+                             inputChannels: [scale.channels(256), scale.channels(512), scale.channels(1024)],
+                             architecture: scale.architecture)
         self.preprocessor = YOLOPreprocessor(targetWidth: size, targetHeight: size)
         // Inference only: BatchNorm must use running statistics and must not update them while detecting.
         backbone.train(false)
@@ -413,6 +417,9 @@ public actor YOLOv8Detector {
         ]
     }
 
+    /// Ultralytics key prefix of the detection head (`model.22` for YOLOv8, `model.23` for YOLO11).
+    nonisolated var headPrefix: String { "model.\(scale.detectionHeadIndex)" }
+
     /// Rounds a requested input size up to a positive multiple of the network stride (32), as Ultralytics does.
     static func validImageSize(_ size: Int) -> Int { max(32, (size + 31) / 32 * 32) }
 
@@ -430,7 +437,7 @@ public actor YOLOv8Detector {
         let components: [(module: Module, params: [String: MLXArray])] = [
             (backbone, backbone.weightParameters(from: loader, prefix: "model")),
             (neck, neck.weightParameters(from: loader, prefix: "model")),
-            (head, head.weightParameters(from: loader, prefix: "model.22")),
+            (head, head.weightParameters(from: loader, prefix: headPrefix)),
         ]
         var fused: Set<String> = []
         for (name, component) in zip(["backbone", "neck", "head"], components) {
@@ -480,26 +487,27 @@ public actor YOLOv8Detector {
 
     /// Binds pretrained weights after checking that they cover every component with matching shapes.
     ///
-    /// The backbone (`model.0`–`model.9`), neck, and detection head (`model.22`) must each receive at least one
+    /// The backbone (`model.0`–`model.9`, plus `model.10` for YOLO11), neck, and detection head (`model.22`, or
+    /// `model.23` for YOLO11) must each receive at least one
     /// tensor, and every mapped tensor must match the shape of the parameter it replaces (for example, a head
     /// exported for 80 classes does not fit a detector created with 3 `classLabels`). Nothing is applied unless
     /// all checks pass. Tensors must already use MLX layout (convolution kernels `[out, kH, kW, in]`).
     /// - Parameter loader: Mapped tensor weight loader.
     /// - Throws: `VisionError.invalidInput` describing missing components or shape mismatches.
     public func loadWeights(validating loader: YOLOWeightLoader) throws {
-        if let width = YOLOHead.classBranchWidth(in: head.weightParameters(from: loader, prefix: "model.22")),
+        if let width = YOLOHead.classBranchWidth(in: head.weightParameters(from: loader, prefix: headPrefix)),
            width != head.classBranchWidth {
             head.rebuildClassBranch(hiddenWidth: width)
         }
         let components: [(name: String, module: Module, params: [String: MLXArray])] = [
-            ("backbone (model.0–model.9)", backbone, backbone.weightParameters(from: loader, prefix: "model")),
+            ("backbone", backbone, backbone.weightParameters(from: loader, prefix: "model")),
             ("neck", neck, neck.weightParameters(from: loader, prefix: "model")),
-            ("head (model.22)", head, head.weightParameters(from: loader, prefix: "model.22")),
+            ("head (\(headPrefix))", head, head.weightParameters(from: loader, prefix: headPrefix)),
         ]
         let missing = components.filter { $0.params.isEmpty }.map(\.name)
         guard missing.isEmpty else {
             throw VisionError.invalidInput(
-                "YOLOv8 weights contain no tensors for: \(missing.joined(separator: ", ")) " +
+                "\(scale.displayName) weights contain no tensors for: \(missing.joined(separator: ", ")) " +
                 "(\(loader.weights.count) tensors in checkpoint).")
         }
         var mismatches: [String] = []
@@ -523,12 +531,12 @@ public actor YOLOv8Detector {
         }
         guard unknown.isEmpty else {
             throw VisionError.invalidInput(
-                "YOLOv8 weights contain parameters this architecture does not have (\(unknown.count)): " +
+                "\(scale.displayName) weights contain parameters this architecture does not have (\(unknown.count)): " +
                 unknown.prefix(5).joined(separator: "; "))
         }
         guard mismatches.isEmpty else {
             throw VisionError.invalidInput(
-                "YOLOv8 weight shape mismatch (\(mismatches.count)): " + mismatches.prefix(5).joined(separator: "; "))
+                "\(scale.displayName) weight shape mismatch (\(mismatches.count)): " + mismatches.prefix(5).joined(separator: "; "))
         }
         for component in resolved {
             component.module.update(parameters: NestedDictionary.unflattened(component.params))

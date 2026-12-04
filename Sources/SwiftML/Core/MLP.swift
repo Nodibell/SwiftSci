@@ -131,6 +131,44 @@ public actor MLPClassifier: ClassifierEstimator {
         self.requestedDevice = requestedDevice
     }
 
+    /// Restores a fitted classifier from ``MLPClassifierModelState``; it predicts without retraining.
+    /// - Parameters:
+    ///   - state: State from ``modelState()`` or ``load(from:)``.
+    ///   - requestedDevice: Preferred execution device for later training.
+    /// - Throws: `SwiftMLError.invalidInput` if the layers or classes are inconsistent.
+    public init(modelState state: MLPClassifierModelState, requestedDevice: ExecutionDevice = .auto) throws {
+        guard !state.classes.isEmpty, state.classes.allSatisfy(\.isFinite), state.classes == state.classes.sorted(),
+              Set(state.classes).count == state.classes.count else {
+            throw SwiftMLError.invalidInput("MLP state classes must be finite, unique and sorted")
+        }
+        try mlpValidateRestoredLayers(state.layers, hiddenLayerSizes: state.hiddenLayerSizes,
+                                      outputWidth: state.classes.count > 2 ? state.classes.count : 1)
+        self.hiddenLayerSizes = state.hiddenLayerSizes
+        self.activation = state.activation
+        self.solver = state.solver
+        self.maxIter = state.maxIter
+        self.learningRate = state.learningRate
+        self.beta1 = state.beta1
+        self.beta2 = state.beta2
+        self.epsilon = state.epsilon
+        self.batchSize = state.batchSize
+        self.seed = state.seed
+        self.requestedDevice = requestedDevice
+        self.layers = state.layers
+        self.classes = state.classes
+    }
+
+    /// Returns the fitted state for persistence.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted.
+    /// - Returns: Hyperparameters, layer weights and class labels.
+    public func modelState() throws -> MLPClassifierModelState {
+        guard let layers, let classes else { throw SwiftMLError.notFitted }
+        return MLPClassifierModelState(hiddenLayerSizes: hiddenLayerSizes, activation: activation, solver: solver,
+                                       maxIter: maxIter, learningRate: learningRate, beta1: beta1, beta2: beta2,
+                                       epsilon: epsilon, batchSize: batchSize, seed: seed,
+                                       layers: layers, classes: classes)
+    }
+
     /// Fits the multi-layer perceptron classifier on training data.
     /// - Parameters:
     ///   - features: The features matrix.
@@ -375,6 +413,37 @@ public actor MLPRegressor: RegressorEstimator {
         self.batchSize = batchSize
         self.seed = seed
         self.requestedDevice = requestedDevice
+    }
+
+    /// Restores a fitted regressor from ``MLPRegressorModelState``; it predicts without retraining.
+    /// - Parameters:
+    ///   - state: State from ``modelState()`` or ``load(from:)``.
+    ///   - requestedDevice: Preferred execution device for later training.
+    /// - Throws: `SwiftMLError.invalidInput` if the layers are inconsistent.
+    public init(modelState state: MLPRegressorModelState, requestedDevice: ExecutionDevice = .auto) throws {
+        try mlpValidateRestoredLayers(state.layers, hiddenLayerSizes: state.hiddenLayerSizes, outputWidth: 1)
+        self.hiddenLayerSizes = state.hiddenLayerSizes
+        self.activation = state.activation
+        self.solver = state.solver
+        self.maxIter = state.maxIter
+        self.learningRate = state.learningRate
+        self.beta1 = state.beta1
+        self.beta2 = state.beta2
+        self.epsilon = state.epsilon
+        self.batchSize = state.batchSize
+        self.seed = state.seed
+        self.requestedDevice = requestedDevice
+        self.layers = state.layers
+    }
+
+    /// Returns the fitted state for persistence.
+    /// - Throws: `SwiftMLError.notFitted` if the model is not fitted.
+    /// - Returns: Hyperparameters and layer weights.
+    public func modelState() throws -> MLPRegressorModelState {
+        guard let layers else { throw SwiftMLError.notFitted }
+        return MLPRegressorModelState(hiddenLayerSizes: hiddenLayerSizes, activation: activation, solver: solver,
+                                      maxIter: maxIter, learningRate: learningRate, beta1: beta1, beta2: beta2,
+                                      epsilon: epsilon, batchSize: batchSize, seed: seed, layers: layers)
     }
 
     /// Fits the multi-layer perceptron regressor on training data.

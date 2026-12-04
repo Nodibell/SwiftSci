@@ -1,4 +1,4 @@
-# SwiftSci 3.15.1
+# SwiftSci 3.16.0
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
@@ -17,7 +17,7 @@ It seamlessly blends hardware-accelerated tensor operations on the Apple Silicon
 
 - 🚀 **Apple Silicon Native (UMA)**: Zero-copy tensor and columnar memory sharing between CPU and Metal GPU via MLX.
 - 🛡️ **Swift 6 Strict Concurrency**: Designed for Swift 6 strict concurrency, with Sendable-safe APIs and actor isolation where required.
-- 📦 **15 Integrated Modules**: Full end-to-end data stack from Apache Parquet & Arrow DataFrames to GBDT, Time Series ARIMA, XAI (TreeSHAP/LIME), Local LLMs, Computer Vision (including native YOLOv8 training), ReAct Agents, and persisted ML Workflows.
+- 📦 **15 Integrated Modules**: Full end-to-end data stack from Apache Parquet & Arrow DataFrames to GBDT, Time Series ARIMA, XAI (TreeSHAP/LIME), Local LLMs, Computer Vision (including native YOLOv8 and YOLO11 training), ReAct Agents, and persisted ML Workflows.
 - **Compact numeric storage:** Typed columns and reusable batches reduce intermediate conversions and allocations in supported workflows.
 - 🧩 **Zero-Boilerplate Ingestion**: Pure-Swift readers for Apache Parquet, Apache Arrow Feather, NumPy `.npy`/`.npz`, and automatic SQLite schema discovery.
 
@@ -29,7 +29,7 @@ Add SwiftSci to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.15.1")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.16.0")
 ]
 ```
 
@@ -110,13 +110,24 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 | **`SwiftExplain`** | Model interpretability: parallel `KernelSHAP` with zero-division guards and exact paths for $M \le 2$, exact polynomial-time **`TreeSHAP`** (Lundberg path-dependent algorithm) for trees of any width, **`LIMEExplainer`**, Partial Dependence Plots (PDP), Permutation Importance. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftexplain/) |
 | **`SwiftNLP`** | Linguistic engine: byte-level UTF-8 invertible **`BPETokenizer`**, lemmatization, Porter stemmer, POS tagger, **`VADERSentimentAnalyzer`**, `NaiveBayesClassifier`, dense embeddings. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftnlp/) |
 | **`SwiftLLM`** | **`LLMModel` protocol**, custom Metal `q4_0` / `q8_0` matrix-vector kernels compiled from inline source, 4-bit/8-bit quantized linear layers (`QuantizedLinear`), block-growing `KVCache` and a paged KV-cache allocator (`PagedKVCache`), a JSON grammar decoder that keeps output syntactically valid (no schema enforcement), seeded sampling, streaming generation. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftllm/) |
-| **`SwiftVision`** | Native MLX **YOLOv8** detection and classification for every size (`n`–`x`) with Ultralytics-matching inference, training, ONNX/Core ML export and checkpoints; YOLO dataset parsing and mAP evaluation; zero-heap **`BoundingBoxSIMD`** NMS; a YOLOv8-Seg head module (`YOLOSegHead`, no end-to-end segmentation pipeline); CLIP projector; U-Net segmentation. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvision/) |
+| **`SwiftVision`** | Native MLX **YOLOv8** and **YOLO11** detection and classification for every size (`n`–`x`) with Ultralytics-matching inference, training, ONNX/Core ML export and checkpoints; YOLO dataset parsing and mAP evaluation; zero-heap **`BoundingBoxSIMD`** NMS; a YOLOv8-Seg head module (`YOLOSegHead`, no end-to-end segmentation pipeline); CLIP projector; U-Net segmentation. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvision/) |
 | **`SwiftDatabase`** | Zero-copy SQL ingestion/export: SQLite with **1024-row column buffer ingestion**, auto-discovery, and C-API read-only query mode; native PostgreSQL (`SCRAM-SHA-256` / `MD5`) and MySQL (`mysql_native_password` SHA-1; unsupported plugins fail closed) wire connectors. Native TLS is not implemented: `sslMode: .require` throws instead of connecting in plain text. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftdatabase/) |
 | **`SwiftAgent`** | Omni-module autonomous agents: **`SwiftSciToolbox`** scientific tools, typed **`StructuredAgentTool`** with JSON parameter schemas (`AgentParameterSchema`), **`ReActAgent`** with real-time async event streaming, **`SemanticVectorMemory`** (HNSW graph recall), and native SwiftUI **`AgentDialogueController`** (`@Observable`). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftagent/) |
 | **`SwiftVisualization`** | Native SwiftUI `Canvas` interactive charts (`SwiftSciChartView`) and HTML-escaped Plotly HTML export (`ChartExporter`; the page loads Plotly.js from a CDN). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvisualization/) |
 | **`SwiftWorkflow`** | End-to-end persisted preprocessing, PCA, and classification pipelines (`PCAClassificationWorkflow`) with versioned JSON artifact serialization and strict feature schema validation, plus leakage-safe cross-validated model selection (`PipelineCrossValidation`). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftworkflow/) |
 
 ---
+
+## What’s new in v3.16.0
+
+- **YOLO11 (`SwiftVision`)**: the YOLOv8 detector and classifier also run Ultralytics YOLO11 (`n`–`x`, detection and `-cls`) with C3k2, C2PSA attention and depthwise head layers—exact Ultralytics parameter counts, real-weight parity, training, checkpoints, and ONNX / Core ML export (bit-identical to Ultralytics' ONNX under onnxruntime). Create it with `YOLODetector(scale: .detection(.n, architecture: .yolo11))` or let `YOLODetector.load(contentsOf:)` read the architecture from the file.
+- **Multiclass ROC and PR (`SwiftOptimize`)**: one-vs-rest curves, per-class AUC / average precision, and macro / weighted / micro averages equal to scikit-learn.
+- **Every estimator persists (`G-067`)**: `save(to:)` / `load(from:)` for MLP, one-vs-rest, `LinearSVC`, histogram gradient boosting, `CalibratedClassifier` and both Naive Bayes models, joining the linear, logistic and tree models; fitted `SwiftWorkflow` pipelines save to a versioned format and export to Core ML as one model.
+- **Measured LLM memory (`G-056`, `G-057`)**: against 3.14.0, cached generation's process footprint drops from `17.5 GB` to `0.89 GB` over 2,048 tokens (2.2× faster), and loading a 131k-context model from `2.4 GB` to `0.23 GB`.
+- **Safer binary classifiers**: `LogisticRegression` and `LinearSVC` throw for multiclass targets and point to `OneVsRestClassifier`.
+- **Changed behavior**: `NaiveBayesClassifier.predict` and `ComplementNaiveBayesClassifier.predict` return class labels instead of column indices.
+
+See the [performance report](PERFORMANCE/3.16.0.md) and [accuracy report](ACCURACY/3.16.0.md).
 
 ## What’s new in v3.15.1
 
@@ -135,7 +146,7 @@ See the [performance report](PERFORMANCE/3.15.0.md) and [accuracy report](ACCURA
 
 - **API Reference**: [Interactive DocC Documentation](https://nodibell.github.io/SwiftSci/)
 - **SwiftSci 3.15.0 Handbook & Cookbook:** [Handbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Handbook_3.15.0.pdf) · [Handbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Handbook_3.15.0.epub) · [Cookbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Cookbook_3.15.0.pdf) · [Cookbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Cookbook_3.15.0.epub) · [Companion Guide](Documentation/Handbook-3.15.0.md)
-- **Benchmarks:** [Performance](PERFORMANCE/3.15.0.md) · [Accuracy](ACCURACY/3.15.0.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
+- **Benchmarks:** [Performance](PERFORMANCE/3.16.0.md) · [Accuracy](ACCURACY/3.16.0.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
 - **Release History**: [CHANGELOG.md](CHANGELOG.md)
 - **Roadmap**: [ROADMAP.md](ROADMAP/ROADMAP.md)
 

@@ -78,11 +78,16 @@ struct SeededSamplingTests {
         }
         #expect(outcomes.count >= 1)
 
-        MLXRandom.seed(5)
-        let untouched = MLXRandom.uniform(0 ..< 1, [4]).asArray(Float.self)
-        MLXRandom.seed(5)
-        _ = try await run(model, seed: 99)
-        let afterSeededRun = MLXRandom.uniform(0 ..< 1, [4]).asArray(Float.self)
+        // A task-local random state stands in for the global one: other suites draw from MLX's global state in
+        // parallel, so comparing global draws would race. Unseeded draws resolve to the task-local state first, so a
+        // seeded run that consumed default randomness would still shift the second draw.
+        let untouched = withRandomState(MLXRandom.RandomState(seed: 5)) {
+            MLXRandom.uniform(0 ..< 1, [4]).asArray(Float.self)
+        }
+        let afterSeededRun = try await withRandomState(MLXRandom.RandomState(seed: 5)) {
+            _ = try await run(model, seed: 99)
+            return MLXRandom.uniform(0 ..< 1, [4]).asArray(Float.self)
+        }
         #expect(untouched == afterSeededRun)
     }
 

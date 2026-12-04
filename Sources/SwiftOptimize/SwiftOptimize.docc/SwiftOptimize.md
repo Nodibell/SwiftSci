@@ -11,7 +11,7 @@ AutoML, Cross-Validation Folds & Hyperparameter Tuning.
 - **Cross-Validation Splitters**: `KFold`, `StratifiedKFold`, `GroupKFold`, and `TimeSeriesSplit`.
 - **Hyperparameter Search**: `GridSearchCV` and `RandomizedSearchCV` with parallel fold evaluation.
 - **Automated Machine Learning**: `AutoML` model selector with automatic cross-validation tuning.
-- **Evaluation Metrics**: `fBetaScore`, `prAUC`, `averagePrecision`, `adjustedR2Score`, `mape`, and `explainedVarianceScore`.
+- **Evaluation Metrics**: `fBetaScore`, `prAUC`, `averagePrecision`, `adjustedR2Score`, `mape`, and `explainedVarianceScore`, plus multiclass one-vs-rest ROC and PR curves and AUCs with `MulticlassAveraging`.
 
 ### Example Usage
 
@@ -29,3 +29,4 @@ let grid = GridSearchCV(maxDepthValues: [3, 5], criterionValues: [.gini])
 - <doc:CrossValidationFolds>
 - <doc:HyperparameterTuning>
 - <doc:ParallelModelSelection>
+- <doc:MulticlassROCAndPR>

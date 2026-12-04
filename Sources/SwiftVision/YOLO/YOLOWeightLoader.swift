@@ -52,13 +52,50 @@ extension YOLOWeightLoader {
         }
     }
 
-    /// Maps a `C2fBlock` (`cv1`, `cv2`, and up to `maxBottlenecks` bottlenecks).
+    /// Maps a `C2fBlock` (`cv1`, `cv2`, and up to `maxBottlenecks` inner blocks). Inner blocks are YOLOv8/YOLO11
+    /// bottlenecks (`m.i.cv1`, `m.i.cv2`) or YOLO11 `C3k` blocks (`m.i.cv1`–`cv3` and `m.i.m.j`).
     func mapC2f(_ source: String, to destination: String, into params: inout [String: MLXArray], maxBottlenecks: Int = 10) {
         mapConvBlock("\(source).cv1", to: "\(destination).cv1", into: &params)
         mapConvBlock("\(source).cv2", to: "\(destination).cv2", into: &params)
         for index in 0..<maxBottlenecks {
-            mapConvBlock("\(source).m.\(index).cv1", to: "\(destination).bottleneckList.\(index).cv1", into: &params)
-            mapConvBlock("\(source).m.\(index).cv2", to: "\(destination).bottleneckList.\(index).cv2", into: &params)
+            let from = "\(source).m.\(index)", to = "\(destination).bottleneckList.\(index)"
+            for conv in ["cv1", "cv2", "cv3"] {
+                mapConvBlock("\(from).\(conv)", to: "\(to).\(conv)", into: &params)
+            }
+            for inner in 0..<maxBottlenecks {
+                mapConvBlock("\(from).m.\(inner).cv1", to: "\(to).m.\(inner).cv1", into: &params)
+                mapConvBlock("\(from).m.\(inner).cv2", to: "\(to).m.\(inner).cv2", into: &params)
+            }
         }
+    }
+
+    /// Maps a YOLO11 `C2PSABlock` (`cv1`, `cv2`, and `blocks` ``PSABlock``s with attention and feed-forward convs).
+    func mapC2PSA(_ source: String, to destination: String, blocks: Int, into params: inout [String: MLXArray]) {
+        mapConvBlock("\(source).cv1", to: "\(destination).cv1", into: &params)
+        mapConvBlock("\(source).cv2", to: "\(destination).cv2", into: &params)
+        for index in 0..<blocks {
+            let from = "\(source).m.\(index)", to = "\(destination).m.\(index)"
+            for conv in ["attn.qkv", "attn.proj", "attn.pe", "ffn.0", "ffn.1"] {
+                mapConvBlock("\(from).\(conv)", to: "\(to).\(conv)", into: &params)
+            }
+        }
+    }
+}
+
+extension YOLOWeightLoader {
+    /// BatchNorm epsilon of every SwiftSci `ConvBlock`.
+    static let convBlockBatchNormEpsilon: Float = 1e-3
+
+    /// Re-expresses BatchNorm running variances trained with `epsilon` for `ConvBlock`'s epsilon, so
+    /// `running_var' + 1e-3 = running_var + epsilon` and inference is unchanged. Ultralytics classification models use
+    /// PyTorch's default `1e-5`; detection models use `1e-3`, for which nothing changes.
+    static func adjustingBatchNormEpsilon(_ params: [String: MLXArray], from epsilon: Float) -> [String: MLXArray] {
+        let shift = epsilon - convBlockBatchNormEpsilon
+        guard shift != 0 else { return params }
+        var result = params
+        for (key, value) in params where key.hasSuffix(".bn.running_var") {
+            result[key] = value.asType(.float32) + shift
+        }
+        return result
     }
 }

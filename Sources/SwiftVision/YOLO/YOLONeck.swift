@@ -32,6 +32,8 @@ public class YOLONeck: Module {
     @ModuleInfo public var c2f_n4: C2fBlock   // 192 -> 128, n=1
     @ModuleInfo public var conv_p5: ConvBlock  // 128 -> 128, s=2
     @ModuleInfo public var c2f_n5: C2fBlock   // 384 -> 256, n=1
+    /// Ultralytics layer index of ``c2f_p4`` (`12` for YOLOv8, `13` for YOLO11); later layers follow it.
+    let firstLayer: Int
 
     /// Initializes a new YOLONeck feature pyramid module.
     /// Creates the YOLOv8n neck.
@@ -39,11 +41,26 @@ public class YOLONeck: Module {
         self.init(scale: .detection(.n))
     }
 
-    /// Creates a YOLOv8 PANet neck for any Ultralytics scale.
+    /// Creates a YOLOv8 or YOLO11 PANet neck for any Ultralytics scale.
+    ///
+    /// YOLO11 scales build `C3k2` blocks (Ultralytics layers 13, 16, 19, 22) in place of `C2f`.
     /// - Parameter scale: Depth and width multipliers matching the backbone.
     public init(scale: YOLOv8Scale) {
         let c = scale.channels, r = scale.repeats
         self.upsample = Upsample(scaleFactor: 2.0, mode: .nearest)
+        if scale.architecture == .yolo11 {
+            let forced = scale.forcesC3k
+            self.firstLayer = 13
+            self.c2f_p4 = C2fBlock.c3k2(cIn: c(1024) + c(512), cOut: c(512), n: r(2), c3k: forced)
+            self.c2f_p3 = C2fBlock.c3k2(cIn: c(512) + c(512), cOut: c(256), n: r(2), c3k: forced)
+            self.conv_p4 = ConvBlock(cIn: c(256), cOut: c(256), k: 3, s: 2)
+            self.c2f_n4 = C2fBlock.c3k2(cIn: c(256) + c(512), cOut: c(512), n: r(2), c3k: forced)
+            self.conv_p5 = ConvBlock(cIn: c(512), cOut: c(512), k: 3, s: 2)
+            self.c2f_n5 = C2fBlock.c3k2(cIn: c(512) + c(1024), cOut: c(1024), n: r(2), c3k: true)
+            super.init()
+            return
+        }
+        self.firstLayer = 12
         self.c2f_p4 = C2fBlock(cIn: c(1024) + c(512), cOut: c(512), n: r(3), shortcut: false)
         self.c2f_p3 = C2fBlock(cIn: c(512) + c(256), cOut: c(256), n: r(3), shortcut: false)
         self.conv_p4 = ConvBlock(cIn: c(256), cOut: c(256), k: 3, s: 2)
@@ -96,12 +113,13 @@ public class YOLONeck: Module {
     /// Maps checkpoint tensors under `prefix` to this module's parameter paths without applying them.
     func weightParameters(from loader: YOLOWeightLoader, prefix: String) -> [String: MLXArray] {
         var params: [String: MLXArray] = [:]
-        loader.mapC2f("\(prefix).12", to: "c2f_p4", into: &params)
-        loader.mapC2f("\(prefix).15", to: "c2f_p3", into: &params)
-        loader.mapConvBlock("\(prefix).16", to: "conv_p4", into: &params)
-        loader.mapC2f("\(prefix).18", to: "c2f_n4", into: &params)
-        loader.mapConvBlock("\(prefix).19", to: "conv_p5", into: &params)
-        loader.mapC2f("\(prefix).21", to: "c2f_n5", into: &params)
+        let f = firstLayer
+        loader.mapC2f("\(prefix).\(f)", to: "c2f_p4", into: &params)
+        loader.mapC2f("\(prefix).\(f + 3)", to: "c2f_p3", into: &params)
+        loader.mapConvBlock("\(prefix).\(f + 4)", to: "conv_p4", into: &params)
+        loader.mapC2f("\(prefix).\(f + 6)", to: "c2f_n4", into: &params)
+        loader.mapConvBlock("\(prefix).\(f + 7)", to: "conv_p5", into: &params)
+        loader.mapC2f("\(prefix).\(f + 9)", to: "c2f_n5", into: &params)
         return params
     }
 }

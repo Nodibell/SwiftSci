@@ -41,11 +41,11 @@ final class CoreMLGraphWriter: YOLOGraphBuilder {
     }
 
     func conv(_ input: String, weight: [Float], bias: [Float], outChannels: Int, inChannels: Int, kernel: Int,
-              stride: Int, padding pad: Int, name: String) -> String {
+              stride: Int, padding pad: Int, groups: Int, name: String) -> String {
         layer("conv", [input], field: 100) { c in
             c.int(1, outChannels)
-            c.int(2, inChannels)
-            c.int(10, 1)
+            c.int(2, inChannels / groups)
+            c.int(10, groups)
             c.int(20, kernel); c.int(20, kernel)
             c.int(30, stride); c.int(30, stride)
             c.int(40, 1); c.int(40, 1)
@@ -60,9 +60,10 @@ final class CoreMLGraphWriter: YOLOGraphBuilder {
     func add(_ a: String, _ b: String) -> String { layer("add", [a, b], field: 880)[0] }
     func sub(_ a: String, _ b: String) -> String { layer("sub", [a, b], field: 905)[0] }
     func concat(_ inputs: [String], axis: Int) -> String { layer("concat", inputs, field: 980) { $0.int(1, axis) }[0] }
-    func splitChannels(_ input: String, sizes: [Int]) -> [String] {
+    func matmul(_ a: String, _ b: String) -> String { layer("matmul", [a, b], field: 1045)[0] }
+    func split(_ input: String, axis: Int, sizes: [Int]) -> [String] {
         layer("split", [input], outputs: sizes.count, field: 975) { s in
-            s.int(1, 1)
+            s.int(1, axis)
             s.int(2, sizes.count)
             for size in sizes { s.int(3, size) }
         }
@@ -113,7 +114,7 @@ final class CoreMLGraphWriter: YOLOGraphBuilder {
     func linear(_ input: String, weight: [Float], bias: [Float], outFeatures: Int, inFeatures: Int, name: String) -> String {
         let spatial = reshape(input, [1, inFeatures, 1, 1])
         let y = conv(spatial, weight: weight, bias: bias, outChannels: outFeatures, inChannels: inFeatures, kernel: 1,
-                     stride: 1, padding: 0, name: name)
+                     stride: 1, padding: 0, groups: 1, name: name)
         return reshape(y, [1, outFeatures])
     }
 
@@ -174,8 +175,8 @@ extension YOLOv8Detector {
         let anchors = [8, 16, 32].reduce(0) { $0 + (imageSize / $1) * (imageSize / $1) }
         try writer.model(input: "image", imageSize: imageSize, output: output, outputName: "output0",
                          outputShape: [1, 4 + head.numClasses, anchors],
-                         metadata: yoloExportMetadata(names: classLabels, imageSize: imageSize, task: "detect"),
-                         description: "YOLOv8\(scale.size.rawValue) object detector exported by SwiftSci")
+                         metadata: yoloExportMetadata(names: classLabels, imageSize: imageSize, task: "detect", scale: scale),
+                         description: "\(scale.displayName) object detector exported by SwiftSci")
             .write(to: url)
     }
 }
@@ -188,12 +189,12 @@ extension YOLOv8Classifier {
     public func exportCoreML(to url: URL) throws {
         model.train(false)
         let writer = CoreMLGraphWriter()
-        let output = YOLOGraphEmitter(builder: writer).classifier(model, input: "image")
+        let output = YOLOGraphEmitter(builder: writer).classifier(model, input: "image", imageSize: preprocessor.size)
         let size = preprocessor.size
         try writer.model(input: "image", imageSize: size, output: output, outputName: "output0",
                          outputShape: [1, model.numClasses],
-                         metadata: yoloExportMetadata(names: classLabels, imageSize: size, task: "classify"),
-                         description: "YOLOv8\(scale.size.rawValue)-cls image classifier exported by SwiftSci")
+                         metadata: yoloExportMetadata(names: classLabels, imageSize: size, task: "classify", scale: scale),
+                         description: "\(scale.displayName)-cls image classifier exported by SwiftSci")
             .write(to: url)
     }
 }

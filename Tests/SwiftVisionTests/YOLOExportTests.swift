@@ -23,10 +23,11 @@ struct YOLOExportTests {
         }
     }
 
-    @Test("Classifier export reloads with the same probabilities and class names")
-    func classifierRoundTrip() async throws {
+    @Test("Classifier export reloads with the same probabilities and class names", arguments: YOLOArchitecture.allCases)
+    func classifierRoundTrip(architecture: YOLOArchitecture) async throws {
         MLXRandom.seed(4)
-        let classifier = YOLOv8Classifier(scale: .classification(.n), classLabels: ["cat", "dog's", "fox"], imageSize: 64)
+        let scale = YOLOv8Scale.classification(.n, architecture: architecture)
+        let classifier = YOLOv8Classifier(scale: scale, classLabels: ["cat", "dog's", "fox"], imageSize: 64)
         await classifier.withModel { randomizeBatchNorm($0) }
         let file = temporaryFile("cls.onnx")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -34,7 +35,8 @@ struct YOLOExportTests {
         let metadata = ONNXWeightReader.metadata(data: try Data(contentsOf: file))
         #expect(metadata["task"] == "classify" && metadata["imgsz"] == "[64, 64]")
 
-        let reloaded = YOLOv8Classifier(scale: .classification(.n), numClasses: 3, imageSize: 64)
+        #expect(metadata["architecture"] == architecture.rawValue)
+        let reloaded = YOLOv8Classifier(scale: scale, numClasses: 3, imageSize: 64)
         try await reloaded.loadWeights(contentsOf: file)
         #expect(await reloaded.classLabels == ["cat", "dog's", "fox"])
         let image = ImageDataset(width: 80, height: 60, channels: 3, data: (0..<(80 * 60 * 3)).map { Double($0 % 97) / 97 })
@@ -42,16 +44,17 @@ struct YOLOExportTests {
         #expect(zip(p1, p2).allSatisfy { abs($0 - $1) < 1e-4 }, "\(p1) vs \(p2)")
     }
 
-    @Test("Detector export reloads with the same raw outputs")
-    func detectorRoundTrip() async throws {
+    @Test("Detector export reloads with the same raw outputs", arguments: YOLOArchitecture.allCases)
+    func detectorRoundTrip(architecture: YOLOArchitecture) async throws {
         MLXRandom.seed(5)
-        let detector = YOLOv8Detector(scale: .detection(.n), classLabels: ["a", "b"])
+        let scale = YOLOv8Scale.detection(.n, architecture: architecture)
+        let detector = YOLOv8Detector(scale: scale, classLabels: ["a", "b"])
         await detector.withNetwork { randomizeBatchNorm($0) }
         let file = temporaryFile("det.onnx")
         defer { try? FileManager.default.removeItem(at: file) }
         try await detector.exportONNX(to: file, imageSize: 64)
-        let reloaded = YOLOv8Detector(scale: .detection(.n), classLabels: ["a", "b"])
-        try await reloaded.loadWeights(contentsOf: file)
+        let reloaded = try await YOLOv8Detector.load(contentsOf: file)
+        #expect(reloaded.scale == scale)
         let a = await detector.rawForTesting(seed: 9), b = await reloaded.rawForTesting(seed: 9)
         #expect(zip(a.0, b.0).map { abs($0 - $1) }.max()! < 1e-3)
         #expect(zip(a.1, b.1).map { abs($0 - $1) }.max()! < 1e-3)

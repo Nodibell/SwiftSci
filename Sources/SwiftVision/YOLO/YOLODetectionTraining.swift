@@ -527,7 +527,8 @@ extension YOLOv8Detector {
 
     /// Writes `weights` (network parameter paths) with the model description as SafeTensors.
     func writeCheckpoint(_ weights: [String: MLXArray], imageSize: Int, epoch: Int?, to url: URL) throws {
-        var metadata = ["format": Self.checkpointFormat, "size": scale.size.rawValue, "imgsz": String(imageSize)]
+        var metadata = ["format": Self.checkpointFormat, "size": scale.size.rawValue, "imgsz": String(imageSize),
+                        "architecture": scale.architecture.rawValue]
         if let data = try? JSONEncoder().encode(classLabels), let json = String(data: data, encoding: .utf8) {
             metadata["names"] = json
         }
@@ -553,7 +554,7 @@ extension YOLOv8Detector {
             return "\(key): expected \(existing.shape), got \(value.shape)"
         }.sorted()
         guard missing.isEmpty, unknown.isEmpty, mismatched.isEmpty else {
-            throw VisionError.invalidInput("YOLOv8 detector weights do not fit \(scale.size) with \(head.numClasses) classes: "
+            throw VisionError.invalidInput("\(scale.displayName) detector weights do not fit with \(head.numClasses) classes: "
                                            + "missing \(missing.prefix(3)), unknown \(unknown.prefix(3)), mismatched \(mismatched.prefix(3))")
         }
         network.update(parameters: ModuleParameters.unflattened(checkpoint.parameters))
@@ -579,7 +580,7 @@ extension YOLOv8Detector {
         let required = current.keys.filter { $0.hasPrefix("backbone.") || $0.hasPrefix("neck.") }
         let missing = required.filter { matching[$0] == nil }.sorted()
         guard missing.isEmpty else {
-            throw VisionError.invalidInput("Pretrained weights do not fit YOLOv8\(scale.size): \(missing.count) backbone/neck "
+            throw VisionError.invalidInput("Pretrained weights do not fit \(scale.displayName): \(missing.count) backbone/neck "
                                            + "tensors missing or mis-shaped (e.g. \(missing.prefix(3).joined(separator: ", ")))")
         }
         network.update(parameters: ModuleParameters.unflattened(matching))
@@ -597,7 +598,7 @@ extension YOLOv8Detector {
             let raw: [String: MLXArray] = [
                 ("backbone", backbone.weightParameters(from: loader, prefix: "model")),
                 ("neck", neck.weightParameters(from: loader, prefix: "model")),
-                ("head", head.weightParameters(from: loader, prefix: "model.22")),
+                ("head", head.weightParameters(from: loader, prefix: headPrefix)),
             ].reduce(into: [:]) { result, component in
                 for (key, value) in component.1 { result["\(component.0).\(key)"] = value }
             }
@@ -619,7 +620,10 @@ extension YOLOv8Detector {
             if metadata["format"] == Self.checkpointFormat {
                 return (arrays, Set((metadata["fused_batchnorm"] ?? "").split(separator: ",").map(String.init)))
             }
-            return mapped(arrays.mapValues { $0.ndim == 4 ? $0.transposed(0, 2, 3, 1) : $0 })
+            let (params, fused) = mapped(arrays.mapValues { $0.ndim == 4 ? $0.transposed(0, 2, 3, 1) : $0 })
+            // Ultralytics detection models use BatchNorm epsilon 1e-3, like `ConvBlock`, unless recorded otherwise.
+            let epsilon = metadata["bn_eps"].flatMap(Float.init) ?? YOLOWeightLoader.convBlockBatchNormEpsilon
+            return (YOLOWeightLoader.adjustingBatchNormEpsilon(params, from: epsilon), fused)
         default:
             throw VisionError.invalidInput("Unsupported YOLOv8 weight file '.\(url.pathExtension)': use .onnx or .safetensors.")
         }

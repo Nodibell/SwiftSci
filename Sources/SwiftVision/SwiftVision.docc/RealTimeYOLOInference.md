@@ -86,6 +86,29 @@ let prediction = try await classifier.classify(imageURL: URL(fileURLWithPath: "p
 print("\(prediction.label): \(prediction.confidence)")
 ```
 
+## YOLO11
+
+The same types run Ultralytics **YOLO11** (`yolo11{n,s,m,l,x}` and `-cls`): pass a YOLO11 scale. YOLO11 replaces
+`C2f` with `C3k2` blocks, adds `C2PSA` spatial attention after SPPF, and uses depthwise convolutions in the detection
+head's class branch; every size has exactly the Ultralytics parameter count. ``YOLODetector`` and ``YOLOClassifier`` are
+version-neutral aliases of ``YOLOv8Detector`` and ``YOLOv8Classifier``.
+
+```swift
+import Foundation
+import SwiftVision
+
+let detector = YOLODetector(scale: .detection(.n, architecture: .yolo11))
+try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolo11n.onnx"))
+
+// Or let the file decide: architecture, size, class names and input size are read from it.
+let classifier = try await YOLOClassifier.load(contentsOf: URL(fileURLWithPath: "yolo11n-cls.onnx"))
+print(classifier.scale.architecture)   // yolo11
+```
+
+Training, ``YOLOv8Detector/loadPretrainedWeights(contentsOf:)``, `saveWeights(to:)`, ONNX export and Core ML export
+work the same way for both families; exported YOLO11 files express attention with `MatMul`, `Softmax` and grouped
+convolutions.
+
 Preprocessing reproduces the reference pipelines to within one 8-bit level: detection letterboxing samples like OpenCV `INTER_LINEAR`, and classification resizes the shorter side with Pillow's antialiased bilinear filter before a center crop.
 
 ---

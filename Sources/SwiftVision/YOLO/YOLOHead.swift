@@ -50,8 +50,18 @@ public class YOLOHead: Module {
     @ModuleInfo public var cv3_2_1: ConvBlock
     @ModuleInfo public var cv3_2_2: Conv2d
 
+    // YOLO11 class branch: a 3×3 depthwise ConvBlock precedes each hidden 1×1 ConvBlock (`nil` for YOLOv8).
+    @ModuleInfo public var cv3_0_0_dw: ConvBlock?
+    @ModuleInfo public var cv3_0_1_dw: ConvBlock?
+    @ModuleInfo public var cv3_1_0_dw: ConvBlock?
+    @ModuleInfo public var cv3_1_1_dw: ConvBlock?
+    @ModuleInfo public var cv3_2_0_dw: ConvBlock?
+    @ModuleInfo public var cv3_2_1_dw: ConvBlock?
+
     /// Pre-computed DFL projection array [16] = [0, 1, 2, ..., 15]
     public let dflProj: MLXArray
+    /// Architecture family of the class branch.
+    public let architecture: YOLOArchitecture
 
     /// Initializes a decoupled detection head.
     /// - Parameters:
@@ -69,8 +79,22 @@ public class YOLOHead: Module {
     ///   - numClasses: Number of object classes.
     ///   - regMax: Distribution Focal Loss bins per box side.
     ///   - inputChannels: Channels of the P3, P4, and P5 feature maps, e.g. `scale.channels(256)`, `(512)`, `(1024)`.
-    public init(numClasses: Int, regMax: Int = 16, inputChannels: [Int]) {
+    public convenience init(numClasses: Int, regMax: Int = 16, inputChannels: [Int]) {
+        self.init(numClasses: numClasses, regMax: regMax, inputChannels: inputChannels, architecture: .yolov8)
+    }
+
+    /// Creates a YOLOv8 or YOLO11 detection head for neck outputs with the given channel counts (P3, P4, P5).
+    ///
+    /// The YOLO11 class branch is `DWConv(x, 3) → Conv(c, 1) → DWConv(c, 3) → Conv(c, 1) → Conv2d(nc, 1)` per level
+    /// (Ultralytics `Detect` with `legacy=False`); the box branch is the same as YOLOv8.
+    /// - Parameters:
+    ///   - numClasses: Number of object classes.
+    ///   - regMax: Distribution Focal Loss bins per box side.
+    ///   - inputChannels: Channels of the P3, P4, and P5 feature maps.
+    ///   - architecture: Architecture family.
+    public init(numClasses: Int, regMax: Int, inputChannels: [Int], architecture: YOLOArchitecture) {
         precondition(inputChannels.count == 3, "YOLOHead expects P3, P4, and P5 channel counts")
+        self.architecture = architecture
         self.numClasses = numClasses
         self.regMax = regMax
         self.dflProj = MLXArray(Array(0..<regMax).map { Float($0) })
@@ -83,24 +107,24 @@ public class YOLOHead: Module {
         self.cv2_0_0 = ConvBlock(cIn: ch[0], cOut: cReg, k: 3, s: 1)
         self.cv2_0_1 = ConvBlock(cIn: cReg, cOut: cReg, k: 3, s: 1)
         self.cv2_0_2 = Conv2d(inputChannels: cReg, outputChannels: 4 * regMax, kernelSize: IntOrPair(1))
-        self.cv3_0_0 = ConvBlock(cIn: ch[0], cOut: cCls, k: 3, s: 1)
-        self.cv3_0_1 = ConvBlock(cIn: cCls, cOut: cCls, k: 3, s: 1)
+        (self.cv3_0_0_dw, self.cv3_0_0, self.cv3_0_1_dw, self.cv3_0_1) =
+            Self.classBranch(input: ch[0], width: cCls, architecture: architecture)
         self.cv3_0_2 = Conv2d(inputChannels: cCls, outputChannels: numClasses, kernelSize: IntOrPair(1))
 
         // P4 Branch
         self.cv2_1_0 = ConvBlock(cIn: ch[1], cOut: cReg, k: 3, s: 1)
         self.cv2_1_1 = ConvBlock(cIn: cReg, cOut: cReg, k: 3, s: 1)
         self.cv2_1_2 = Conv2d(inputChannels: cReg, outputChannels: 4 * regMax, kernelSize: IntOrPair(1))
-        self.cv3_1_0 = ConvBlock(cIn: ch[1], cOut: cCls, k: 3, s: 1)
-        self.cv3_1_1 = ConvBlock(cIn: cCls, cOut: cCls, k: 3, s: 1)
+        (self.cv3_1_0_dw, self.cv3_1_0, self.cv3_1_1_dw, self.cv3_1_1) =
+            Self.classBranch(input: ch[1], width: cCls, architecture: architecture)
         self.cv3_1_2 = Conv2d(inputChannels: cCls, outputChannels: numClasses, kernelSize: IntOrPair(1))
 
         // P5 Branch
         self.cv2_2_0 = ConvBlock(cIn: ch[2], cOut: cReg, k: 3, s: 1)
         self.cv2_2_1 = ConvBlock(cIn: cReg, cOut: cReg, k: 3, s: 1)
         self.cv2_2_2 = Conv2d(inputChannels: cReg, outputChannels: 4 * regMax, kernelSize: IntOrPair(1))
-        self.cv3_2_0 = ConvBlock(cIn: ch[2], cOut: cCls, k: 3, s: 1)
-        self.cv3_2_1 = ConvBlock(cIn: cCls, cOut: cCls, k: 3, s: 1)
+        (self.cv3_2_0_dw, self.cv3_2_0, self.cv3_2_1_dw, self.cv3_2_1) =
+            Self.classBranch(input: ch[2], width: cCls, architecture: architecture)
         self.cv3_2_2 = Conv2d(inputChannels: cCls, outputChannels: numClasses, kernelSize: IntOrPair(1))
 
         super.init()
@@ -134,14 +158,7 @@ public class YOLOHead: Module {
             }
 
             // Classification branch
-            let clsFeat: MLXArray
-            if i == 0 {
-                clsFeat = cv3_0_2(cv3_0_1(cv3_0_0(feat)))
-            } else if i == 1 {
-                clsFeat = cv3_1_2(cv3_1_1(cv3_1_0(feat)))
-            } else {
-                clsFeat = cv3_2_2(cv3_2_1(cv3_2_0(feat)))
-            }
+            let clsFeat = classLogits(level: i, feat)
 
             // Reshape regFeat [B, H, W, 4*16] -> [B, H*W, 4, 16]
             let regReshaped = regFeat.reshaped(batchSize, h * w, 4, regMax)
@@ -223,24 +240,45 @@ public class YOLOHead: Module {
         mapConvBlock(srcPfx: "\(prefix).cv2.0.0", dstName: "cv2_0_0")
         mapConvBlock(srcPfx: "\(prefix).cv2.0.1", dstName: "cv2_0_1")
         mapConv2d(srcPfx: "\(prefix).cv2.0.2", dstName: "cv2_0_2")
-        mapConvBlock(srcPfx: "\(prefix).cv3.0.0", dstName: "cv3_0_0")
-        mapConvBlock(srcPfx: "\(prefix).cv3.0.1", dstName: "cv3_0_1")
+        if architecture == .yolo11 {
+            mapConvBlock(srcPfx: "\(prefix).cv3.0.0.0", dstName: "cv3_0_0_dw")
+            mapConvBlock(srcPfx: "\(prefix).cv3.0.0.1", dstName: "cv3_0_0")
+            mapConvBlock(srcPfx: "\(prefix).cv3.0.1.0", dstName: "cv3_0_1_dw")
+            mapConvBlock(srcPfx: "\(prefix).cv3.0.1.1", dstName: "cv3_0_1")
+        } else {
+            mapConvBlock(srcPfx: "\(prefix).cv3.0.0", dstName: "cv3_0_0")
+            mapConvBlock(srcPfx: "\(prefix).cv3.0.1", dstName: "cv3_0_1")
+        }
         mapConv2d(srcPfx: "\(prefix).cv3.0.2", dstName: "cv3_0_2")
 
         // P4 scale (scale 1)
         mapConvBlock(srcPfx: "\(prefix).cv2.1.0", dstName: "cv2_1_0")
         mapConvBlock(srcPfx: "\(prefix).cv2.1.1", dstName: "cv2_1_1")
         mapConv2d(srcPfx: "\(prefix).cv2.1.2", dstName: "cv2_1_2")
-        mapConvBlock(srcPfx: "\(prefix).cv3.1.0", dstName: "cv3_1_0")
-        mapConvBlock(srcPfx: "\(prefix).cv3.1.1", dstName: "cv3_1_1")
+        if architecture == .yolo11 {
+            mapConvBlock(srcPfx: "\(prefix).cv3.1.0.0", dstName: "cv3_1_0_dw")
+            mapConvBlock(srcPfx: "\(prefix).cv3.1.0.1", dstName: "cv3_1_0")
+            mapConvBlock(srcPfx: "\(prefix).cv3.1.1.0", dstName: "cv3_1_1_dw")
+            mapConvBlock(srcPfx: "\(prefix).cv3.1.1.1", dstName: "cv3_1_1")
+        } else {
+            mapConvBlock(srcPfx: "\(prefix).cv3.1.0", dstName: "cv3_1_0")
+            mapConvBlock(srcPfx: "\(prefix).cv3.1.1", dstName: "cv3_1_1")
+        }
         mapConv2d(srcPfx: "\(prefix).cv3.1.2", dstName: "cv3_1_2")
 
         // P5 scale (scale 2)
         mapConvBlock(srcPfx: "\(prefix).cv2.2.0", dstName: "cv2_2_0")
         mapConvBlock(srcPfx: "\(prefix).cv2.2.1", dstName: "cv2_2_1")
         mapConv2d(srcPfx: "\(prefix).cv2.2.2", dstName: "cv2_2_2")
-        mapConvBlock(srcPfx: "\(prefix).cv3.2.0", dstName: "cv3_2_0")
-        mapConvBlock(srcPfx: "\(prefix).cv3.2.1", dstName: "cv3_2_1")
+        if architecture == .yolo11 {
+            mapConvBlock(srcPfx: "\(prefix).cv3.2.0.0", dstName: "cv3_2_0_dw")
+            mapConvBlock(srcPfx: "\(prefix).cv3.2.0.1", dstName: "cv3_2_0")
+            mapConvBlock(srcPfx: "\(prefix).cv3.2.1.0", dstName: "cv3_2_1_dw")
+            mapConvBlock(srcPfx: "\(prefix).cv3.2.1.1", dstName: "cv3_2_1")
+        } else {
+            mapConvBlock(srcPfx: "\(prefix).cv3.2.0", dstName: "cv3_2_0")
+            mapConvBlock(srcPfx: "\(prefix).cv3.2.1", dstName: "cv3_2_1")
+        }
         mapConv2d(srcPfx: "\(prefix).cv3.2.2", dstName: "cv3_2_2")
 
         return params
@@ -248,13 +286,44 @@ public class YOLOHead: Module {
 }
 
 extension YOLOHead {
+    /// Hidden class-branch modules of one level: `(depthwise0, conv0, depthwise1, conv1)`. YOLOv8 uses two 3×3
+    /// ConvBlocks; YOLO11 a 3×3 depthwise ConvBlock before each 1×1 ConvBlock.
+    static func classBranch(input: Int, width: Int, architecture: YOLOArchitecture)
+        -> (ConvBlock?, ConvBlock, ConvBlock?, ConvBlock) {
+        switch architecture {
+        case .yolov8:
+            return (nil, ConvBlock(cIn: input, cOut: width, k: 3, s: 1), nil, ConvBlock(cIn: width, cOut: width, k: 3, s: 1))
+        case .yolo11:
+            return (ConvBlock(cIn: input, cOut: input, k: 3, s: 1, p: nil, g: input, activates: true),
+                    ConvBlock(cIn: input, cOut: width, k: 1, s: 1),
+                    ConvBlock(cIn: width, cOut: width, k: 3, s: 1, p: nil, g: width, activates: true),
+                    ConvBlock(cIn: width, cOut: width, k: 1, s: 1))
+        }
+    }
+
+    /// Hidden class-branch modules of `level` in evaluation order, followed by the final 1×1 convolution.
+    func classBranchModules(level: Int) -> (hidden: [ConvBlock], final: Conv2d) {
+        let (dw0, c0, dw1, c1, final): (ConvBlock?, ConvBlock, ConvBlock?, ConvBlock, Conv2d) = switch level {
+        case 0: (cv3_0_0_dw, cv3_0_0, cv3_0_1_dw, cv3_0_1, cv3_0_2)
+        case 1: (cv3_1_0_dw, cv3_1_0, cv3_1_1_dw, cv3_1_1, cv3_1_2)
+        default: (cv3_2_0_dw, cv3_2_0, cv3_2_1_dw, cv3_2_1, cv3_2_2)
+        }
+        return ([dw0, c0, dw1, c1].compactMap { $0 }, final)
+    }
+
+    /// Class logits `[B, H, W, numClasses]` of one level.
+    func classLogits(level: Int, _ x: MLXArray) -> MLXArray {
+        let (hidden, final) = classBranchModules(level: level)
+        return final(hidden.reduce(x) { $1($0) })
+    }
+
     /// Per-level raw outputs for training: box distribution logits `[B, H, W, 4·regMax]` and class logits
     /// `[B, H, W, numClasses]`, ordered P3, P4, P5.
     func rawOutputs(_ neckOut: YOLONeckOutput) -> [(distribution: MLXArray, logits: MLXArray)] {
         [
-            (cv2_0_2(cv2_0_1(cv2_0_0(neckOut.headP3))), cv3_0_2(cv3_0_1(cv3_0_0(neckOut.headP3)))),
-            (cv2_1_2(cv2_1_1(cv2_1_0(neckOut.headP4))), cv3_1_2(cv3_1_1(cv3_1_0(neckOut.headP4)))),
-            (cv2_2_2(cv2_2_1(cv2_2_0(neckOut.headP5))), cv3_2_2(cv3_2_1(cv3_2_0(neckOut.headP5)))),
+            (cv2_0_2(cv2_0_1(cv2_0_0(neckOut.headP3))), classLogits(level: 0, neckOut.headP3)),
+            (cv2_1_2(cv2_1_1(cv2_1_0(neckOut.headP4))), classLogits(level: 1, neckOut.headP4)),
+            (cv2_2_2(cv2_2_1(cv2_2_0(neckOut.headP5))), classLogits(level: 2, neckOut.headP5)),
         ]
     }
 
@@ -284,8 +353,13 @@ extension YOLOHead {
         let inputs = [cv3_0_0.conv.weight.dim(3), cv3_1_0.conv.weight.dim(3), cv3_2_0.conv.weight.dim(3)]
         var modules: [String: Module] = [:]
         for (level, input) in inputs.enumerated() {
-            modules["cv3_\(level)_0"] = ConvBlock(cIn: input, cOut: hiddenWidth, k: 3, s: 1)
-            modules["cv3_\(level)_1"] = ConvBlock(cIn: hiddenWidth, cOut: hiddenWidth, k: 3, s: 1)
+            let (dw0, c0, dw1, c1) = Self.classBranch(input: input, width: hiddenWidth, architecture: architecture)
+            if let dw0, let dw1 {
+                modules["cv3_\(level)_0_dw"] = dw0
+                modules["cv3_\(level)_1_dw"] = dw1
+            }
+            modules["cv3_\(level)_0"] = c0
+            modules["cv3_\(level)_1"] = c1
             modules["cv3_\(level)_2"] = Conv2d(inputChannels: hiddenWidth, outputChannels: numClasses, kernelSize: IntOrPair(1))
         }
         update(modules: ModuleChildren.unflattened(modules))

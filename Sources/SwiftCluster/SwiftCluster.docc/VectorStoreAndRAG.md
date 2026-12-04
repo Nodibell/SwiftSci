@@ -6,7 +6,7 @@ Build low-latency semantic search, embedding retrieval, and Retrieval-Augmented 
 
 Vector databases are essential for modern semantic search, AI agent memory, and Retrieval-Augmented Generation (RAG). `SwiftCluster` provides `VectorStore`, a thread-safe in-memory vector index optimized with Apple Accelerate SIMD operations (`vDSP_dotprD`, `vDSP_svesqD`, `vDSP_distancesqD`). 
 
-For datasets up to 100,000 vectors, in-memory linear scans accelerated by Apple Silicon unified memory and NEON SIMD registers deliver sub-millisecond retrieval without the complexity, disk overhead, or C++ dependencies of external databases like Chroma or FAISS.
+For collections up to roughly 100,000 vectors, an exact in-memory linear scan with Accelerate is often fast enough for interactive retrieval, without the complexity, disk overhead, or C++ dependencies of external databases like Chroma or FAISS. Scan time grows with both the number of vectors and their dimension, so measure it for your embedding size.
 
 ```mermaid
 graph LR

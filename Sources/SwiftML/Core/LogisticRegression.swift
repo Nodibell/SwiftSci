@@ -46,6 +46,11 @@ private struct FittedLogisticState {
 }
 
 /// Binary logistic regression with Double CPU and Float MLX gradient descent.
+///
+/// Targets are used directly as the positive-class probability in the cross-entropy loss, so they must lie in
+/// `[0, 1]`: hard labels `0` / `1` or soft targets. Multiclass labels such as `2` are accepted without an error
+/// but produce a meaningless fit; use ``OneVsRestClassifier`` for more than two classes. `predict` returns `0`
+/// or `1`, and `predictProbability` returns `[P(0), P(1)]`.
 public actor LogisticRegression: ClassifierEstimator {
     private var fitted: FittedLogisticState?
 

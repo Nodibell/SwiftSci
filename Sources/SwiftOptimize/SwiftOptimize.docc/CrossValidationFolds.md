@@ -4,7 +4,7 @@ Evaluate model stability and generalization performance across dataset splits us
 
 ## Overview
 
-Cross-validation is essential for estimating the out-of-sample prediction error and hyperparameter tuning without data leakage. `SwiftOptimize` generates zero-allocation index pairs `(trainIndices, validationIndices)` instead of duplicating dataset matrices in memory.
+Cross-validation is essential for estimating the out-of-sample prediction error and hyperparameter tuning without data leakage. `SwiftOptimize` generates index pairs `(trainIndices, validationIndices)` instead of duplicating dataset matrices in memory.
 
 ### Index-Based Split Architecture
 

@@ -2,7 +2,7 @@ import Foundation
 @_exported import SwiftDataFrame
 @_exported import SwiftStats
 
-/// Exporters for generating interactive standalone HTML/SVG chart visualizations.
+/// Exporters that generate interactive Plotly HTML chart documents (Plotly.js is loaded from `cdn.plot.ly`).
 public enum ChartExporter {
     
     /// Generates HTML file with an interactive Correlation Heatmap.
@@ -10,7 +10,7 @@ public enum ChartExporter {
     ///   - df: Input DataFrame instance.
     ///   - title: Descriptive title for the generated visualization.
     /// - Throws: `SwiftMLError` if tabular columns cannot be extracted or formatted.
-    /// - Returns: Standalone, self-contained HTML bundle containing the interactive chart.
+    /// - Returns: A complete HTML document with the chart data inlined; it loads Plotly.js from `cdn.plot.ly`, so viewing it needs network access.
     public static func plotCorrelationHeatmap(df: DataFrame, title: String = "Correlation Heatmap") throws -> String {
         let numericCols = df.columns.compactMap { $0 as? TypedColumn<Double> }
         let names = numericCols.map { $0.name }
@@ -71,10 +71,10 @@ public enum ChartExporter {
     /// All titles and user strings are properly escaped via HTML entities and `JSONEncoder` serialization,
     /// preventing Cross-Site Scripting (XSS) and JavaScript syntax breakages.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
+    ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
     ///   - yScores: Array of positive-class probability estimates or decision margins.
     ///   - title: Descriptive title for the generated visualization.
-    /// - Returns: Standalone, self-contained HTML bundle containing the interactive chart.
+    /// - Returns: A complete HTML document with the chart data inlined; it loads Plotly.js from `cdn.plot.ly`, so viewing it needs network access.
     public static func plotROCCurve(yTrue: [Int], yScores: [Double], title: String = "ROC Curve") -> String {
         var fpr: [Double] = [0.0, 1.0]
         var tpr: [Double] = [0.0, 1.0]
@@ -165,7 +165,7 @@ public enum ChartExporter {
     ///   - featureNames: Ordered list of feature column names.
     ///   - importances: Array of empirical feature importance scores.
     ///   - title: Descriptive title for the generated visualization.
-    /// - Returns: Standalone, self-contained HTML bundle containing the interactive chart.
+    /// - Returns: A complete HTML document with the chart data inlined; it loads Plotly.js from `cdn.plot.ly`, so viewing it needs network access.
     public static func plotFeatureImportances(featureNames: [String], importances: [Double], title: String = "Feature Importances") -> String {
         let xJSON = "[" + importances.map { String(format: "%.4f", $0) }.joined(separator: ",") + "]"
         let yJSON = jsonStrings(featureNames)
@@ -205,7 +205,7 @@ public enum ChartExporter {
     ///   - matrix: 2D numerical matrix of values.
     ///   - labels: Array of discrete class labels.
     ///   - title: Descriptive title for the generated visualization.
-    /// - Returns: Standalone, self-contained HTML bundle containing the interactive chart.
+    /// - Returns: A complete HTML document with the chart data inlined; it loads Plotly.js from `cdn.plot.ly`, so viewing it needs network access.
     public static func plotConfusionMatrix(matrix: [[Int]], labels: [String], title: String = "Confusion Matrix") -> String {
         let zJSON = "[" + matrix.map { "[" + $0.map { String($0) }.joined(separator: ",") + "]" }.joined(separator: ",") + "]"
         let labelsJSON = jsonStrings(labels)
@@ -244,7 +244,7 @@ public enum ChartExporter {
     /// - Parameters:
     ///   - counts: Dictionary mapping class labels to their respective frequency counts.
     ///   - title: Descriptive title for the generated visualization.
-    /// - Returns: Standalone HTML bundle containing the interactive chart.
+    /// - Returns: A complete HTML document with the chart data inlined; it loads Plotly.js from `cdn.plot.ly`, so viewing it needs network access.
     public static func plotClassDistribution(counts: [String: Int], title: String = "Class Distribution") -> String {
         let sorted = counts.sorted { $0.key < $1.key }
         let labels = sorted.map { $0.key }
@@ -309,7 +309,7 @@ public enum ChartExporter {
     /// - Parameters:
     ///   - series: Dictionary mapping column/group names to arrays of numerical values.
     ///   - title: Descriptive title for the generated visualization.
-    /// - Returns: Standalone HTML bundle containing the interactive box plot chart.
+    /// - Returns: A complete HTML document with the box plot data inlined; it loads Plotly.js from `cdn.plot.ly`, so viewing it needs network access.
     public static func plotBoxPlot(series: [String: [Double]], title: String = "Box Plot Distribution") -> String {
         let sortedKeys = series.keys.sorted()
         var tracesJSON: [String] = []

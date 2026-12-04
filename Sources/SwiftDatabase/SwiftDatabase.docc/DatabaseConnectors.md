@@ -1,4 +1,4 @@
-# Relational Database Drivers & Zero-Copy SQL Ingestion
+# Relational Database Drivers & SQL Ingestion
 
 Direct high-throughput database connectivity for SQLite, PostgreSQL, and MySQL into `SwiftDataFrame` under Swift 6 Actor Concurrency.
 
@@ -20,13 +20,13 @@ Swift 6 Concurrency Layer
                                │
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
-│       Zero-Copy Column Ingestion into SwiftDataFrame        │
+│        Column-wise Ingestion into SwiftDataFrame            │
 └─────────────────────────────────────────────────────────────┘
 ```
 
 * **Actor Isolation:** Concurrent queries to the same database connection are automatically serialized without external lock primitives.
 * **Streaming `recv` Buffer:** Network drivers use a 64KB receive buffer reading continuously until `ReadyForQuery ('Z')` is received.
-* **Authentication:** Built-in support for Cleartext and MD5 password authentication via `CommonCrypto`.
+* **Authentication:** PostgreSQL supports cleartext, MD5 and SCRAM-SHA-256 password authentication (CryptoKit, with a CommonCrypto fallback).
 
 ---
 
@@ -62,7 +62,7 @@ await sqlite.close()
 
 ## 2. PostgreSQL Wire Connection (v3.0 Protocol)
 
-Connect to remote PostgreSQL clusters over TCP/TLS without external C libraries (`libpq`):
+Connect to remote PostgreSQL servers over plain TCP (native TLS is not implemented yet) without external C libraries (`libpq`):
 
 ```swift
 import SwiftDatabase

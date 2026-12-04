@@ -2,7 +2,7 @@
 
 > **Two-Tier Documentation Architecture**: Concise release-specific accuracy overviews live under [`ACCURACY/`](ACCURACY/) paired with [`PERFORMANCE/`](PERFORMANCE/). Raw cryptographic fingerprints, per-workload gate IDs (`ts_*`, `ml_*`, etc.), and deep conformance records live under [`Benchmarks/Reports/`](Benchmarks/Reports/). See [`Benchmarks/README.md`](Benchmarks/README.md) and [`Benchmarks/Specs/acceptance.json`](Benchmarks/Specs/acceptance.json) for acceptance gates.
 
-The latest published version is **3.15.0**. See its [accuracy overview](ACCURACY/3.15.0.md), [deep accuracy audit](Benchmarks/Reports/v3.15.0/accuracy.deep.md), and [evidence index](Benchmarks/Reports/v3.15.0/README.md).
+The latest release is **3.15.1**; the latest release with a published accuracy report is **3.15.0**. `3.15.1` changed only `SwiftOptimize` ranking metrics (`prAUC`, new `averagePrecision`, ROC negatives; see the [changelog](CHANGELOG.md)) and did not re-run the benchmark campaigns. See its [accuracy overview](ACCURACY/3.15.0.md), [deep accuracy audit](Benchmarks/Reports/v3.15.0/accuracy.deep.md), and [evidence index](Benchmarks/Reports/v3.15.0/README.md).
 
 ## Version Archive
 

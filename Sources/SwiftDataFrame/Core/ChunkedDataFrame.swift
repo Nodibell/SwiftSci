@@ -65,7 +65,7 @@ public struct ChunkedDataFrame: AsyncSequence, Sendable {
 
         /// Fetches the next DataFrame chunk in the sequence.
         /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
-        /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+        /// - Returns: The next chunk as a `DataFrame`, or `nil` when the source is exhausted.
         public mutating func next() async throws -> DataFrame? {
             let current = state
             state = .finished

@@ -10,7 +10,7 @@ Feature Scaling, Categorical Encoders & Preprocessing Pipelines.
 
 - **Feature Scalers**: `StandardScaler`, `MinMaxScaler`, `RobustScaler`, and `Normalizer`.
 - **Categorical Encoders**: `OneHotEncoder`, `TargetEncoder`, `OrdinalEncoder`, and `FrequencyEncoder`.
-- **Missing Value Imputation**: `Imputer` (mean/median/mode) and multi-variate `KNNImputer`.
+- **Missing Value Imputation**: `Imputer` (mean, median, most frequent or constant) and multi-variate `KNNImputer`.
 - **Pipeline Orchestration**: `Pipeline` and `ColumnTransformer` for multi-type feature engineering workflows.
 - **Fitted Model Preparation**: ``StandardPreprocessingPlan`` fits imputation and standard scaling once on training rows so `SwiftML` can prepare model-typed inputs directly.
 

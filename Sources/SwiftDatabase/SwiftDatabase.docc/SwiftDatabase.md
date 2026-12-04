@@ -4,11 +4,11 @@ Relational Database Connectors to DataFrames.
 
 ## Overview
 
-`SwiftDatabase` connects directly to relational SQL engines, executing queries straight into zero-copy SwiftDataFrames.
+`SwiftDatabase` connects directly to relational SQL engines, decoding query results column by column into SwiftDataFrames.
 
 ### Key Capabilities
 
-- **Supported Drivers**: Full native pure-Swift implementations for SQLite (`SQLiteConnection`), PostgreSQL v3.0 wire protocol with SCRAM-SHA-256 and TLS (`PostgreSQLConnection`), and MySQL Client/Server Protocol 4.1+ with TLS (`MySQLConnection`).
+- **Supported Drivers**: Full native pure-Swift implementations for SQLite (`SQLiteConnection`), PostgreSQL v3.0 wire protocol with SCRAM-SHA-256 / MD5 authentication (`PostgreSQLConnection`), and MySQL Client/Server Protocol 4.1+ (`MySQLConnection`). Native TLS is not implemented for either: `sslMode: .require` throws rather than connecting in plain text.
 - **Direct Querying**: Ingest SQL queries directly into strongly-typed `DataFrame` instances with zero intermediate CSV conversion.
 - **Memory Efficiency**: Columnar stream parsing with 1024-row chunk buffering to eliminate allocation bottlenecks.
 - **Connectivity Verification**: Built-in async `ping()` verification across all database driver types.

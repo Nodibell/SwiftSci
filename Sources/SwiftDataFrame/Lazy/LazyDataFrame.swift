@@ -103,7 +103,7 @@ extension DataFrame {
     /// - Parameters:
     ///   - url: File or network URL endpoint.
     ///   - options: Configuration options controlling execution behavior.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A `LazyDataFrame` whose `collect()` reads the whole file and then applies the recorded steps.
     public static func lazyCSV(url: URL, options: CSVReadOptions = .default) -> LazyDataFrame {
         LazyDataFrame(source: .csv(url: url, options: options))
     }
@@ -111,7 +111,7 @@ extension DataFrame {
     /// Creates a `LazyDataFrame` reading from a Feather file.
     /// - Parameters:
     ///   - url: File or network URL endpoint.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A `LazyDataFrame` whose `collect()` reads the whole file and then applies the recorded steps.
     public static func lazyFeather(url: URL) -> LazyDataFrame {
         LazyDataFrame(source: .feather(url: url))
     }
@@ -119,7 +119,7 @@ extension DataFrame {
     /// Creates a `LazyDataFrame` reading from an Apache Parquet file.
     /// - Parameters:
     ///   - url: File or network URL endpoint.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A `LazyDataFrame` whose `collect()` reads the whole file and then applies the recorded steps.
     public static func lazyParquet(url: URL) -> LazyDataFrame {
         LazyDataFrame(source: .parquet(url: url))
     }

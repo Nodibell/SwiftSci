@@ -109,7 +109,7 @@ Both ``ARIMAModel`` and ``SARIMAModel`` expose original-scale in-sample predicti
 
 ## 3. Automated Order Selection (`AutoARIMA`)
 
-Determining optimal $(p, d, q)$ and $(P, D, Q)_s$ orders manually through autocorrelation (ACF) and partial autocorrelation (PACF) plots can be labor-intensive. ``AutoARIMA`` evaluates an exhaustive or bounded grid concurrently across Apple Silicon CPU cores, penalizing complexity with AIC or BIC:
+Determining optimal $(p, d, q)$ and $(P, D, Q)_s$ orders manually through autocorrelation (ACF) and partial autocorrelation (PACF) plots can be labor-intensive. ``AutoARIMA`` evaluates the `maxCandidates` simplest orders of its grid (default `100`) concurrently across CPU cores, penalizing complexity with AIC or BIC:
 
 <!-- docc-snippet-setup
 let monthlySales: [Double] = [

@@ -93,7 +93,7 @@ extension DataFrame {
     /// - Parameters:
     ///   - names: Array of column identifiers or feature names.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A tuple of the scaled `DataFrame` and the fitted `StandardScaler`.
     public func standardScale(columns names: [String]) throws -> (scaled: DataFrame, scaler: StandardScaler) {
         var scaler = StandardScaler()
         let scaledDf = try scaler.fitTransform(self, columns: names)
@@ -125,7 +125,7 @@ extension DataFrame {
     /// - Parameters:
     ///   - names: Array of column identifiers or feature names.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A tuple of the scaled `DataFrame` and the fitted `MinMaxScaler`.
     public func minMaxScale(columns names: [String]) throws -> (scaled: DataFrame, scaler: MinMaxScaler) {
         var scaler = MinMaxScaler()
         let scaledDf = try scaler.fitTransform(self, columns: names)
@@ -136,7 +136,7 @@ extension DataFrame {
     /// - Parameters:
     ///   - name: Name or identifier string.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A tuple of the encoded `DataFrame` and the fitted `LabelEncoder`.
     public func labelEncode(column name: String) throws -> (encoded: DataFrame, encoder: LabelEncoder) {
         let rawValues: [String]
 
@@ -265,7 +265,7 @@ extension DataFrame {
     ///   - names: Array of column identifiers or feature names.
     ///   - strategy: Imputation or optimization algorithmic strategy.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A tuple of the imputed `DataFrame` and the fitted `Imputer`.
     public func impute(columns names: [String], strategy: Imputer.Strategy = .mean) throws -> (imputed: DataFrame, imputer: Imputer) {
         let imputer = try fitImputer(columns: names, strategy: strategy)
         let imputedDf = try impute(columns: names, imputer: imputer)
@@ -279,7 +279,7 @@ extension DataFrame {
     ///   - names: Array of column identifiers or feature names.
     ///   - norm: Normalization criterion or norm order.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A tuple of the normalized `DataFrame` and the `Normalizer` used.
     public func normalize(columns names: [String], norm: Normalizer.NormType = .l2) throws -> (normalized: DataFrame, normalizer: Normalizer) {
         let features = try extractFeatures(columns: names)
         var normalizer = Normalizer(norm: norm)
@@ -338,7 +338,7 @@ extension DataFrame {
     ///   - withScaling: If true, scales feature columns to unit variance.
     ///   - quantileRange: Tuple defining lower and upper quantile bounds for scaling.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A tuple of the scaled `DataFrame` and the fitted `RobustScaler`.
     public func robustScale(columns names: [String], withCentering: Bool = true, withScaling: Bool = true, quantileRange: (Double, Double) = (25.0, 75.0)) throws -> (scaled: DataFrame, scaler: RobustScaler) {
         let scaler = try fitRobustScaler(columns: names, withCentering: withCentering, withScaling: withScaling, quantileRange: quantileRange)
         let scaledDf = try robustScale(columns: names, scaler: scaler)
@@ -386,7 +386,7 @@ extension DataFrame {
     ///   - method: Algorithmic calculation or decomposition method.
     ///   - standardize: Whether to standardize variables prior to computation.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A tuple of the transformed `DataFrame` and the fitted `PowerTransformer`.
     public func powerTransform(columns names: [String], method: PowerTransformer.Method = .yeoJohnson, standardize: Bool = true) throws -> (transformed: DataFrame, transformer: PowerTransformer) {
         let transformer = try fitPowerTransformer(columns: names, method: method, standardize: standardize)
         let transformedDf = try powerTransform(columns: names, transformer: transformer)
@@ -453,7 +453,7 @@ extension DataFrame {
     ///   - strategy: Imputation or optimization algorithmic strategy.
     ///   - encode: Encoding mode or strategy for categorical mapping.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
-    /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
+    /// - Returns: A tuple of the discretized `DataFrame` and the fitted `KBinsDiscretizer`.
     public func kBinsDiscretize(columns names: [String], nBins: Int = 5, strategy: KBinsDiscretizer.Strategy = .uniform, encode: KBinsDiscretizer.Encode = .ordinal) throws -> (discretized: DataFrame, discretizer: KBinsDiscretizer) {
         let discretizer = try fitKBinsDiscretizer(columns: names, nBins: nBins, strategy: strategy, encode: encode)
         let discretizedDf = try kBinsDiscretize(columns: names, discretizer: discretizer)

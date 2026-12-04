@@ -6,7 +6,7 @@ Discover optimal autoregressive, integrated, and moving average orders across \(
 
 Manually diagnosing autocorrelation functions (ACF) and partial autocorrelation functions (PACF) to select ARIMA orders is time-consuming and error-prone. Standard automated packages like R's `forecast::auto.arima` or Python's `pmdarima` search across candidate orders sequentially.
 
-`AutoARIMA` evaluates the entire hyperparameter lattice simultaneously across all CPU cores on Apple Silicon using structured Swift Concurrency (`withThrowingTaskGroup`).
+`AutoARIMA` evaluates candidate orders concurrently with structured Swift Concurrency (`withThrowingTaskGroup`), up to the `maxCandidates` simplest orders of the lattice.
 
 ## Grid Search Architecture
 
@@ -73,8 +73,8 @@ If an input series is constant or exhibits zero numerical variance ($\text{var} 
 - Avoids matrix singularities in the Hannan-Rissanen and Yule-Walker algorithms.
 - Guarantees instant return without stalling the task group.
 
-### Fixed Iteration Bound
-All internal parameter search loops are strictly bounded by a `maxIterations = 500` ceiling, ensuring that optimization cannot exceed the configured iteration bound in deterministic time across parallel worker threads.
+### Bounded Candidate Search
+The search evaluates at most `maxCandidates` orders (default `100`; `maxIterations` is a deprecated alias). Candidates are sorted by complexity (`p + d + q + P + D + Q`), so the bound keeps the simplest orders rather than a random subset of the grid.
 
 ## Topics
 

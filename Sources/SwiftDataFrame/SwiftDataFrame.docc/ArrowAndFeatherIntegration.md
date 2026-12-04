@@ -21,7 +21,7 @@ In traditional row-oriented memory layouts, checking for null values requires co
 ```
 
 * **Validity Bitmaps**: Each bit represents the presence (1) or absence (0) of a value at that index.
-* **SIMD Null Filtering**: Vectorized operations skip null evaluations using SIMD bitmasks (`vDSP_vcmprsD`), allowing full CPU register utilization.
+* **Null Handling**: SwiftSci columns track missing values separately from the stored numbers, so numeric kernels can skip nulls without sentinel values.
 
 ## 2. Feather File Format (Arrow IPC)
 
@@ -44,9 +44,9 @@ let loadedDF = try await FeatherReader.read(url: featherURL)
 print("Loaded \(loadedDF.shape.rows) rows and \(loadedDF.shape.columns) columns.")
 ```
 
-## 3. Lazy Feather Streaming
+## 3. Lazy Feather Queries
 
-For large datasets, SwiftDataFrame supports streaming chunked reads:
+`DataFrame.lazyFeather(url:)` defers reading and merges the recorded `filter` and `select` steps. `collect()` still reads the whole Feather file into memory before applying them; use `ChunkedDataFrame` when the data does not fit in memory:
 
 ```swift
 let featherURL = URL(fileURLWithPath: "/tmp/data.feather")

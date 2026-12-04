@@ -59,7 +59,7 @@ flowchart TB
 
 Diagram destinations: [fixtures and answers](#fixtures-and-reference-answers), [specifications](#experiment-specifications), [preparation](#preparation-and-reference-evaluation), [controller](#build-and-run-controller), [workers](#workers-and-output-validation), [evidence](#run-evidence), and [acceptance and reports](#acceptance-and-reporting).
 
-Output validation happens inside each worker. It has no separate pipeline folder. The Swift worker uses [Support/Protocol.swift](Support/Protocol.swift), and Python adapters validate their outputs before returning responses. Several orchestration steps share `Tools/` (including [scientific_validation_suite.py](Tools/scientific_validation_suite.py) for scientific accuracy-gated validation and rolling-origin time-series backtests). Generated inputs and run evidence belong to local working directories rather than committed fixture sources, while versioned release evidence indexes live under [Reports/v3.13.2/](Reports/v3.13.2/README.md).
+Output validation happens inside each worker. It has no separate pipeline folder. The Swift worker uses [Support/Protocol.swift](Support/Protocol.swift), and Python adapters validate their outputs before returning responses. Several orchestration steps share `Tools/` (including [scientific_validation_suite.py](Tools/scientific_validation_suite.py) for scientific accuracy-gated validation and rolling-origin time-series backtests). Generated inputs and run evidence belong to local working directories rather than committed fixture sources, while versioned release evidence indexes live under [Reports/](Reports/) (latest: [Reports/v3.15.0/](Reports/v3.15.0/README.md)).
 
 ### Benchmark suite catalog
 
@@ -70,7 +70,7 @@ Output validation happens inside each worker. It has no separate pipeline folder
 | Scientific accuracy-gated validation | [scientific_validation_suite.py](Tools/scientific_validation_suite.py), [scientific_reference_worker.py](Python/scientific_reference_worker.py) | `39` scientific workloads + `3` rolling-origin time-series backtests (Holt-Winters, ARIMA/SARIMA/AutoARIMA, ML, PCA/KMeans, TreeSHAP, Stats, SwiftLLM KV-cache ablation) |
 | Pretrained Llama, GGUF & `llama.cpp` diagnostics | [pretrained guide](Fixtures/pretrained/README.md), [generation](Fixtures/pretrained/GENERATION.md), [llama.cpp](Fixtures/pretrained/LLAMA-CPP.md), [check_pretrained_inspection.py](Tests/check_pretrained_inspection.py) | Synthetic CPU preflight controls plus opt-in Llama 3.2 1B BF16 inspection, MLX-LM generation/precision sweeps, and GGUF / `llama.cpp` comparison |
 | Core ML & memory-budget trial harnesses | [CoreMLInference](CoreMLInference/README.md), [BoundedInference](BoundedInference/README.md), [FusedPreprocessingTrial](FusedPreprocessingTrial/README.md), [MixedWorkloads](MixedWorkloads/README.md), [PersistentModelTrial](PersistentModelTrial/README.md) | Isolated `CoreMLPredictor`, matrix pool, `CoreMLBatchPipeline` concurrency/backpressure, fused imputation/scaling/packing, and shared `MemoryBudget` trials |
-| Archived baselines & release evidence | [ProductionDefault-20261001](Baselines/ProductionDefault-20261001/README.md), [DataFrameOptimization](Results/DataFrameOptimization/README.md), [Reports/v3.13.2](Reports/v3.13.2/README.md) | Historical baselines, hash-locked DataFrame optimization records, legacy retirement ledger ([legacy-inventory.json](Specs/legacy-inventory.json)), and `v3.13.2` release evidence |
+| Archived baselines & release evidence | [ProductionDefault-20261001](Baselines/ProductionDefault-20261001/README.md), [DataFrameOptimization](Results/DataFrameOptimization/README.md), [Reports/v3.15.0](Reports/v3.15.0/README.md) (earlier: `v3.13.1`–`v3.14.0`) | Historical baselines, hash-locked DataFrame optimization records, legacy retirement ledger ([legacy-inventory.json](Specs/legacy-inventory.json)), and per-release evidence |
 
 ## Component definitions
 
@@ -208,7 +208,7 @@ uv run --project Benchmarks python Benchmarks/Tools/bench.py trial persistent --
 
 - [Baselines/ProductionDefault-20261001/](Baselines/ProductionDefault-20261001/README.md) preserves the initial 10,300-sample `production-default` reference run.
 - [Results/](Results/README.md) preserves archived historical studies including the hash-locked [DataFrameOptimization/](Results/DataFrameOptimization/README.md) artifacts.
-- [Reports/v3.13.2/](Reports/v3.13.2/README.md) indexes the published `v3.13.2` release evidence and SHA-256 verification archive.
+- [Reports/](Reports/) indexes published release evidence and SHA-256 verification archives per release: [v3.15.0](Reports/v3.15.0/README.md), [v3.14.0](Reports/v3.14.0/README.md), [v3.13.3](Reports/v3.13.3/README.md), [v3.13.2](Reports/v3.13.2/README.md), [v3.13.1](Reports/v3.13.1/README.md). `3.15.1` changed only metrics and published no new benchmark evidence.
 - [Specs/legacy-inventory.json](Specs/legacy-inventory.json) maps retired `--research` scripts (`Swift/`, `CSVAcceleration/`, legacy `Python/` scripts) to standardized replacements or retired research dispositions. Active `--research` runners have been removed; use [Tools/bench.py](Tools/bench.py) and [Tools/scientific_validation_suite.py](Tools/scientific_validation_suite.py) for new benchmarks.
 
 Kiraa is an unofficial research reference with known bugs. It is neither an independent correctness oracle nor a supported standardized engine. Trained-model quality, unmatched algorithms, long-context inference, and physical zero-copy claims remain outside the current conformance scope.
@@ -466,7 +466,7 @@ The `scientific-workflow` profile checks four complete CSV-to-numerical-result c
 
 - **Time series (`SwiftForecast`):** Holt-Winters (`hw_syn500_ro`), ARIMA & SARIMA against matched Hannan-Rissanen and `statsmodels` state-space references (`arima_dgp_ro`, `sarima_ap_ro`), fail-closed MA/SMA invertibility checks (`G-033`), `AutoARIMA`, `G-037` closed-loop `fittedValues`/`residuals` identity checks, and `TimeSeriesAnomalyDetector`.
 - **Supervised ML (`SwiftML` vs `scikit-learn`):** OLS linear regression, logistic regression, linear SVC, decision tree regressor/classifier, random forest regressor/classifier, GBDT regressor, and HistGBDT regressor/classifier.
-- **Unsupervised, Explainability, Stats & LLM:** PCA, KMeans, `TreeSHAP` (exact $2^K$ oracle for $K \le 12$ and seeded Monte Carlo for $K > 12$), `Stats.skewness`/`kurtosis` (`ddof = 1` relation check), and `SwiftLLM` KV-cache vs full-forward decode ablation.
+- **Unsupervised, Explainability, Stats & LLM:** PCA, KMeans, `TreeSHAP` (exact path-dependent algorithm since `3.15.0`, checked against an independent $2^K$ coalition oracle in the Python suite; before `3.15.0` SwiftSci enumerated $2^K$ coalitions for $K \le 12$ and used seeded Monte Carlo for $K > 12$), `Stats.skewness`/`kurtosis` (`ddof = 1` relation check), and `SwiftLLM` KV-cache vs full-forward decode ablation.
 
 When using `Benchmarks/.venv` synced with `--all-extras`, `bench.py scientific` finds `scikit-learn`, `statsmodels`, and `shap` automatically. Alternatively, run with a separate Python 3.11 scientific environment:
 

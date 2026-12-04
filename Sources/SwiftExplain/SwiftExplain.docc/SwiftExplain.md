@@ -8,7 +8,7 @@ Model Explainability, SHAP & Feature Attributions.
 
 ### Key Capabilities
 
-- **SHAP Value Estimation**: Parallel `KernelSHAP` for arbitrary estimators.
+- **SHAP Value Estimation**: Parallel `KernelSHAP` for arbitrary estimators (enumerates every coalition when they fit in the sample budget, otherwise samples them); exact polynomial `TreeSHAP` for tree models.
 - **Tree-Accelerated Attributions**: Fast `TreeSHAP` for decision trees and random forests.
 - **Feature Importance**: Model-agnostic `PermutationImportance` evaluation.
 - **Partial Dependence**: `PartialDependencePlot` (PDP) for marginal feature response curves.

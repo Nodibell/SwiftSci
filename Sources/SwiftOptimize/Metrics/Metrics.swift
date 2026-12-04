@@ -39,8 +39,8 @@ public enum Metrics {
 
     /// Accuracy score: fraction of correctly predicted labels.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth class labels.
+    ///   - yPred: Predicted class labels, aligned with `yTrue`.
     /// - Returns: Classification accuracy score between 0.0 and 1.0.
     public static func accuracy(yTrue: [Int], yPred: [Int]) -> Double {
         guard !yTrue.isEmpty, yTrue.count == yPred.count else { return 0 }
@@ -50,8 +50,8 @@ public enum Metrics {
 
     /// Precision for a given binary class label.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth class labels.
+    ///   - yPred: Predicted class labels, aligned with `yTrue`.
     ///   - label: Specific class label integer or category.
     /// - Returns: Calculated precision ratio between 0.0 and 1.0.
     public static func precision(yTrue: [Int], yPred: [Int], label: Int) -> Double {
@@ -63,8 +63,8 @@ public enum Metrics {
 
     /// Recall for a given binary class label.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth class labels.
+    ///   - yPred: Predicted class labels, aligned with `yTrue`.
     ///   - label: Specific class label integer or category.
     /// - Returns: Calculated recall sensitivity ratio between 0.0 and 1.0.
     public static func recall(yTrue: [Int], yPred: [Int], label: Int) -> Double {
@@ -76,8 +76,8 @@ public enum Metrics {
 
     /// F1 score (harmonic mean of precision and recall) for a given class label.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth class labels.
+    ///   - yPred: Predicted class labels, aligned with `yTrue`.
     ///   - label: Specific class label integer or category.
     /// - Returns: Calculated harmonic F1 score between 0.0 and 1.0.
     public static func f1Score(yTrue: [Int], yPred: [Int], label: Int) -> Double {
@@ -89,8 +89,8 @@ public enum Metrics {
 
     /// Full classification report: per-class Precision, Recall, F1 and macro averages.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth class labels.
+    ///   - yPred: Predicted class labels, aligned with `yTrue`.
     /// - Returns: Comprehensive `ClassificationReport` containing per-class and macro metrics.
     public static func classificationReport(yTrue: [Int], yPred: [Int]) -> ClassificationReport {
         let labels = Array(Set(yTrue + yPred)).sorted()
@@ -118,8 +118,8 @@ public enum Metrics {
 
     /// Balanced Accuracy: average recall per class.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth class labels.
+    ///   - yPred: Predicted class labels, aligned with `yTrue`.
     /// - Returns: Classification accuracy score between 0.0 and 1.0.
     public static func balancedAccuracy(yTrue: [Int], yPred: [Int]) -> Double {
         let report = classificationReport(yTrue: yTrue, yPred: yPred)
@@ -198,8 +198,8 @@ public enum Metrics {
 
     /// Cohen's Kappa score for inter-rater agreement.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth class labels.
+    ///   - yPred: Predicted class labels, aligned with `yTrue`.
     /// - Returns: Computed numerical scalar value.
     public static func cohenKappa(yTrue: [Int], yPred: [Int]) -> Double {
         guard yTrue.count == yPred.count, !yTrue.isEmpty else { return 0 }
@@ -222,9 +222,9 @@ public enum Metrics {
 
     /// Logarithmic Loss (Binary Cross-Entropy).
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yScore: Target prediction probability scores or decision margins.
-    ///   - eps: Maximum neighborhood radius distance epsilon.
+    ///   - yTrue: Ground-truth binary labels, `0` or `1` (other values are used as numbers, not mapped).
+    ///   - yScore: Predicted probability of the positive class (`1`), in `[0, 1]`.
+    ///   - eps: Probabilities are clipped to `[eps, 1 - eps]` before taking logarithms (default `1e-15`).
     /// - Returns: Calculated loss or error metric.
     public static func logLoss(yTrue: [Int], yScore: [Double], eps: Double = 1e-15) -> Double {
         guard yTrue.count == yScore.count, !yTrue.isEmpty else { return 0 }
@@ -239,8 +239,8 @@ public enum Metrics {
 
     /// Brier Score: Mean Squared Error between true binary labels and predicted probabilities.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yScore: Target prediction probability scores or decision margins.
+    ///   - yTrue: Ground-truth binary labels, `0` or `1` (other values are used as numbers, not mapped).
+    ///   - yScore: Predicted probability of the positive class (`1`), in `[0, 1]`.
     /// - Returns: Computed numerical scalar value.
     public static func brierScore(yTrue: [Int], yScore: [Double]) -> Double {
         guard yTrue.count == yScore.count, !yTrue.isEmpty else { return 0 }
@@ -251,7 +251,7 @@ public enum Metrics {
     /// Computes False Positive Rate (FPR), True Positive Rate (TPR), and thresholds for ROC curve.
     /// - Parameters:
     ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
-    ///   - yScore: Target prediction probability scores or decision margins.
+    ///   - yScore: Scores for the positive class (`1`): probabilities or decision margins; only their order matters.
     /// - Returns: The computed [(fpr: Double, tpr: Double, threshold: Double)] result instance; empty when the inputs
     ///   are empty, have different lengths, or lack positive or negative labels.
     public static func rocCurve(yTrue: [Int], yScore: [Double]) -> [(fpr: Double, tpr: Double, threshold: Double)] {
@@ -278,7 +278,7 @@ public enum Metrics {
     /// Computes Area Under the ROC Curve (ROC-AUC) via trapezoidal integration.
     /// - Parameters:
     ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
-    ///   - yScore: Target prediction probability scores or decision margins.
+    ///   - yScore: Scores for the positive class (`1`): probabilities or decision margins; only their order matters.
     /// - Returns: Calculated area under the curve metric between 0.0 and 1.0.
     public static func rocAUC(yTrue: [Int], yScore: [Double]) -> Double {
         let points = rocCurve(yTrue: yTrue, yScore: yScore)
@@ -298,7 +298,7 @@ public enum Metrics {
     /// precision 1)` anchor point.
     /// - Parameters:
     ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
-    ///   - yScore: Target prediction probability scores or decision margins.
+    ///   - yScore: Scores for the positive class (`1`): probabilities or decision margins; only their order matters.
     /// - Returns: The computed [(precision: Double, recall: Double, threshold: Double)] result instance.
     public static func prCurve(yTrue: [Int], yScore: [Double]) -> [(precision: Double, recall: Double, threshold: Double)] {
         guard yTrue.count == yScore.count, !yTrue.isEmpty else { return [] }
@@ -325,8 +325,8 @@ public enum Metrics {
 
     /// Mean Squared Error.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth continuous target values.
+    ///   - yPred: Predicted continuous values, aligned with `yTrue`.
     /// - Returns: The computed arithmetic mean value.
     public static func meanSquaredError(yTrue: [Double], yPred: [Double]) -> Double {
         guard !yTrue.isEmpty, yTrue.count == yPred.count else { return 0 }
@@ -335,8 +335,8 @@ public enum Metrics {
 
     /// Root Mean Squared Error.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth continuous target values.
+    ///   - yPred: Predicted continuous values, aligned with `yTrue`.
     /// - Returns: The computed arithmetic mean value.
     public static func rootMeanSquaredError(yTrue: [Double], yPred: [Double]) -> Double {
         return sqrt(meanSquaredError(yTrue: yTrue, yPred: yPred))
@@ -344,8 +344,8 @@ public enum Metrics {
 
     /// Mean Absolute Error.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth continuous target values.
+    ///   - yPred: Predicted continuous values, aligned with `yTrue`.
     /// - Returns: The computed arithmetic mean value.
     public static func meanAbsoluteError(yTrue: [Double], yPred: [Double]) -> Double {
         guard !yTrue.isEmpty, yTrue.count == yPred.count else { return 0 }
@@ -354,8 +354,8 @@ public enum Metrics {
 
     /// F-beta score: weighted harmonic mean of precision and recall.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth class labels.
+    ///   - yPred: Predicted class labels, aligned with `yTrue`.
     ///   - label: Specific class label integer or category.
     ///   - beta: Trend smoothing factor parameter beta.
     /// - Returns: Computed numerical scalar value.
@@ -376,8 +376,8 @@ public enum Metrics {
     ///
     /// Before 3.15.1 the integration started at the first threshold and left out the area below its recall.
     /// - Parameters:
-    ///   - yTrue: Ground-truth binary labels (`1` is the positive class).
-    ///   - yScore: Target prediction probability scores or decision margins.
+    ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
+    ///   - yScore: Scores for the positive class (`1`): probabilities or decision margins; only their order matters.
     /// - Returns: Calculated area under the curve between 0.0 and 1.0; `0` when the inputs are empty, have different
     ///   lengths, or contain no positive labels.
     public static func prAUC(yTrue: [Int], yScore: [Double]) -> Double {
@@ -398,8 +398,8 @@ public enum Metrics {
     /// `Rₙ` are the precision and recall at the n-th distinct score (tied scores form one threshold). This matches
     /// scikit-learn's `average_precision_score` for binary labels.
     /// - Parameters:
-    ///   - yTrue: Ground-truth binary labels (`1` is the positive class).
-    ///   - yScore: Target prediction probability scores or decision margins.
+    ///   - yTrue: Ground-truth labels: `1` is the positive class and every other value is negative.
+    ///   - yScore: Scores for the positive class (`1`): probabilities or decision margins; only their order matters.
     /// - Returns: Average precision between 0.0 and 1.0; `0` when the inputs are empty, have different lengths, or
     ///   contain no positive labels.
     public static func averagePrecision(yTrue: [Int], yScore: [Double]) -> Double {
@@ -414,8 +414,8 @@ public enum Metrics {
 
     /// R² (coefficient of determination): fraction of variance explained.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth continuous target values.
+    ///   - yPred: Predicted continuous values, aligned with `yTrue`.
     /// - Returns: Computed numerical scalar value.
     public static func r2Score(yTrue: [Double], yPred: [Double]) -> Double {
         guard !yTrue.isEmpty, yTrue.count == yPred.count else { return 0 }
@@ -427,8 +427,8 @@ public enum Metrics {
 
     /// Adjusted R² Score considering sample size and number of features.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth continuous target values.
+    ///   - yPred: Predicted continuous values, aligned with `yTrue`.
     ///   - numFeatures: Expected number of feature attributes.
     /// - Returns: Computed numerical scalar value.
     public static func adjustedR2Score(yTrue: [Double], yPred: [Double], numFeatures: Int) -> Double {
@@ -441,8 +441,8 @@ public enum Metrics {
 
     /// MAPE (Mean Absolute Percentage Error).
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth continuous target values.
+    ///   - yPred: Predicted continuous values, aligned with `yTrue`.
     /// - Returns: Computed numerical scalar value.
     public static func mape(yTrue: [Double], yPred: [Double]) -> Double {
         guard !yTrue.isEmpty, yTrue.count == yPred.count else { return 0 }
@@ -459,8 +459,8 @@ public enum Metrics {
 
     /// Explained Variance Score.
     /// - Parameters:
-    ///   - yTrue: Ground-truth true target labels or continuous values.
-    ///   - yPred: Predicted target labels or estimated continuous values.
+    ///   - yTrue: Ground-truth continuous target values.
+    ///   - yPred: Predicted continuous values, aligned with `yTrue`.
     /// - Returns: The calculated sample or population variance.
     public static func explainedVarianceScore(yTrue: [Double], yPred: [Double]) -> Double {
         guard !yTrue.isEmpty, yTrue.count == yPred.count else { return 0 }

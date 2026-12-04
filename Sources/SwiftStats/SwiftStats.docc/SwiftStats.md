@@ -9,8 +9,8 @@ Vectorized Statistical Computing & Inferential Analytics.
 ### Key Capabilities
 
 - **Vectorized Reductions**: Accelerated mean, variance, standard deviation, skewness, kurtosis, and quantiles.
-- **Probability Distributions**: Student-t, Chi-Square, F-distribution, and Normal cumulative density functions.
-- **Hypothesis Testing**: Two-sample Student's t-test, Paired t-test, Welch's t-test, and One-Way ANOVA.
+- **Hypothesis Testing**: One-sample, two-sample (Welch by default, pooled Student with `equalVariances: true`) and paired t-tests, One-Way ANOVA (also on exact decimal strings), chi-square goodness of fit, and Shapiro-Wilk / Kolmogorov-Smirnov normality tests. P-values come from internal Student-t, χ², F and normal distribution functions, which are not public API.
+- **Correlation & Drift**: Pearson and Spearman correlation, correlation matrices, Population Stability Index, and Wasserstein distance.
 - **Survival Analysis**: Kaplan-Meier survival curve estimation and Cox Proportional Hazards regression.
 
 ### Example Usage

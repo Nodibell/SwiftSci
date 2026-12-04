@@ -5,6 +5,11 @@ import SwiftPreprocessing
 
 /// Linear Support Vector Classifier (LinearSVC) with L2 regularization and Hinge / Squared Hinge Loss.
 /// Supports both CPU execution and MLX Metal GPU acceleration on Apple Silicon.
+///
+/// `LinearSVC` is a binary classifier. `fit` treats every target greater than `0.5` as the positive class and
+/// every other target as negative, `predict` returns `0` or `1`, and `predictProbability` returns `[P(0), P(1)]`.
+/// Multiclass targets are accepted without an error but are collapsed to two classes; use
+/// ``LinearSVCOneVsRest`` or ``OneVsRestClassifier`` for more than two classes.
 public actor LinearSVC: ClassifierEstimator {
     /// The weights array.
     public private(set) var weights: MLXArray?
@@ -277,7 +282,7 @@ public actor LinearSVC: ClassifierEstimator {
     /// - Parameters:
     ///   - features: 2D array of input feature vectors of shape `[N, P]`.
     /// - Throws: `SwiftMLError` if feature-target dimensions mismatch, inputs are empty, or optimization fails.
-    /// - Returns: 2D array of predicted class probabilities across samples of shape `[N, K]`.
+    /// - Returns: Rows `[P(0), P(1)]` of shape `[N, 2]`, from a sigmoid of the decision value (not calibrated).
     public func predictProbability(features: [[Double]]) async throws -> [[Double]] {
         let scores = try decisionFunction(features: features)
         return scores.map { score in

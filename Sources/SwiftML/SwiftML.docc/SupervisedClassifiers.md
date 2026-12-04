@@ -25,7 +25,7 @@ let probabilities = try await rf.predictProbability(features: X_test)
 
 ### 2. LinearSVC / Support Vector Classifier
 
-`LinearSVC` uses L2-regularized Hinge loss with automatic Apple Silicon Metal GPU acceleration:
+`LinearSVC` is a binary classifier that uses L2-regularized Hinge loss. With the default `.auto` device it trains on the CPU below 50,000 input cells and on the GPU through MLX above that. Targets greater than `0.5` are the positive class; multiclass targets are accepted without an error but collapsed to two classes, so use `LinearSVCOneVsRest` or `OneVsRestClassifier` for more than two classes:
 
 ```swift
 import SwiftML

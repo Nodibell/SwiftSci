@@ -136,7 +136,7 @@ Generation executes in two distinct stages:
 1. **Prefill Pass**: Processes the prompt in sequential chunks, evaluating positions within each chunk in parallel and writing Key and Value projections into `KVCache`.
 2. **Incremental Decode Steps**: Processes only the single newest token $[N+1]$ at each step. The new Query vector performs dot-product attention against all cached Key and Value vectors ($Q_{N+1} \cdot K_{\text{accumulated}}^T$), eliminating redundant $O(N^2)$ prompt recomputation.
 
-Generation processes prompts in chunks of at most 2,048 tokens. Each chunk adds
+Generation processes prompts in chunks of at most 512 tokens (2,048 before 3.15.0). Each chunk adds
 to the layer caches before the next chunk starts. MLX's causal-attention mode
 accounts for cached prefix tokens. The decoder does not construct a full-prompt
 square mask; MLX chooses the attention implementation for the device. Generation

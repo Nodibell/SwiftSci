@@ -25,11 +25,11 @@ Please review and adhere to our [Code of Conduct](CODE_OF_CONDUCT.md) in all com
 
 ## Development Guidelines
 
-- **Architecture:** Keep target responsibilities clean across the 14 core modules:
-  `SwiftDataFrame`, `SwiftStats`, `SwiftPreprocessing`, `SwiftML`, `SwiftCluster`, `SwiftNLP`, `SwiftOptimize`, `SwiftForecast`, `SwiftLLM`, `SwiftExplain`, `SwiftVisualization`, `SwiftVision`, `SwiftDatabase`, and `SwiftAgent`.
+- **Architecture:** Keep target responsibilities clean across the 15 library modules:
+  `SwiftDataFrame`, `SwiftStats`, `SwiftPreprocessing`, `SwiftML`, `SwiftCluster`, `SwiftNLP`, `SwiftOptimize`, `SwiftForecast`, `SwiftLLM`, `SwiftExplain`, `SwiftVisualization`, `SwiftVision`, `SwiftDatabase`, `SwiftAgent`, and `SwiftWorkflow` (plus the `swiftsci` command-line tool in `SwiftSciCLI`).
 - **Performance:** Leverage Apple Accelerate (`vDSP`, `LAPACK`, `BLAS`), `MLX`, or Apple Silicon Metal GPU shaders where appropriate for vectorized compute.
-- **Zero-Copy & Memory Safety:** Use `PreparedNumericMatrix` and consuming transformations (`transform(consuming:)`) for tabular-to-matrix pipelines to eliminate intermediate heap allocations.
-- **Documentation:** Every public API method, struct, enum, and class must be documented using Swift DocC comments (`///`).
+- **Zero-Copy & Memory Safety:** Use `PreparedNumericBatch` and consuming transformations (`PreprocessingTransformer.transform(consuming:)`) for tabular-to-matrix pipelines to eliminate intermediate heap allocations.
+- **Documentation:** Every public API method, struct, enum, and class must be documented using Swift DocC comments (`///`). Check coverage with `python3 scripts/verify_doc_coverage.py` and type-check DocC code examples with `python3 scripts/verify_docc_snippets.py`; `scripts/ci_local.sh` runs the full local gate.
 - **Tests:** Add unit tests under `Tests/<Target>Tests` for every new algorithm or feature.
 - **Benchmarks & Validation:** For performance or numerical changes, run standardized checks in `Benchmarks/` using `bench.py` to ensure numerical parity against reference libraries (NumPy, Scikit-Learn, SciPy).
 
@@ -47,24 +47,24 @@ a newer Swift compiler does not establish compatibility with the CI compiler.
 
 ## Architectural & Concurrency Design Criteria
 
-To maintain consistency in SwiftSci 3.11.0, all new types must adhere to these architectural criteria:
+To maintain consistency across SwiftSci 3.x, all new types must adhere to these architectural criteria:
 
 ### 1. Concurrency Tier Decision Matrix
 
 | Tier | Type Construct | Criteria & Use Cases | Examples |
 |---|---|---|---|
-| **Tier A** | `actor` | Stateful ML & Forecast models maintaining internal mutable arrays or multi-pass optimization state across concurrent tasks. | `KMeans`, `DBSCAN`, `ExponentialSmoothing`, `ARIMA`, `AutoARIMA` |
-| **Tier B** | `struct` (`Sendable`) | Pure value-semantics preprocessing transformers, data containers, value-typed columns, and configuration objects. Value semantics guarantee data-race freedom. | `TypedColumn`, `DataFrame`, `PreparedNumericMatrix`, `MinMaxScaler`, `StandardScaler`, `RobustScaler`, `Normalizer`, `VarianceThreshold`, `SelectKBest`, `Imputer`, `KBinsDiscretizer`, `KNNImputer`, `PowerTransformer`, `TargetEncoder` |
-| **Tier C** | `final class` (`@unchecked Sendable` with `NSLock`) | Reference-type container pipelines, streaming readers, or stateful tokenizers/vectorizers requiring internal thread synchronization. | `CountVectorizer`, `TFIDFVectorizer`, `Pipeline`, `ColumnTransformer`, memory buffer wrappers |
+| **Tier A** | `actor` | Stateful ML & Forecast models maintaining internal mutable arrays or multi-pass optimization state across concurrent tasks. | `KMeans`, `DBSCAN`, `ExponentialSmoothing`, `ARIMAModel`, `AutoARIMA` |
+| **Tier B** | `struct` (`Sendable`) | Pure value-semantics preprocessing transformers, data containers, value-typed columns, and configuration objects. Value semantics guarantee data-race freedom. | `TypedColumn`, `DataFrame`, `PreparedNumericMatrix`, `MinMaxScaler`, `StandardScaler`, `RobustScaler`, `Normalizer`, `VarianceThreshold`, `SelectKBest`, `Imputer`, `KBinsDiscretizer`, `KNNImputer`, `PowerTransformer`, `TargetEncoder`, `Pipeline` |
+| **Tier C** | `final class` (`@unchecked Sendable` with `NSLock`) | Reference-type container pipelines, streaming readers, or stateful tokenizers/vectorizers requiring internal thread synchronization. | `CountVectorizer`, `TFIDFVectorizer`, `ColumnTransformer`, memory buffer wrappers |
 
-### 2. Model Hierarchy Guidelines: `Estimator` vs `PreprocessingTransformer`
+### 2. Model Hierarchy Guidelines: Estimators vs `PreprocessingTransformer`
 
-- **`Estimator` Protocol**: Used for predictive machine learning & time-series models (`SwiftML`, `SwiftCluster`, `SwiftForecast`).
-  - Core contract: `fit(data:)`, `predict(data:)`.
-  - Typical construct: `actor` (stateful fitting) or immutable evaluated models.
-- **`PreprocessingTransformer` & `ConsumingPreprocessingTransformer`**: Used for feature transformation and data pipeline operations (`SwiftPreprocessing`, `SwiftDataFrame`).
-  - Core contract: `fit(data:)`, `transform(data:)`, `transform(consuming:)`, `fitTransform(data:)`.
-  - Typical construct: `struct` (immutable value-type transformations producing new `DataFrame` or in-place `PreparedNumericMatrix` mutations).
+- **`ClassifierEstimator` / `RegressorEstimator`** (`SwiftML`): Used for supervised models; `SwiftOptimize`, `SwiftWorkflow` and `SwiftExplain` build on them.
+  - Core contract: `fit(features:targets:)`, `predict(features:)`, and `predictProbability(features:)` for classifiers, with `[[Double]]` rows or a `PreparedNumericBatch`.
+  - Typical construct: `actor` (stateful fitting). Clustering and forecasting models (`KMeans`, `ARIMAModel`, …) are actors with their own `fit` APIs.
+- **`PreprocessingTransformer`** (`SwiftPreprocessing`): Used for feature transformations.
+  - Core contract: `fit(_:)`, `transform(_:)` and `fitTransform(_:)` on `[[Double]]` rows or a `PreparedNumericBatch`, plus `transform(consuming:)`, which has a default implementation.
+  - Typical construct: `struct` (value-type transformations returning new matrices or batches).
 
 ## Submitting Pull Requests
 

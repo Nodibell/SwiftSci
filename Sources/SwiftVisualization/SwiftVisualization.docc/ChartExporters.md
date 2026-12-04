@@ -6,7 +6,7 @@ Render charts with zero external dependencies using `SwiftSciChartView` in Swift
 
 `SwiftVisualization` provides two complementary visualization engines:
 1. **Native SwiftUI Engine (`SwiftSciChartView`)**: Zero-dependency `@MainActor` SwiftUI view rendering line charts, bar charts, scatter plots, histograms, and 2D correlation heatmaps on a high-performance hardware-accelerated `Canvas`.
-2. **Interactive HTML Exporter (`ChartExporter`)**: Standalone browser-ready HTML diagnostic reports (ROC Curves with trapezoidal Area Under Curve / AUC computation, Feature Importances, Confusion Matrices).
+2. **Interactive HTML Exporter (`ChartExporter`)**: Browser-ready HTML diagnostic reports that load Plotly.js from `cdn.plot.ly` (network access required) (ROC Curves with trapezoidal Area Under Curve / AUC computation, Feature Importances, Confusion Matrices).
 
 ---
 
@@ -80,7 +80,7 @@ struct CorrelationMatrixView: View {
 
 ## 3. Interactive Plotly HTML Reports with AUC
 
-Generate standalone HTML diagnostics viewable in any modern browser:
+Generate HTML diagnostics viewable in any modern browser with network access (Plotly.js is loaded from its CDN):
 
 ```swift
 import Foundation

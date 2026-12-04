@@ -6,7 +6,7 @@ Generate high-dimensional, unit-normalized semantic embeddings 100% offline on A
 
 Modern Retrieval-Augmented Generation (RAG), semantic vector search, and automated data categorization require fast, high-quality vector representations of text. `SwiftNLP` provides a unified architecture via ``SentenceEmbeddingProvider``, offering two distinct engine implementations:
 
-1. **``AppleSentenceEmbeddingEngine``**: Native 512-dimensional contextual semantic embeddings powered by Apple Natural Language and Core ML foundation models with Accelerate $L_2$ unit normalization.
+1. **``AppleSentenceEmbeddingEngine``**: Sentence embeddings from the operating system's `NLEmbedding.sentenceEmbedding(for:)` model (dimension set by the OS model, typically 512) with Accelerate $L_2$ unit normalization.
 2. **``LocalEmbeddingEngine``**: Deterministic, lightweight subword N-gram hashing projection producing customizable $D$-dimensional embeddings in microseconds with zero disk weight.
 
 Both engines integrate seamlessly with ``ZeroShotTextClassifier`` for zero-shot text categorization and [`SwiftCluster.VectorStore`](https://nodibell.github.io/SwiftSci/documentation/swiftcluster/vectorstore/) for real-time similarity search.
@@ -14,7 +14,7 @@ Both engines integrate seamlessly with ``ZeroShotTextClassifier`` for zero-shot 
 ```mermaid
 graph TD
     Text[Raw Text / Document] --> Provider[SentenceEmbeddingProvider]
-    Provider --> Apple[AppleSentenceEmbeddingEngine: 512-D Core ML]
+    Provider --> Apple[AppleSentenceEmbeddingEngine: NLEmbedding sentence model]
     Provider --> Hash[LocalEmbeddingEngine: Subword N-Gram Projection]
     Apple --> SIMDNorm[Accelerate vDSP L2 Unit Normalization]
     Hash --> SIMDNorm
@@ -30,17 +30,17 @@ graph TD
 | Feature | `AppleSentenceEmbeddingEngine` | `LocalEmbeddingEngine` |
 |:---|:---|:---|
 | **Underlying Mechanism** | Apple Natural Language / Core ML | Subword N-Gram Hashing (FNV-1a + Signs) |
-| **Embedding Dimension** | Fixed 512-D | Configurable (e.g., 64, 128, 256, 512) |
+| **Embedding Dimension** | Set by the OS model (typically 512-D for English) | Configurable (e.g., 64, 128, 256, 512) |
 | **Weights on Disk** | 0 MB (pre-installed system foundation model) | 0 MB (algorithmic hash projection) |
 | **Semantic Awareness** | High (contextual, synonym & paraphrase aware) | Lexical / Syntactic (spelling, morphology, keyword) |
-| **Typical Latency** | ~0.5 – 1.5 ms / text | ~0.05 – 0.15 ms / text |
-| **Best Used For** | RAG retrieval, zero-shot classification, semantic search | High-throughput deduplication, fuzzy search, microcontrollers |
+| **Relative Cost** | Higher (runs Apple's sentence-embedding model) | Lower (hashing only); neither is covered by SwiftSci's published benchmarks, so measure on your workload |
+| **Best Used For** | RAG retrieval, zero-shot classification, semantic search | High-throughput deduplication, fuzzy search, memory-constrained apps |
 
 ---
 
 ## 2. Using `AppleSentenceEmbeddingEngine`
 
-The ``AppleSentenceEmbeddingEngine`` leverages Apple Silicon's Neural Engine to produce 512-dimensional contextual embeddings. All output vectors are automatically normalized to unit length ($\|v\|_2 = 1.0$) using Accelerate SIMD operations (`vDSP_svesqD` and `vDSP_vsdivD`):
+The ``AppleSentenceEmbeddingEngine`` wraps the operating system's `NLEmbedding` sentence model; its `dimension` comes from that model (typically 512 for English). Which processor the OS runs the model on is not controlled by SwiftSci. All output vectors are automatically normalized to unit length ($\|v\|_2 = 1.0$) using Accelerate SIMD operations (`vDSP_svesqD` and `vDSP_vsmulD`):
 
 ```swift
 import SwiftNLP
@@ -48,9 +48,9 @@ import SwiftNLP
 // Initialize native Apple sentence embedder; throws when the model is unavailable on this system
 let engine = try AppleSentenceEmbeddingEngine(language: .english)
 
-// Generate a 512-dimensional embedding
+// Generate a sentence embedding (engine.dimension values)
 let embedding = try engine.embed("Retrieval-Augmented Generation with SwiftSci")
-print("Vector length: \(embedding.count)") // 512
+print("Vector length: \(embedding.count)") // typically 512
 
 // Batch asynchronous embedding generation
 let documents = [

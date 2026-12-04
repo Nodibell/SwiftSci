@@ -8,10 +8,13 @@ Supervised Machine Learning Estimators & Neural Networks.
 
 ### Key Capabilities
 
-- **Linear Models**: `LinearRegression` (exact LAPACK OLS solution) and `LogisticRegression` with Metal GPU acceleration.
-- **Support Vector Machines**: `LinearSVC` (L2-regularized Hinge loss SVM) with dual CPU and Apple Silicon Metal GPU backends via MLX.
+- **Linear Models**: `LinearRegression` (LAPACK OLS, falling back to gradient descent) and binary `LogisticRegression` with CPU or MLX GPU gradient descent.
+- **Support Vector Machines**: binary `LinearSVC` (L2-regularized Hinge loss SVM) with CPU and MLX GPU backends.
+
+> Important: `LogisticRegression` and `LinearSVC` are binary classifiers. They accept multiclass targets without an error but do not model them: `LinearSVC` treats every target above `0.5` as positive, and `LogisticRegression` needs targets in `[0, 1]`. Wrap them in `OneVsRestClassifier` (or use `LinearSVCOneVsRest`) for more than two classes.
 - **Multi-Class Support**: `OneVsRestClassifier` and `LinearSVCOneVsRest` multi-class reduction wrappers.
-- **Tree Ensembles**: Pre-sorted `DecisionTreeClassifier`, `RandomForestClassifier`, and `GradientBoostedTreesRegressor`.
+- **Tree Ensembles**: Pre-sorted `DecisionTreeClassifier` / `DecisionTreeRegressor`, `RandomForestClassifier` / `RandomForestRegressor`, `GradientBoostedTreesRegressor` (squared, absolute and quantile loss), and `HistGradientBoostingClassifier` / `HistGradientBoostingRegressor`.
+- **Class probabilities**: `predictProbability` columns follow each model's sorted class labels, so a column index equals the class label only when the labels are `0…K-1`.
 - **Deep Learning**: `MLPClassifier` and `MLPRegressor` with BLAS `cblas_dgemm` matrix multiplication and Adam optimizer.
 - **Model Export**: ``CoreMLExporter`` producing loadable binary `.mlmodel` files (via ``CoreMLExportable`` protocol) and ``ONNXExporter`` producing standard binary `.onnx` files.
 

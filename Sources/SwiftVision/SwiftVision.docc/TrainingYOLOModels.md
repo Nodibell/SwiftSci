@@ -15,7 +15,7 @@ settings give comparable results:
   accumulation, linear (or cosine) decay, gradient clipping, and an exponential moving average (EMA) of the weights
   that is validated every epoch. The classifier or detector keeps the best epoch's EMA weights.
 - **Detection loss**: task-aligned assignment (top-10, α 0.5, β 6) with CIoU box, distribution focal and BCE
-  classification losses — numerically identical to Ultralytics `v8DetectionLoss`.
+  classification losses — equal to Ultralytics `v8DetectionLoss` within `1e-4`.
 - **Augmentation**: random resized crop, flips, color jitter and random erasing for classification
   (``YOLOClassificationAugmentation``); 4-image mosaic, random affine, HSV jitter and flips for detection
   (``YOLODetectionAugmentation``), with mosaic switched off for the final epochs.

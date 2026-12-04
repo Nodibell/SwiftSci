@@ -16,11 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `rocAUC(yTrue:probabilities:classes:average:)` and `averagePrecision(...)` with `MulticlassAveraging` (`macro`, `weighted`, `micro`). Macro and weighted averages skip classes whose score is undefined.
 
   Results equal scikit-learn's `roc_auc_score(multi_class="ovr")` and `average_precision_score` on `label_binarize` targets within `1e-12`. Columns follow the sorted class labels, the same order as every SwiftSci `predictProbability`.
-- **Complete model persistence (`SwiftML`, `SwiftNLP`, `G-067`)**:
-  - New model states: `MLPClassifierModelState`, `MLPRegressorModelState`, `OneVsRestModelState`, and `NaiveBayesModelState`.
+- **Every estimator persists (`SwiftML`, `SwiftNLP`, `G-067`)**:
+  - New model states: `MLPClassifierModelState`, `MLPRegressorModelState`, `OneVsRestModelState`, `LinearSVCModelState`, `HistGradientBoostingClassifierModelState`, `HistGradientBoostingRegressorModelState`, `CalibratedClassifierModelState` (holding its base estimator's `EstimatorModelState`), `NaiveBayesModelState`, and `ComplementNaiveBayesModelState`. `HistTreeNode` is `Codable`.
   - Each type gets `modelState()`, `init(modelState:)`, `save(to:)`, and `load(from:)`.
-  - Restored models predict without retraining and match the original within `1e-12`. Inconsistent weights throw `SwiftMLError.invalidInput`.
-- **Fitted pipeline persistence (`SwiftWorkflow`)**: `PipelineArtifact` is a versioned JSON format (`formatVersion` 1) for fitted `ClassificationPipeline` and `RegressionPipeline` values, with `save(to:)` and `load(from:)` on both. `TransformerState` (`SwiftPreprocessing`) and `EstimatorModelState` (`SwiftML`) capture the fitted steps and estimators. `MinMaxScaler` and `RobustScaler` gain restoring initializers, and pipelines gain restoring initializers plus `fittedFeatureNames` / `preparedFeatureNames`.
+  - Restored models predict without retraining and match the original within `1e-12`. Inconsistent weights, and histogram trees whose child links could loop or leave the tree, throw `SwiftMLError.invalidInput`.
+- **Fitted pipeline persistence (`SwiftWorkflow`)**: `PipelineArtifact` is a versioned JSON format (`formatVersion` 1) for fitted `ClassificationPipeline` and `RegressionPipeline` values, with `save(to:)` and `load(from:)` on both. Saving supports `StandardScaler`, `MinMaxScaler`, `RobustScaler`, `Imputer`, `Normalizer` and nested `Pipeline` steps, and every estimator above, including histogram gradient boosting, `LinearSVC` and `CalibratedClassifier`. `TransformerState` (`SwiftPreprocessing`) and `EstimatorModelState` (`SwiftML`) capture the fitted steps and estimators. `MinMaxScaler` and `RobustScaler` gain restoring initializers, and pipelines gain restoring initializers plus `fittedFeatureNames` / `preparedFeatureNames`.
 - **Pipeline Core ML export (`SwiftML`)**: `ClassificationPipeline` and `RegressionPipeline` conform to `CoreMLExportable`. Each exports one `PipelineClassifier` / `PipelineRegressor` whose `Scaler` and `Imputer` stages precede a logistic regression, one-vs-rest, decision tree, or random forest classifier, or a linear, tree, random forest, or gradient-boosted regressor. MLP estimators and `Normalizer` throw `SwiftMLError.unsupportedOperation`. Compiled models match SwiftSci predictions within `1e-6` on continuous inputs. Core ML's `Scaler` multiplies by a reciprocal, so a value exactly on a tree split may fall on the other side.
 - **LLM memory harness (`Benchmarks/LLMMemory`)**: reproducible peak-memory measurement of `TransformerDecoder` loading and cached decoding on synthetic checkpoints.
 
@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed behavior
 
 - **`LogisticRegression` rejects targets outside `[0, 1]`** and **`LinearSVC` rejects more than two distinct targets**. Both throw `SwiftMLError.invalidInput` pointing to `OneVsRestClassifier`, where they previously trained a meaningless binary model.
-- **`NaiveBayesClassifier.predict` returns class labels** (values from `classes`) instead of column indices. Results differ only when the labels are not `0, 1, …, k−1`.
+- **`NaiveBayesClassifier.predict` and `ComplementNaiveBayesClassifier.predict` return class labels** (values from `classes`) instead of column indices. Results differ only when the labels are not `0, 1, …, k−1`.
 
 ### Performance
 
@@ -43,7 +43,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **YOLO11 against Ultralytics**:
   - Real-weight parity on `yolo11n` and `yolo11n-cls`: detections, boxes, and scores, and the classifier's top-1 and probabilities, match Ultralytics' own pipeline (`YOLOReferenceParityTests`, `YOLOClassifierReferenceParityTests`).
-  - SwiftSci's ONNX re-export of `yolo11n` / `yolo11n-cls` is bit-identical to Ultralytics' export under onnxruntime 1.32 (max difference `0.0`).
+  - SwiftSci's ONNX re-export of `yolo11n` and of `yolo11n-cls` is bit-identical to Ultralytics' export under onnxruntime 1.32 (max difference `0.0`).
   - Fine-tuning `yolo11n`: on 2,000 COCO car images (10 epochs, batch 16, 640 px, AC power), SwiftSci scores mAP@50 `0.645` / mAP@50:95 `0.426` against Ultralytics' own fine-tune at `0.644` / `0.422`, both measured with Ultralytics `val` on the exported ONNX models. Training takes about `77 s` per epoch in SwiftSci and `78 s` in Ultralytics (MPS) on the same Mac.
 
 ## [3.15.1] - 2026-12-03

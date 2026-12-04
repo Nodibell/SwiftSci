@@ -122,9 +122,12 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 
 - **YOLO11 (`SwiftVision`)**: the YOLOv8 detector and classifier also run Ultralytics YOLO11 (`n`–`x`, detection and `-cls`) with C3k2, C2PSA attention and depthwise head layers—exact Ultralytics parameter counts, real-weight parity, training, checkpoints, and ONNX / Core ML export (bit-identical to Ultralytics' ONNX under onnxruntime). Create it with `YOLODetector(scale: .detection(.n, architecture: .yolo11))` or let `YOLODetector.load(contentsOf:)` read the architecture from the file.
 - **Multiclass ROC and PR (`SwiftOptimize`)**: one-vs-rest curves, per-class AUC / average precision, and macro / weighted / micro averages equal to scikit-learn.
-- **Every estimator persists (`G-067`)**: `save(to:)` / `load(from:)` for MLP, one-vs-rest and Naive Bayes; fitted `SwiftWorkflow` pipelines save to a versioned format and export to Core ML as one model.
+- **Every estimator persists (`G-067`)**: `save(to:)` / `load(from:)` for MLP, one-vs-rest, `LinearSVC`, histogram gradient boosting, `CalibratedClassifier` and both Naive Bayes models, joining the linear, logistic and tree models; fitted `SwiftWorkflow` pipelines save to a versioned format and export to Core ML as one model.
 - **Measured LLM memory (`G-056`, `G-057`)**: against 3.14.0, cached generation's process footprint drops from `17.5 GB` to `0.89 GB` over 2,048 tokens (2.2× faster), and loading a 131k-context model from `2.4 GB` to `0.23 GB`.
 - **Safer binary classifiers**: `LogisticRegression` and `LinearSVC` throw for multiclass targets and point to `OneVsRestClassifier`.
+- **Changed behavior**: `NaiveBayesClassifier.predict` and `ComplementNaiveBayesClassifier.predict` return class labels instead of column indices.
+
+See the [performance report](PERFORMANCE/3.16.0.md) and [accuracy report](ACCURACY/3.16.0.md).
 
 ## What’s new in v3.15.1
 
@@ -143,7 +146,7 @@ See the [performance report](PERFORMANCE/3.15.0.md) and [accuracy report](ACCURA
 
 - **API Reference**: [Interactive DocC Documentation](https://nodibell.github.io/SwiftSci/)
 - **SwiftSci 3.15.0 Handbook & Cookbook:** [Handbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Handbook_3.15.0.pdf) · [Handbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Handbook_3.15.0.epub) · [Cookbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Cookbook_3.15.0.pdf) · [Cookbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.15.0/SwiftSci_Cookbook_3.15.0.epub) · [Companion Guide](Documentation/Handbook-3.15.0.md)
-- **Benchmarks:** [Performance](PERFORMANCE/3.15.0.md) · [Accuracy](ACCURACY/3.15.0.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
+- **Benchmarks:** [Performance](PERFORMANCE/3.16.0.md) · [Accuracy](ACCURACY/3.16.0.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
 - **Release History**: [CHANGELOG.md](CHANGELOG.md)
 - **Roadmap**: [ROADMAP.md](ROADMAP/ROADMAP.md)
 

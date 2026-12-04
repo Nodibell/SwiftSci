@@ -603,6 +603,8 @@ Closes Saura gap **G-067**: every estimator Saura trains for its Predict tab mus
 2. **`OneVsRestClassifier` (`SwiftML`)**: state holding `numClasses`, `classes` and one `LogisticRegressionModelState` per class.
 3. **`MLPClassifier` / `MLPRegressor` (`SwiftML`)**: state holding the architecture and hyperparameters, `trainedLayers` (`LayerWeights` is already `Codable`) and `trainedClasses`. A loaded model must predict without reimplementing the forward pass.
 
+Shipped beyond the gap so that every estimator persists: `LinearSVC`, `ComplementNaiveBayesClassifier`, `HistGradientBoostingClassifier` / `HistGradientBoostingRegressor`, and `CalibratedClassifier` (with its base estimator's state).
+
 **Acceptance criteria:**
 - Same pattern as the existing model states: public `Codable, Sendable` `...ModelState`, `save(to:) async throws` throwing `notFitted` for an untrained model, `static func load(from:)`.
 - Round-trip tests: `predict` / `predictProbability` after `load` match the original model (`< 1e-12`); errors for untrained models and corrupt JSON.

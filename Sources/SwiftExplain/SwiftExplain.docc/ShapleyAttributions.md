@@ -8,7 +8,7 @@ Black-box machine learning models—such as deep neural networks, random forests
 
 `SwiftExplain` provides mathematically grounded, axiomatic interpretability algorithms:
 
-1. **``TreeSHAP``**: Exact polynomial-time path-dependent Shapley attributions (`O(T · L · D^2)`) for `DecisionTreeClassifier`, `DecisionTreeRegressor`, `RandomForestClassifier`, `RandomForestRegressor`, and `GradientBoostedTreesRegressor`, enforcing the additive efficiency axiom ($\sum_i \phi_i = f(x) - \mathbb{E}[f(X)]$). Supports both ``TreeNodeWeighting/uniformLeaf`` (default) and ``TreeNodeWeighting/empiricalCover``, per-class probability decomposition, and cooperative task cancellation.
+1. **``TreeSHAP``**: Exact polynomial-time path-dependent Shapley attributions (`O(T · L · D^2)`) for `DecisionTreeClassifier`, `DecisionTreeRegressor`, `RandomForestClassifier`, `RandomForestRegressor`, and `GradientBoostedTreesRegressor`, enforcing the additive efficiency axiom ($\sum_i \phi_i = f(x) - \mathbb{E}[f(X)]$). Weights branches by training-sample cover (``TreeNodeWeighting/empiricalCover``, the default since 3.16.2, equal to `shap`) or uniformly (``TreeNodeWeighting/uniformLeaf``), per-class probability decomposition, and cooperative task cancellation.
 2. **``KernelSHAP``**: Model-agnostic explainer solving constrained weighted linear regression against an empirical background dataset for any arbitrary asynchronous prediction function.
 3. **``LIMEExplainer``**: Local Interpretable Model-agnostic Explanations fitting ridge linear surrogate models around perturbed neighborhoods.
 
@@ -33,7 +33,7 @@ graph TD
 - All finite trees—regardless of feature count `K` (including wide one-hot encoded forests)—are solved **exactly** via Lundberg path tracking (`extend`/`unwind`), with no exponential `2^K` subset enumeration or Monte Carlo sampling error.
 - Multi-tree ensemble and batch evaluations check `Task.isCancelled` cooperatively so cancelled UI workloads return promptly.
 
-- Leaf weighting defaults to ``TreeNodeWeighting/uniformLeaf`` (`1.0` per leaf) and can be configured to ``TreeNodeWeighting/empiricalCover`` using `FlatTreeNode.cover` (falling back to `1.0` when decoding legacy `<= 3.13.3` serialized models without `cover`).
+- Leaf weighting defaults to ``TreeNodeWeighting/empiricalCover`` (since 3.16.2): `FlatTreeNode.cover` training-sample counts, so `baseValue` is the expected training prediction, falling back to `1.0` per leaf for legacy `<= 3.13.3` serialized models without `cover`. ``TreeNodeWeighting/uniformLeaf`` (`1.0` per leaf) reproduces the earlier default.
 - For `GradientBoostedTreesRegressor`, `explainDetailed(gbdt:instance:)`, `explain(gbdt:instance:)`, and `explainBatch(gbdt:instances:)` decompose `initialPrediction + learningRate * sum_m T_m(x)`.
 - For `DecisionTreeClassifier` and `RandomForestClassifier`, `explainClassDetailed`, `explainAllClassesDetailed`, and `explainBatchClass` decompose per-class `predictProbability` outputs (including `ForestProbabilityMode.hardVote` and `ForestProbabilityMode.softLeafDistribution`), while `explain(decisionTree:)` and `explain(randomForest:)` preserve scalar `FlatTreeNode.value` semantics.
 

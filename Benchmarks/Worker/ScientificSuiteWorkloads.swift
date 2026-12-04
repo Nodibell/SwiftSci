@@ -791,7 +791,7 @@ private func runTreeSHAPDecisionTreeRegressor(_ req: ScientificSuiteRequest) asy
   try await dt.fit(features: xTrain, targets: yTrain)
   let nodes = await dt.getTreeNodes()
   let numFeatures = xTrain[0].count
-  let explainer = TreeSHAP(permutationSeed: UInt64(req.seed ?? 42))
+  let explainer = TreeSHAP(permutationSeed: UInt64(req.seed ?? 42), weighting: .uniformLeaf)
   let exactFlag = explainer.isExact(tree: nodes, numFeatures: numFeatures)
   var matrix = [[Double]]()
   var bases = [Double]()
@@ -833,7 +833,7 @@ private func runTreeSHAPRandomForestRegressor(_ req: ScientificSuiteRequest) asy
   try await rf.fit(features: xTrain, targets: yTrain)
   let trees = await rf.getForestTrees()
   let numFeatures = xTrain[0].count
-  let explainer = TreeSHAP(permutationSeed: UInt64(seed))
+  let explainer = TreeSHAP(permutationSeed: UInt64(seed), weighting: .uniformLeaf)
   let allExact = trees.allSatisfy { explainer.isExact(tree: $0, numFeatures: numFeatures) }
   var matrix = [[Double]]()
   var bases = [Double]()

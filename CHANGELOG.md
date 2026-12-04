@@ -4,6 +4,12 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.16.2] - 2026-12-04
+
+### Changed behavior
+
+- **`TreeSHAP()` defaults to cover weighting (`SwiftExplain`, `G-070`)**: the default `weighting` is now `.empiricalCover` instead of `.uniformLeaf`. Uniform leaf weights made `baseValue` the unweighted mean of the leaf values rather than the expected training prediction that the efficiency axiom `f(x) = E[f(X)] + Σφ` and the Lundberg path-dependent algorithm describe, so default attributions differed from the `shap` package (on a 3-class iris random forest, `baseValue` was about `0.16` instead of `0.33`). With cover weighting they equal `shap`, as verified for G-036. Trees without `cover` (models serialized by `<= 3.13.3`) still fall back to uniform weights. `TreeSHAP(weighting: .uniformLeaf)` reproduces the previous results; the benchmark worker uses it explicitly for its uniform-weight coalition oracle.
+
 ## [3.16.1] - 2026-12-04
 
 ### Added

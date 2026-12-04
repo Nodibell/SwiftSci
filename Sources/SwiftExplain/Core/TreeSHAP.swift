@@ -21,9 +21,15 @@ public struct TreeSHAPExplanation: Sendable, Codable, Equatable {
 /// Leaf weighting strategy used by ``TreeSHAP`` when marginalizing unconditioned branches.
 public enum TreeNodeWeighting: Sendable, Codable, Equatable {
     /// Assigns uniform weight `1.0` to every leaf and sums internal node weights bottom-up.
+    ///
+    /// The resulting `baseValue` is the unweighted mean of the leaf values, not the expected training prediction,
+    /// and attributions differ from the `shap` package. Use it only to reproduce results from before 3.16.2.
     case uniformLeaf
     /// Uses empirical training sample counts (`FlatTreeNode.cover`) on leaves when all reachable leaves provide finite positive `cover`,
     /// falling back gracefully to ``uniformLeaf`` otherwise (e.g., for legacy `<= 3.13.3` serialized models).
+    ///
+    /// This is the path-dependent TreeSHAP of Lundberg et al. and the `shap` package: `baseValue` is the expected
+    /// prediction over the training rows that built the tree. The default since 3.16.2.
     case empiricalCover
 }
 
@@ -31,8 +37,9 @@ public enum TreeNodeWeighting: Sendable, Codable, Equatable {
 /// (exact polynomial-time path-dependent formulation following Lundberg et al., 2018; Nature Machine Intelligence).
 ///
 /// The value function is the *path-dependent* conditional expectation over each tree's leaves,
-/// configured via ``weighting`` (``TreeNodeWeighting/uniformLeaf`` by default, or ``TreeNodeWeighting/empiricalCover``
-/// using `FlatTreeNode.cover` sample counts), solved in `O(T * L * D^2)` time across arbitrary numbers of features.
+/// configured via ``weighting``: ``TreeNodeWeighting/empiricalCover`` (the default since 3.16.2) weights branches by
+/// `FlatTreeNode.cover` training-sample counts, as `shap` does, so `baseValue` is the expected training prediction;
+/// ``TreeNodeWeighting/uniformLeaf`` reproduces the pre-3.16.2 default. It is solved in `O(T * L * D^2)` time across arbitrary numbers of features.
 ///
 /// Supports:
 /// - Regression trees and ensembles (`DecisionTreeRegressor`, `RandomForestRegressor`, `GradientBoostedTreesRegressor`).
@@ -58,8 +65,9 @@ public struct TreeSHAP: Sendable {
     /// Creates a new TreeSHAP explainer instance.
     /// - Parameters:
     ///   - permutationSeed: Legacy seed parameter retained for source compatibility (default `42`).
-    ///   - weighting: Leaf weighting strategy used during marginalization (default ``TreeNodeWeighting/uniformLeaf``).
-    public init(permutationSeed: UInt64 = 42, weighting: TreeNodeWeighting = .uniformLeaf) {
+    ///   - weighting: Leaf weighting strategy used during marginalization (default ``TreeNodeWeighting/empiricalCover``,
+    ///     which falls back to uniform leaf weights for trees without `cover`).
+    public init(permutationSeed: UInt64 = 42, weighting: TreeNodeWeighting = .empiricalCover) {
         self.permutationSeed = permutationSeed
         self.weighting = weighting
     }

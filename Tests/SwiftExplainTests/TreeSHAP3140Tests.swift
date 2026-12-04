@@ -337,11 +337,11 @@ struct TreeSHAP3140Tests {
             ]
             let dtProbs = try await dt.predictProbability(features: probes)
 
-            // Default TreeSHAP preserves scalar explain(decisionTree:)
+            // Default TreeSHAP is cover-weighted since 3.16.2 (G-070)
             let defaultExplainer = TreeSHAP()
-            let explicitUniform = TreeSHAP(permutationSeed: 42, weighting: .uniformLeaf)
+            let explicitCover = TreeSHAP(permutationSeed: 42, weighting: .empiricalCover)
             let scalarA = await defaultExplainer.explain(decisionTree: dt, instance: probes[0])
-            let scalarB = await explicitUniform.explain(decisionTree: dt, instance: probes[0])
+            let scalarB = await explicitCover.explain(decisionTree: dt, instance: probes[0])
             #expect(scalarA == scalarB)
 
             for weighting in [TreeNodeWeighting.uniformLeaf, TreeNodeWeighting.empiricalCover] {
@@ -444,10 +444,10 @@ struct TreeSHAP3140Tests {
             [5.0, 0.5, 1.4, 0.3]
         ]
 
-        // Preserve scalar explain(randomForest:)
+        // Default scalar explain(randomForest:) is cover-weighted since 3.16.2 (G-070)
         let scalarDefault = await TreeSHAP().explain(randomForest: rf, instance: probes[0])
-        let scalarUniform = await TreeSHAP(permutationSeed: 42, weighting: .uniformLeaf).explain(randomForest: rf, instance: probes[0])
-        #expect(scalarDefault == scalarUniform)
+        let scalarCover = await TreeSHAP(permutationSeed: 42, weighting: .empiricalCover).explain(randomForest: rf, instance: probes[0])
+        #expect(scalarDefault == scalarCover)
 
         for mode in [ForestProbabilityMode.hardVote, ForestProbabilityMode.softLeafDistribution] {
             let rfProbs = try await rf.predictProbability(features: probes, mode: mode)

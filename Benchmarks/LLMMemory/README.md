@@ -18,12 +18,14 @@ $BIN gen  /tmp/llm-gen 2048       # G-056: cached decode steps
 ```
 
 Each mode prints MLX peak/active/cache memory, the process `phys_footprint` peak and RSS peak. Run every cell in a
-fresh process, on AC power, and repeat it (the 3.16.0 numbers use three runs).
+fresh process, on AC power, and repeat it. The 3.16.0 numbers use three runs, and a later check (five runs per
+version in rotating order, built from the `v3.14.0`, `v3.15.1` and `v3.16.0` tags) reproduced the MLX figures exactly and the footprints within 0.2%. That check also corrected the
+3.14.0 load time, first published as 0.20 s, to 0.22–0.48 s.
 
 3.16.0 measurement (Apple M4 Pro, 24 GiB, AC power, Release, MLX 0.33.0), `v3.14.0` → `3.16.0`:
 
 | Workload | MLX peak | `phys_footprint` peak | Other |
 |---|---|---|---|
-| Load, `maxSeqLen` 131,072 (G-057) | 2,272 → 224 MB | 2,432 → 230 MB | load 0.20 → 0.03 s |
+| Load, `maxSeqLen` 131,072 (G-057) | 2,272 → 224 MB | 2,432 → 230 MB | load 0.22–0.48 → 0.03 s |
 | Load, default `maxSeqLen` 8,192 (G-057) | 352 → 224 MB | 510 → 230 MB | |
 | 2,048 cached decode steps (G-056) | 513–518 → 470 MB | 17,453–17,476 → 888 MB | MLX buffer cache 17.0 GB → 0.58 GB; 200–239 → 499–502 tok/s |

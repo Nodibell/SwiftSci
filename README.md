@@ -1,4 +1,4 @@
-# SwiftSci 3.17.0
+# SwiftSci 3.17.1
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
@@ -8,7 +8,7 @@ It seamlessly blends hardware-accelerated tensor operations on the Apple Silicon
 [![Platform Compatibility](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FNodibell%2FSwiftSci%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/Nodibell/SwiftSci)
 [![codecov](https://codecov.io/gh/Nodibell/SwiftSci/graph/badge.svg)](https://codecov.io/gh/Nodibell/SwiftSci)
 [![Documentation Coverage](https://img.shields.io/badge/API%20Doc%20Coverage-100%25-brightgreen)](https://nodibell.github.io/SwiftSci/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![YOLO: AGPL-3.0](https://img.shields.io/badge/YOLO-AGPL--3.0-orange.svg)](NOTICE)
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Nodibell/badge.svg)](https://hub.xerj.org/contributors/Nodibell)
 
 ---
@@ -29,7 +29,7 @@ Add SwiftSci to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.17.0")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.17.1")
 ]
 ```
 
@@ -120,6 +120,10 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 
 ---
 
+## What’s new in v3.17.1
+
+- **The YOLO code is licensed under the AGPL-3.0 ([NOTICE](NOTICE))**: SwiftSci's YOLOv8 and YOLO11 implementation is a port of Ultralytics YOLO, which is AGPL-3.0. Earlier releases labelled it MIT by mistake. Nothing else changes: every other module stays MIT, and no code or API changed. A detector under a permissive license, based on YOLOX (Apache-2.0), is planned for closed-source and commercial apps.
+
 ## What’s new in v3.17.0
 
 - **Malformed YOLO labels throw (`SwiftVision`)**: dataset scanning used to turn an image whose label file had a bad line into a background image. It now throws and names the file and line; pass `skipMalformedLabels: true` to leave such images out instead.
@@ -178,3 +182,11 @@ See the [performance report](PERFORMANCE/3.15.0.md) and [accuracy report](ACCURA
 ## 📄 License
 
 SwiftSci is available under the MIT License. See [LICENSE](LICENSE) for details.
+
+**Exception: the YOLO implementation is licensed under the GNU AGPL-3.0.** `Sources/SwiftVision/YOLO/` and the `YOLODetector` type are a Swift/MLX port of [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0), so the AGPL applies to them; see [NOTICE](NOTICE) and [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0). This has been true since YOLO arrived in 3.3.0; releases before 3.17.1 labelled it MIT by mistake.
+
+- **Without the YOLO types:** MIT only.
+- **With the YOLO types, commercially or not:** allowed, but the AGPL-3.0 then applies to your app or service, including publishing its complete source code to its users.
+- **Closed-source products:** don't use the YOLO types. A YOLOX-based detector (Apache-2.0) is planned for that case.
+
+Complying with the AGPL-3.0 when you use the YOLO code is your responsibility; like all of SwiftSci, it comes without warranty. This is how the maintainer understands the licensing, not legal advice.

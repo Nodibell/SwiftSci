@@ -29,6 +29,14 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 - **`KMeans` refits across backends report the right centroids (Phase 2-C)**: after a CPU fit, a refit on the GPU (`fit(X:)`, or `.auto` on a larger input) kept returning the CPU centroids from `getCentroids()`, because the GPU path copied them through `getCentroids()`, which prefers the stored CPU result. A CPU refit after a GPU fit left the old GPU centroids in `centroids` and in `predict(X:)`. Each fit now clears the other backend's result (`KMeansRefitTests`).
 - **Non-macOS builds no longer fail on `ScopedGPURead` (audit A-081)**, and the benchmark worker and `ExporterTests` no longer call `Process` outside macOS (audit A-083).
 
+## [3.17.1] - 2026-12-05
+
+Patch release: licensing only. No code or API changes.
+
+### Fixed
+
+- **The YOLO implementation is licensed under the GNU AGPL-3.0, not MIT**: `Sources/SwiftVision/YOLO/` and the `YOLODetector` type are a Swift/MLX port of Ultralytics YOLO (AGPL-3.0): network architecture, detection loss, target assignment, augmentation, training recipe and export follow the Ultralytics source. A derived work carries the same license, so this code has been AGPL-3.0 since YOLO arrived in 3.3.0 (inference) and 3.15.0 (training); releases before 3.17.1 labelled it MIT by mistake. Added `NOTICE`, `LICENSE-AGPL-3.0` and an SPDX header in each covered file; the README's License section explains what this means for apps. Every other module stays MIT, and reading YOLO-format datasets (`YOLOAnnotationParser`) is SwiftSci's own MIT code. A permissively licensed detector based on YOLOX (Apache-2.0) is planned for closed-source apps.
+
 ## [3.17.0] - 2026-12-05
 
 Minor release: one behavior fix, new names and overloads, and deprecations that prepare for 4.0. Existing code still compiles; it may show new deprecation warnings. [Preparing for 4.0](Documentation/Preparing-for-4.0.md) lists every API that 4.0 removes or changes.

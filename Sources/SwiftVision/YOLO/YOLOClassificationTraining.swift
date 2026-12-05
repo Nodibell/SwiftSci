@@ -1,3 +1,9 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Part of SwiftSci's YOLO implementation: a Swift/MLX port of Ultralytics YOLO
+// (https://github.com/ultralytics/ultralytics, Copyright Ultralytics, AGPL-3.0).
+// Unlike the rest of SwiftSci (MIT), this file is licensed under the GNU AGPL-3.0.
+// See NOTICE and LICENSE-AGPL-3.0.
+
 import Foundation
 import MLX
 import MLXNN

@@ -4,6 +4,8 @@ Execute real-time anchor-free object detection on the Apple Silicon GPU with `YO
 
 ## Overview
 
+> Important: The YOLO implementation is licensed under the GNU AGPL-3.0, not MIT: it is a port of Ultralytics YOLO. You may use it, commercially too, if your app or service also follows the AGPL-3.0 and publishes its source code. For closed-source apps, don't use these types. See `NOTICE` in the repository.
+
 `SwiftVision` implements the full **YOLOv8** deep learning architecture in native Swift and MLX. The pipeline combines OpenCV-equivalent bilinear (`INTER_LINEAR`) letterbox scaling, deep CSPDarknet backbone evaluation, decoupled PANet feature pyramid routing, and anchorless box decoding with Non-Maximum Suppression (NMS).
 
 ```

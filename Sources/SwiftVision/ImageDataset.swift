@@ -331,6 +331,13 @@ public actor UNetSegmentationModel {
     }
 }
 
+// MARK: - YOLODetector (GNU AGPL-3.0)
+//
+// From here to the end of the file: part of SwiftSci's YOLO implementation, a Swift/MLX port of
+// Ultralytics YOLO (https://github.com/ultralytics/ultralytics, Copyright Ultralytics, AGPL-3.0).
+// Unlike the rest of SwiftSci (MIT), this part is licensed under the GNU AGPL-3.0.
+// See NOTICE and LICENSE-AGPL-3.0.
+
 /// YOLOv8 or YOLO11 object detector (any Ultralytics size) running on MLX.
 ///
 /// The architecture follows ``scale``: `.detection(.n)` builds YOLOv8n and `.detection(.n, architecture: .yolo11)`

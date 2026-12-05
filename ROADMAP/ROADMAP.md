@@ -660,7 +660,7 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 6. **Platform compromises.** The 28 whole-file `#if os(macOS)` guards, `#available` checks, and macOS-only behavior without a CPU fallback. This feeds Phase 2.
 7. **Deprecations and leftovers.** 3.x deprecated parameters, duplicated code paths, `TODO` / `FIXME` markers, and test-only workarounds such as long timeouts or skipped tests.
 
-**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — 🟡 drafted (3 P0, 18 P1, 18 P2). Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
+**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — 🟡 drafted (3 P0, 18 P1, 18 P2); Phase 3 below is finalized from it. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
 
 **Input:** [Parallelism audit](../Documentation/Audit/PARALLELISM_AUDIT.md). It covers every estimator's fit and predict paths and compute backends, and proposes a worker-scaling benchmark. Its findings feed items 2, 3 and 6.
 
@@ -684,12 +684,19 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 
 #### Phase 3 — Breaking API Changes
 
-1. Remove legacy TreeSHAP parameters `maxExactFeatures`, `approximationSamples`, `permutationSeed`, and the other 3.x deprecations.
-2. Typed resource-limit errors (memory, model size, input size).
-3. Sandbox-friendly, security-scoped file access for all readers and writers.
-4. Adaptive `SwiftVisualization` views for compact and regular size classes.
-5. Breaking fixes chosen in the Phase 0 audit, such as extensible option types instead of closed public enums.
-6. Migration guide **3.x → 4.0**.
+Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR per item, in this order; each adds its entries to the migration guide.
+
+1. **Remove 3.x deprecations** (A-070, A-071, A-023): the 14 `@available(*, deprecated)` declarations, including `DataFrameError` / `MLError`, JSON-only `CoreMLExporter.exportLinearModel`, `WiredMemoryTicket` / `WiredMemoryManager`, and the `LLMGenerationOptions` sampling aliases; the TreeSHAP legacy `maxExactFeatures`, `approximationSamples`, `permutationSeed`; `TextPipeline` and `MultinomialNaiveBayes`.
+2. **Typed errors instead of crashes** (A-039): typed resource-limit errors (memory, model size, input size), and thrown errors in place of `precondition`s reachable from public input (`SparseMatrix`, `RoPEEmbedding`, `TransformerDecoder`, CSV parsing, `HNSWIndex`).
+3. **Value types for unsynchronized `@unchecked Sendable` classes** (A-038): `LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`, `PlattScaling`, `IsotonicRegression`, `CoxProportionalHazards`, `KDTree`. The remaining `@unchecked` types document what makes them safe, checked in CI.
+4. **Extensible option types** (A-002): option-like public enums (`AutoMLStrategy`, `GBDTLoss`, `AutoARIMACriterion`, `TreeNodeWeighting`, `YOLOv8Size`, and the rest of the audit's list) become structs with static members. Error enums stay enums.
+5. **Honest names** (A-011): `YOLOv8Detector` / `YOLOv8Classifier` / `YOLOv8Scale` / `YOLOv8Size` → `YOLO…`, with deprecated `YOLOv8…` typealiases kept through 4.x.
+6. **No silent results** (A-031, A-032, A-034, A-036): `GroupedDataFrame.agg` / `transform` throw; silhouette becomes `Double?`; silent `try?` paths surface as `nil` or diagnostics.
+7. **One model lifecycle** (A-040, A-003): justified by the audit. `fit` is `async throws` everywhere; `save(to:)` / `load(from:)` for every `SwiftML`, `SwiftForecast` and `SwiftCluster` model; shared `Fittable` / `Persistable` protocols with `CoreMLExportable`; the unused `Estimator` / `Predictor` / `DataTransformer` protocols are removed. YOLO keeps `train` but adopts `save` / `load`. A design note precedes the PR.
+8. **One enum shape on every platform** (A-082).
+9. **Sandbox-friendly, security-scoped file access** for all readers and writers.
+10. **Adaptive `SwiftVisualization` views** for compact and regular size classes.
+11. **Migration guide 3.x → 4.0**, started by item 1 and extended by each later item.
 
 #### Phase 4 — Mobile Features
 

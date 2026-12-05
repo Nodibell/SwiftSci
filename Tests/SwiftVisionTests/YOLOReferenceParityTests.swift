@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SwiftVision
 
-/// End-to-end parity of `YOLOv8Detector` on real Ultralytics YOLOv8 or YOLO11 weights against Ultralytics' own pipeline.
+/// End-to-end parity of `YOLODetector` on real Ultralytics YOLOv8 or YOLO11 weights against Ultralytics' own pipeline.
 ///
 /// Enabled only when `SWIFTSCI_YOLO_REFERENCE_JSON` points to a file produced by
 /// `Benchmarks/Python/yolo_reference.py`; the weights are an external fixture and are never bundled.
@@ -22,7 +22,7 @@ struct YOLOReferenceParityTests {
         }
         let onnx: String
         /// YOLOv8 variant of `onnx` (`n` when absent).
-        let size: YOLOv8Size?
+        let size: YOLOSize?
         /// Architecture family of `onnx` (`yolov8` when absent).
         let architecture: YOLOArchitecture?
         let confidenceThreshold: Double
@@ -38,7 +38,7 @@ struct YOLOReferenceParityTests {
         let path = try #require(ProcessInfo.processInfo.environment["SWIFTSCI_YOLO_REFERENCE_JSON"])
         let reference = try JSONDecoder().decode(Reference.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
 
-        let detector = YOLOv8Detector(
+        let detector = YOLODetector(
             scale: .detection(reference.size ?? .n, architecture: reference.architecture ?? .yolov8),
             confidenceThreshold: reference.confidenceThreshold,
             iouThreshold: reference.iouThreshold

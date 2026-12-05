@@ -2,6 +2,10 @@ import Foundation
 import SwiftDataFrame
 
 /// Pure Swift implementation of Multinomial Naive Bayes text classifier with Laplace smoothing.
+///
+/// Deprecated in 3.17.0 and removed in 4.0: use ``NaiveBayesClassifier``, which fits `DataFrame`s, persists, and
+/// conforms to `ClassifierEstimator`.
+@available(*, deprecated, message: "Use NaiveBayesClassifier. MultinomialNaiveBayes is removed in 4.0.")
 public struct MultinomialNaiveBayes: Sendable, Codable {
 
     /// Additive Laplace smoothing parameter (alpha >= 0).

@@ -4,6 +4,32 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.17.0] - 2026-12-05
+
+Minor release: one behavior fix, new names and overloads, and deprecations that prepare for 4.0. Existing code still compiles; it may show new deprecation warnings. [Preparing for 4.0](Documentation/Preparing-for-4.0.md) lists every API that 4.0 removes or changes.
+
+### Changed behavior
+
+- **Malformed YOLO labels throw instead of becoming background images (`SwiftVision`, audit A-030)**: `YOLOAnnotationParser.parseDataset` and `parseDatasetSamples` read each label file leniently and, when it could not be read, kept the image with no boxes, so a broken label trained the model that the object is absent. Every label line is now validated: 5 or 6 fields (polygon / segmentation labels are rejected), finite numbers, an integer class index that is not negative and is inside the known classes, and centre, width and height inside `0…1`. A malformed line or unreadable file throws `VisionError.invalidInput` naming the file and line, for example `labels/img1.txt:3`. Empty label files are still negative examples and missing label files still mean an unannotated image. `parse(text:)` and `parse(fileURL:)` stay lenient (`YOLOLabelValidationTests`).
+- **`YOLOClassificationDataset(directory:)` reports read errors (`SwiftVision`, audit A-037)**: a directory that cannot be read threw "No class subdirectories"; it now throws `VisionError.invalidInput` with the file-system reason.
+
+### Added
+
+- **`skipMalformedLabels:` overloads (`SwiftVision`)**: `parseDataset(imagesDirectory:labelsDirectory:classLabels:skipMalformedLabels:)` and `parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:skipMalformedLabels:)`. `true` leaves images with a malformed label out of the result; it never returns them as background images.
+- **`YOLOAnnotationParser.validatedBoxes(text:classLabels:source:)`**: parses one label file with the dataset validation above.
+- **`TreeSHAP(weighting:)`**: the initializer without the unused seed.
+- **[Preparing for 4.0](Documentation/Preparing-for-4.0.md)**: what to change before 4.0, including the breaks that cannot be deprecated.
+
+### Renamed
+
+- **`YOLOv8…` → `YOLO…` (`SwiftVision`, audit A-011)**: these types also run YOLO11 since 3.16.0. `YOLODetector`, `YOLOClassifier`, `YOLOClassificationModel`, `YOLOScale` and `YOLOSize` are now the types; `YOLOv8Detector`, `YOLOv8Classifier`, `YOLOv8ClassificationModel`, `YOLOv8Scale` and `YOLOv8Size` are deprecated typealiases with fix-its. Before 3.17.0 `YOLODetector` and `YOLOClassifier` were aliases of the `YOLOv8` types, so code that used them is unchanged. Encoded values (`YOLOScale` / `YOLOSize` JSON, checkpoints) are unchanged.
+
+### Deprecated (removed in 4.0)
+
+- **`MultinomialNaiveBayes` (`SwiftNLP`, audit A-023)**: use `NaiveBayesClassifier`. `TextPipeline`, already deprecated, used it.
+- **TreeSHAP legacy members (`SwiftExplain`, audit A-071)**: `maxExactFeatures`, `approximationSamples`, `permutationSeed` and `init(permutationSeed:weighting:)`. They have had no effect since 3.15.0.
+- **`Predictor`, `Estimator`, `DataTransformer` (`SwiftML`, audit A-003)**: no type conforms to them. Use `ClassifierEstimator` or `RegressorEstimator`; 4.0 replaces both with one model lifecycle.
+
 ## [3.16.3] - 2026-12-05
 
 Patch release: bug fixes and documentation corrections only; no new public API.

@@ -22,7 +22,7 @@ struct YOLOMemoryMeasurementTests {
         Memory.clearCache()
         Memory.cacheLimit = 64 << 20            // a low limit left by earlier MLX work (e.g. LLM inference)
         let before = Memory.cacheLimit
-        let detector = YOLOv8Detector(scale: .detection(.n), classLabels: ["car"])
+        let detector = YOLODetector(scale: .detection(.n), classLabels: ["car"])
         let configuration = YOLODetectionTrainingConfiguration(epochs: 1, batchSize: 16, imageSize: 640, mlxCacheLimit: limit)
         let peak = Peak()
         let start = Date()

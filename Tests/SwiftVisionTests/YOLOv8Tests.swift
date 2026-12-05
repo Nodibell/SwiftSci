@@ -105,11 +105,11 @@ struct YOLOv8Tests {
         #expect(tensor.shape == [1, 640, 640, 3])
     }
 
-    // MARK: - YOLOv8Detector (existing)
+    // MARK: - YOLODetector (existing)
 
-    @Test("YOLOv8Detector end-to-end forward pass executes successfully")
+    @Test("YOLODetector end-to-end forward pass executes successfully")
     func testYOLOv8DetectorForwardPass() async throws {
-        let detector = YOLOv8Detector(confidenceThreshold: 0.1, iouThreshold: 0.45)
+        let detector = YOLODetector(confidenceThreshold: 0.1, iouThreshold: 0.45)
         let img = try ImageDataset(width: 128, height: 128, channels: 1, data: [Double](repeating: 0.5, count: 128 * 128))
         let boxes = try await detector.detect(image: img)
         #expect(boxes.count >= 0)
@@ -197,9 +197,9 @@ struct YOLOv8Tests {
         #expect(loader.get("nonexistent.key") == nil)
     }
 
-    @Test("YOLOv8Detector nonMaximumSuppression is class-aware across identical bounding boxes")
+    @Test("YOLODetector nonMaximumSuppression is class-aware across identical bounding boxes")
     func testYOLOv8ClassAwareNMS() async {
-        let detector = YOLOv8Detector(confidenceThreshold: 0.25, iouThreshold: 0.45)
+        let detector = YOLODetector(confidenceThreshold: 0.25, iouThreshold: 0.45)
         let boxA = BoundingBox(xMin: 0, yMin: 0, xMax: 100, yMax: 100, confidence: 0.90, classLabel: "person")
         let boxASameClass = BoundingBox(xMin: 0, yMin: 0, xMax: 100, yMax: 100, confidence: 0.80, classLabel: "person")
         let boxBDiffClass = BoundingBox(xMin: 0, yMin: 0, xMax: 100, yMax: 100, confidence: 0.85, classLabel: "bicycle")
@@ -214,7 +214,7 @@ struct YOLOv8Tests {
         #expect(multiClassFiltered.map(\.classLabel) == ["person", "bicycle"])
     }
 
-    @Test("YOLOv8Detector un-letterboxes non-square 640x360 and 360x640 images to normalized [0, 1] coordinates")
+    @Test("YOLODetector un-letterboxes non-square 640x360 and 360x640 images to normalized [0, 1] coordinates")
     func testYOLOv8NonSquareUnletterboxing() async throws {
         // Configure deterministic P5 weights with distance = 1 * 32 = 32px so padding-only boxes filter out
         // and interior boxes map accurately into [0, 1] original image coordinates.
@@ -232,7 +232,7 @@ struct YOLOv8Tests {
         }
         weights["model.22.cv2.2.2.bias"] = MLXArray(boxBias)
 
-        let detector = YOLOv8Detector(confidenceThreshold: 0.5, iouThreshold: 0.45, classLabels: ["target"])
+        let detector = YOLODetector(confidenceThreshold: 0.5, iouThreshold: 0.45, classLabels: ["target"])
         await detector.loadWeights(YOLOWeightLoader(weights: weights))
 
         // Landscape 640x360 (padX = 0, padY = 140, newW = 640, newH = 360)

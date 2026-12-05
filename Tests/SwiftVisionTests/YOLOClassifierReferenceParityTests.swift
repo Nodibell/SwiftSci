@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import SwiftVision
 
-/// End-to-end parity of `YOLOv8Classifier` on real Ultralytics YOLOv8 or YOLO11 `-cls` weights against Ultralytics' own pipeline.
+/// End-to-end parity of `YOLOClassifier` on real Ultralytics YOLOv8 or YOLO11 `-cls` weights against Ultralytics' own pipeline.
 ///
 /// Enabled only when `SWIFTSCI_YOLO_CLS_REFERENCE_JSON` points to a file produced by
 /// `Benchmarks/Python/yolo_reference.py --task classify`.
@@ -13,7 +13,7 @@ struct YOLOClassifierReferenceParityTests {
         struct Entry: Decodable { let label: String; let probability: Double }
         struct Image: Decodable { let path: String; let top5: [Entry] }
         let onnx: String
-        let size: YOLOv8Size?
+        let size: YOLOSize?
         /// Architecture family of `onnx` (`yolov8` when absent).
         let architecture: YOLOArchitecture?
         let images: [Image]
@@ -23,7 +23,7 @@ struct YOLOClassifierReferenceParityTests {
     func matchesUltralytics() async throws {
         let path = try #require(ProcessInfo.processInfo.environment["SWIFTSCI_YOLO_CLS_REFERENCE_JSON"])
         let reference = try JSONDecoder().decode(Reference.self, from: Data(contentsOf: URL(fileURLWithPath: path)))
-        let classifier = YOLOv8Classifier(scale: .classification(reference.size ?? .n,
+        let classifier = YOLOClassifier(scale: .classification(reference.size ?? .n,
                                                                  architecture: reference.architecture ?? .yolov8))
         try await classifier.loadWeights(contentsOf: URL(fileURLWithPath: reference.onnx))
 

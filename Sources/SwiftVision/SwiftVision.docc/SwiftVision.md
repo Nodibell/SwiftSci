@@ -9,7 +9,7 @@ Computer Vision Neural Inference, Object Detection & Image Datasets.
 ### Key Capabilities
 
 - **Pure-Swift Non-Maximum Suppression**: Native `NonMaximumSuppression.filter` algorithm with `BoundingBox.area`, `BoundingBox.iou(with:)` and `BoundingBoxSIMD.intersectionOverUnion(with:)` for efficient detection filtering.
-- **YOLOv8 and YOLO11 Detection and Classification**: `YOLOv8Detector` and `YOLOv8Classifier` (aliases ``YOLODetector``, ``YOLOClassifier``) for every Ultralytics size (`n`–`x`, ``YOLOv8Scale``, ``YOLOArchitecture``) reproduce Ultralytics outputs on real weights, train natively on MLX with the Ultralytics recipe, evaluate mAP / top-k accuracy, save checkpoints, and export ONNX and Core ML. See <doc:TrainingYOLOModels>.
+- **YOLOv8 and YOLO11 Detection and Classification**: ``YOLODetector`` and ``YOLOClassifier`` (named `YOLOv8Detector` / `YOLOv8Classifier` before 3.17.0) for every Ultralytics size (`n`–`x`, ``YOLOScale``, ``YOLOArchitecture``) reproduce Ultralytics outputs on real weights, train natively on MLX with the Ultralytics recipe, evaluate mAP / top-k accuracy, save checkpoints, and export ONNX and Core ML. See <doc:TrainingYOLOModels>.
 - **YOLOv8-Seg Building Blocks**: a `YOLOSegHead` module (prototype masks at `160x160` for a 640 input) and `YOLOSegHead.decodeMask`. There is no end-to-end segmentation detector or segmentation weight loader.
 - **CLIP Vision-Language Multimodal Projector**: Dual visual and text linear projection layers (`CLIPProjector`) mapping multi-modal embeddings into a shared latent metric space with temperature-scaled cosine similarity logits and zero-shot softmax classification.
 - **ONNX Weight Parsing**: `ONNXWeightReader` native binary Protobuf wire-format parser extracting model weights directly into `[String: MLXArray]` instances.
@@ -24,7 +24,7 @@ Computer Vision Neural Inference, Object Detection & Image Datasets.
 import SwiftVision
 
 // 1. Initialize the YOLOv8n detector and load validated ONNX weights
-let detector = YOLOv8Detector(confidenceThreshold: 0.25, iouThreshold: 0.45)
+let detector = YOLODetector(confidenceThreshold: 0.25, iouThreshold: 0.45)
 try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
 
 // 2. Run GPU-accelerated object detection (boxes normalized to [0, 1])

@@ -17,7 +17,7 @@ public struct NeuralObjectDetector: Sendable {
         /// Utilizes built-in system neural detectors (Apple Vision framework) requiring no external weights.
         case systemVision
         /// Utilizes YOLOv8 deep convolutional forward pass on Apple Silicon (MLX).
-        case yolo(YOLOv8Detector)
+        case yolo(YOLODetector)
     }
 
     /// The active model engine.
@@ -44,7 +44,7 @@ public struct NeuralObjectDetector: Sendable {
 
     /// Creates a NeuralObjectDetector backed by a custom configured YOLOv8 instance.
     /// - Parameter yoloDetector: The YOLOv8 detector instance.
-    public init(yoloDetector: YOLOv8Detector) {
+    public init(yoloDetector: YOLODetector) {
         self.engine = .yolo(yoloDetector)
         self.confidenceThreshold = yoloDetector.confidenceThreshold
         self.iouThreshold = yoloDetector.iouThreshold
@@ -89,7 +89,7 @@ public struct NeuralObjectDetector: Sendable {
             return try await detectWithSystemVision(cgImage: cgImage)
             #else
             // Fallback lightweight detector
-            let detector = YOLOv8Detector(confidenceThreshold: confidenceThreshold, iouThreshold: iouThreshold)
+            let detector = YOLODetector(confidenceThreshold: confidenceThreshold, iouThreshold: iouThreshold)
             return try await detector.detect(image: image)
             #endif
         }
@@ -323,9 +323,9 @@ public struct NeuralObjectDetector: Sendable {
     #endif
 }
 
-// MARK: - YOLOv8Detector File Loading Extensions
+// MARK: - YOLODetector File Loading Extensions
 
-extension YOLOv8Detector {
+extension YOLODetector {
     /// Detects object bounding boxes from an image file at a local filesystem URL.
     public func detect(imageURL: URL) async throws -> [BoundingBox] {
         let dataset = try ImageDataset.load(from: imageURL)
@@ -344,11 +344,11 @@ extension YOLOv8Detector {
 extension NeuralObjectDetector {
     /// Trains a YOLOv8 detector natively on MLX and wraps it in a `NeuralObjectDetector`.
     ///
-    /// Creates a ``YOLOv8Detector`` for `classLabels`, optionally transfers `pretrainedWeights` (`.onnx` or
+    /// Creates a ``YOLODetector`` for `classLabels`, optionally transfers `pretrainedWeights` (`.onnx` or
     /// `.safetensors`; class layers are re-initialized when the class count differs), runs
-    /// ``YOLOv8Detector/train(on:validation:configuration:progress:batchProgress:)``, and returns the trained detector with
-    /// `confidenceThreshold` and `iouThreshold` for inference. Use ``YOLOv8Detector/saveWeights(to:)``,
-    /// ``YOLOv8Detector/exportONNX(to:imageSize:)`` or ``YOLOv8Detector/exportCoreML(to:imageSize:)`` on
+    /// ``YOLODetector/train(on:validation:configuration:progress:batchProgress:)``, and returns the trained detector with
+    /// `confidenceThreshold` and `iouThreshold` for inference. Use ``YOLODetector/saveWeights(to:)``,
+    /// ``YOLODetector/exportONNX(to:imageSize:)`` or ``YOLODetector/exportCoreML(to:imageSize:)`` on
     /// `detector.engine` to keep the result.
     /// - Parameters:
     ///   - scale: Model size, e.g. `.detection(.n)`; must match `pretrainedWeights`.
@@ -366,7 +366,7 @@ extension NeuralObjectDetector {
     /// - Returns: The trained detector and the training report.
     /// - Throws: `VisionError.invalidInput` for invalid weights or settings, `CancellationError`, and decoding errors.
     public static func trainYOLO(
-        scale: YOLOv8Scale = .detection(.n),
+        scale: YOLOScale = .detection(.n),
         classLabels: [String],
         pretrainedWeights: URL? = nil,
         training: [YOLODatasetSample],
@@ -380,7 +380,7 @@ extension NeuralObjectDetector {
         guard !classLabels.isEmpty, Set(classLabels).count == classLabels.count else {
             throw VisionError.invalidInput("classLabels must be non-empty and unique")
         }
-        let yolo = YOLOv8Detector(scale: scale, confidenceThreshold: confidenceThreshold, iouThreshold: iouThreshold,
+        let yolo = YOLODetector(scale: scale, confidenceThreshold: confidenceThreshold, iouThreshold: iouThreshold,
                                   classLabels: classLabels)
         if let pretrainedWeights {
             try await yolo.loadPretrainedWeights(contentsOf: pretrainedWeights)

@@ -334,8 +334,8 @@ public actor UNetSegmentationModel {
 /// YOLOv8 or YOLO11 object detector (any Ultralytics size) running on MLX.
 ///
 /// The architecture follows ``scale``: `.detection(.n)` builds YOLOv8n and `.detection(.n, architecture: .yolo11)`
-/// builds YOLO11n. ``YOLODetector`` is an alias that reads better for YOLO11.
-public actor YOLOv8Detector {
+/// builds YOLO11n. Named `YOLOv8Detector` before 3.17.0; that name is a deprecated alias until 4.0.
+public actor YOLODetector {
     /// The confidence threshold.
     public let confidenceThreshold: Double
     /// The iou threshold.
@@ -357,7 +357,7 @@ public actor YOLOv8Detector {
     /// Category class label names for predictions.
     public let classLabels: [String]
     /// Architecture scale (`n`, `s`, `m`, `l`, `x`).
-    public nonisolated let scale: YOLOv8Scale
+    public nonisolated let scale: YOLOScale
     /// Model name in Ultralytics style, e.g. `YOLOv8n` or `YOLO11s`.
     public nonisolated var modelName: String { scale.displayName }
 
@@ -384,7 +384,7 @@ public actor YOLOv8Detector {
     ///   - imageSize: Square inference size in pixels (default 640); rounded up to a multiple of 32. Use the size the
     ///     model was trained at.
     public init(
-        scale: YOLOv8Scale,
+        scale: YOLOScale,
         confidenceThreshold: Double = 0.25,
         iouThreshold: Double = 0.45,
         classLabels: [String]? = nil,
@@ -444,7 +444,7 @@ public actor YOLOv8Detector {
         var fused: Set<String> = []
         for (name, component) in zip(["backbone", "neck", "head"], components) {
             let current = Dictionary(uniqueKeysWithValues: component.module.parameters().flattened())
-            fused.formUnion(YOLOv8Classifier.fusedBlocks(component.params, current: current).map { "\(name).\($0)" })
+            fused.formUnion(YOLOClassifier.fusedBlocks(component.params, current: current).map { "\(name).\($0)" })
             let known = Self.foldingFusedConvBias(component.params, into: current).filter { current[$0.key] != nil }
             if !known.isEmpty {
                 component.module.update(parameters: NestedDictionary.unflattened(known))
@@ -518,7 +518,7 @@ public actor YOLOv8Detector {
         var fused: Set<String> = []
         for (prefix, component) in zip(["backbone", "neck", "head"], components) {
             let current = Dictionary(uniqueKeysWithValues: component.module.parameters().flattened())
-            fused.formUnion(YOLOv8Classifier.fusedBlocks(component.params, current: current).map { "\(prefix).\($0)" })
+            fused.formUnion(YOLOClassifier.fusedBlocks(component.params, current: current).map { "\(prefix).\($0)" })
             let params = Self.foldingFusedConvBias(component.params, into: current)
             for (key, value) in params.sorted(by: { $0.key < $1.key }) {
                 guard let existing = current[key] else {

@@ -666,7 +666,7 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 7. **Deprecations and leftovers.** 3.x deprecated parameters, duplicated code paths, `TODO` / `FIXME` markers, and test-only workarounds such as long timeouts or skipped tests.
 8. **Model lifecycle consistency.** For every estimator and model family, record how it does training, evaluation, persistence, inference and Core ML export: method names, sync versus `async`, error types, which steps are missing. This decides whether Phase 3 introduces one shared lifecycle.
 
-**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — ✅ done (3 P0, 18 P1, 18 P2); Phase 3 below is finalized from it. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
+**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — ✅ done (3 P0, 18 P1, 17 P2; A-035 withdrawn); Phase 3 below is finalized from it. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
 
 **Input:** [Parallelism audit](../Documentation/Audit/PARALLELISM_AUDIT.md). It covers every estimator's fit and predict paths and compute backends, and proposes a worker-scaling benchmark. Its findings feed items 2, 3 and 6.
 

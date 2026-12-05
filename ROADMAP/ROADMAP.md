@@ -665,6 +665,8 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 
 **Output:** `Documentation/Audit/4.0.0.md`. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
 
+**Input:** [Parallelism audit](../Documentation/Audit/PARALLELISM_AUDIT.md). It covers every estimator's fit and predict paths and compute backends, and proposes a worker-scaling benchmark. Its findings feed items 2, 3 and 6.
+
 #### Phase 1 — Spike
 
 1. Build for `generic/platform=iOS` and the iOS / visionOS simulators; record every compile error.

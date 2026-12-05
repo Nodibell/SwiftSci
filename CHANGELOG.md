@@ -4,6 +4,17 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **Decision tree Core ML probabilities (`SwiftML`)**: `DecisionTreeClassifier.exportCoreML`, `CoreMLExporter.exportBinaryDecisionTreeClassifier`, classification pipelines ending in a decision tree, and the vision decision-tree stage exported one vote for each leaf's majority class, so Core ML reported probability `1` where `predictProbability` returns the leaf's class distribution (for example `0.6` / `0.4`). Leaves now carry their class distribution, equal to `predictProbability` within one ULP. On an exactly tied leaf the export raises SwiftSci's predicted class by one ULP, because Core ML resolves ties toward the highest class index and SwiftSci toward the smallest label; exported labels stay identical. Random forests keep one hard vote per tree, matching their default `.hardVote` probabilities (`PipelineCoreMLExportTests`).
+- **`LinearSVC` diverged on unscaled CPU features (`SwiftML`)**: the CPU solver used a fixed gradient step of `0.1` on the squared hinge loss, which overshoots once features reach magnitudes of about 10. Weights became `inf`/`NaN`, predictions were meaningless, and `save(to:)` and `CalibratedClassifier` failed while encoding them. The solver now estimates the loss curvature `L` and uses the step `1/L` when the requested step would be unstable (`lr·L ≥ 2`); fits with a stable step are unchanged. A fit that still diverges throws `SwiftMLError.trainingFailed`, as the GPU path already did (`LinearSVCTests`).
+
+### Verification
+
+- **Benchmark conformance for 3.16 features**: three new CPU acceptance profiles. `metric-conformance` checks multiclass one-vs-rest ROC-AUC, average precision and ROC curves against exact rationals. `persisted-classification` checks an imputing, scaling decision-tree `ClassificationPipeline` against an exact reference, including fresh-process `PipelineArtifact` and Core ML reloads. `persisted-estimators` checks bit-identical fresh-process reloads of all eight estimators made persistable in 3.16.0. Both fixes above were found by these profiles.
+
 ## [3.16.2] - 2026-12-04
 
 ### Changed behavior

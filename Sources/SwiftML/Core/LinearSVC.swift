@@ -168,6 +168,29 @@ public actor LinearSVC: ClassifierEstimator {
     }
     
     // MARK: - CPU Backend
+
+    /// Upper estimate of the largest eigenvalue of `[X 1]ᵀ[X 1] / n` (the bias column included) by power iteration,
+    /// padded by 10 % because power iteration approaches the eigenvalue from below.
+    static func largestGramEigenvalue(_ flatX: [Double], rows: Int, columns: Int) -> Double {
+        guard rows > 0 else { return 0 }
+        let width = columns + 1
+        var v = [Double](repeating: 1 / Double(width).squareRoot(), count: width)
+        var estimate = 0.0
+        for _ in 0..<64 {
+            var next = [Double](repeating: 0, count: width)
+            for i in 0..<rows {
+                var dot = v[columns]
+                for j in 0..<columns { dot += flatX[i * columns + j] * v[j] }
+                for j in 0..<columns { next[j] += dot * flatX[i * columns + j] }
+                next[columns] += dot
+            }
+            let norm = next.reduce(0) { $0 + $1 * $1 }.squareRoot()
+            guard norm > 0, norm.isFinite else { return norm.isFinite ? 0 : .infinity }
+            estimate = norm / Double(rows)
+            v = next.map { $0 / norm }
+        }
+        return estimate * 1.1
+    }
     
     private func fitCPU(
         features: [[Double]],
@@ -193,11 +216,16 @@ public actor LinearSVC: ClassifierEstimator {
         var w = [Double](repeating: 0.0, count: numFeatures)
         var b = 0.0
         let reg = 1.0 / (C * Double(numSamples))
+        // The squared hinge has curvature up to L = 2 λmax([X 1]ᵀ[X 1] / n) + reg. A step of 2/L or more makes
+        // gradient descent diverge (unscaled features reached inf/NaN weights), so such a step falls back to 1/L.
+        // Steps that were already stable are unchanged.
+        let curvature = 2 * Self.largestGramEigenvalue(flatX, rows: numSamples, columns: numFeatures) + reg
+        let baseLr = lr * curvature >= 2 ? 1 / curvature : lr
 
         flatX.withUnsafeBufferPointer { xBuf in
             let xPtr = xBuf.baseAddress!
             for epoch in 0..<max(0, epochs) {
-                let currentLr = lr / (1.0 + 0.001 * Double(epoch + 1))
+                let currentLr = baseLr / (1.0 + 0.001 * Double(epoch + 1))
                 var gradW = [Double](repeating: 0.0, count: numFeatures)
                 var gradB = 0.0
 
@@ -230,6 +258,9 @@ public actor LinearSVC: ClassifierEstimator {
             }
         }
 
+        guard w.allSatisfy(\.isFinite), b.isFinite else {
+            throw SwiftMLError.trainingFailed("Gradient descent diverged in LinearSVC. Try a lower learning rate.")
+        }
         self.cpuWeights = w
         self.cpuBias = b
         self.weights = MLXArray(w.map { Float($0) }).reshaped([numFeatures, 1])

@@ -1,0 +1,7 @@
+# Device smoke test for 4.0 decision D2 (#125 step 6). Generate with XcodeGen; see README.md.
+name: SmokeHost
+options: { bundleIdPrefix: dev.swiftsci.smoke, deploymentTarget: { iOS: "26.0" } }
+packages: { SwiftSci: { path: "../.." } }
+settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "6.0", CODE_SIGN_STYLE: Automatic, INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES, INFOPLIST_KEY_UILaunchScreen_Generation: YES } }
+targets:
+  SmokeHost: { type: application, platform: iOS, sources: [Smoke], dependencies: [{package: SwiftSci, product: SwiftML}, {package: SwiftSci, product: SwiftVision}] }

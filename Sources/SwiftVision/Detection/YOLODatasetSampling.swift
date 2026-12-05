@@ -63,7 +63,9 @@ extension YOLOAnnotationParser {
     ///   - classLabels: Class names mapping (auto-discovered from `data.yaml` / `dataset.yaml` when empty).
     ///   - maxImages: Optional cap on the number of returned images (`nil` returns all images).
     ///   - seed: Seed for the `maxImages` sample (default `42`).
-    /// - Throws: `VisionError.invalidInput` if the directory is missing or `maxImages` is negative.
+    /// - Throws: `VisionError.invalidInput` if the directory is missing, `maxImages` is negative, or a sampled image's
+    ///   label file cannot be read or has a malformed line (see
+    ///   ``YOLOAnnotationParser/validatedBoxes(text:classLabels:source:)``); the message names the file and line.
     /// - Returns: Samples in deterministic path order.
     public static func parseDatasetSamples(
         imagesDirectory: URL,
@@ -78,6 +80,39 @@ extension YOLOAnnotationParser {
             classLabels: classLabels,
             maxImages: maxImages,
             seed: seed
+        )
+    }
+
+    /// Discovers samples like ``parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)``,
+    /// choosing what happens to images whose label file cannot be read or has a malformed line.
+    ///
+    /// - Parameters:
+    ///   - imagesDirectory: Root folder containing image files.
+    ///   - labelsDirectory: Optional custom directory containing annotation `.txt` files.
+    ///   - classLabels: Class names mapping (auto-discovered from `data.yaml` / `dataset.yaml` when empty).
+    ///   - maxImages: Optional cap on the number of sampled images, applied before labels are read, so skipping can
+    ///     return fewer.
+    ///   - seed: Seed for the `maxImages` sample.
+    ///   - skipMalformedLabels: `true` leaves such images out of the result; they are never returned as background
+    ///     images. `false` throws, as the overload without this parameter does.
+    /// - Throws: `VisionError.invalidInput` if the directory is missing, `maxImages` is negative, or for a malformed
+    ///   label when `skipMalformedLabels` is `false`.
+    /// - Returns: Samples in deterministic path order.
+    public static func parseDatasetSamples(
+        imagesDirectory: URL,
+        labelsDirectory: URL? = nil,
+        classLabels: [String] = [],
+        maxImages: Int? = nil,
+        seed: UInt64 = 42,
+        skipMalformedLabels: Bool
+    ) throws -> [YOLODatasetSample] {
+        try scanDataset(
+            imagesDirectory: imagesDirectory,
+            labelsDirectory: labelsDirectory,
+            classLabels: classLabels,
+            maxImages: maxImages,
+            seed: seed,
+            skipMalformedLabels: skipMalformedLabels
         )
     }
 

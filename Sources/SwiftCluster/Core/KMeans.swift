@@ -1,7 +1,8 @@
-#if os(macOS)
 import Foundation
 import Accelerate
+#if canImport(MLX)
 import MLX
+#endif
 import SwiftPreprocessing
 
 private struct SendablePointer<T>: @unchecked Sendable {
@@ -13,6 +14,8 @@ private struct SendableBufferPointer<T>: @unchecked Sendable {
 }
 
 /// K-Means clustering with CPU (vDSP) and GPU (MLX) backends via hardware routing.
+///
+/// Runs on the CPU everywhere, and on the GPU through MLX where MLX is linked.
 public actor KMeans {
     /// The n clusters.
     public let nClusters: Int
@@ -26,8 +29,14 @@ public actor KMeans {
     /// Device actually used for the last `fit` (after `.auto` resolution).
     public private(set) var resolvedDevice: ExecutionDevice?
 
-    /// Centroids as an MLX array `[nClusters, nFeatures]` (populated by both backends).
+    #if canImport(MLX)
+    /// Centroids of the last GPU fit as an MLX array `[nClusters, nFeatures]`; `nil` after a CPU fit.
+    /// Use ``getCentroids()`` for the centroids of either backend.
     public private(set) var centroids: MLXArray?
+
+    /// Whether ``centroids`` holds a GPU fit (`MLXArray` is not `Sendable`, so tests read this instead).
+    var hasGPUCentroids: Bool { centroids != nil }
+    #endif
 
     /// CPU-side centroid matrix (source of truth after a CPU fit).
     private var cpuCentroids: [[Double]]?
@@ -115,9 +124,11 @@ public actor KMeans {
         )
         resolvedDevice = device
 
+        #if canImport(MLX)
         switch device {
         case .cpu:
             try fitCPU(features: features)
+            self.centroids = nil
         case .gpu, .ane, .auto:
             let X = MLXArray(features.flatMap { $0.map { Float($0) } })
                 .reshaped([numSamples, numFeatures])
@@ -130,10 +141,16 @@ public actor KMeans {
                 Self.runFitGPU(X: X, initialCentroids: initCentsArray, maxIterations: maxIters, tolerance: Float(tol))
             }
             self.centroids = cents
+            cpuCentroids = nil
             cpuCentroids = getCentroids()
         }
+        #else
+        // Without MLX the router resolves every request to the CPU.
+        try fitCPU(features: features)
+        #endif
     }
 
+    #if canImport(MLX)
     /// Fits K-Means on an MLX tensor (forces GPU path after setting MLX device).
     /// - Parameters:
     ///   - X: 2D MLXArray or matrix representing input feature observations.
@@ -186,8 +203,10 @@ public actor KMeans {
             Self.runFitGPU(X: X, initialCentroids: initCentsArray, maxIterations: maxIters, tolerance: Float(tol))
         }
         self.centroids = cents
+        cpuCentroids = nil
         cpuCentroids = getCentroids()
     }
+    #endif
 
     /// Predicts cluster indices for each sample row.
     /// - Parameters:
@@ -196,20 +215,33 @@ public actor KMeans {
     /// - Returns: Predicted zero-based cluster index for each input row.
     public func predict(features: [[Double]]) throws -> [Int] {
         guard !features.isEmpty else { return [] }
+        #if canImport(MLX)
         guard cpuCentroids != nil || self.centroids != nil else {
             throw ClusterError.fittingRequired
         }
         let expectedCols = cpuCentroids?.first?.count ?? self.centroids?.shape[1]
+        #else
+        guard cpuCentroids != nil else { throw ClusterError.fittingRequired }
+        let expectedCols = cpuCentroids?.first?.count
+        #endif
         let numFeatures = try Self.validateFiniteRectangular(features, expectedFeatures: expectedCols)
         if let cpuCentroids, resolvedDevice == .cpu {
             return predictCPU(features: features, centroids: cpuCentroids)
         }
+        #if canImport(MLX)
         let numSamples = features.count
         let X = MLXArray(features.flatMap { $0.map { Float($0) } })
             .reshaped([numSamples, numFeatures])
         let labels = try predict(X: X)
         return labels.asArray(Int32.self).map { Int($0) }
+        #else
+        guard let cpuCentroids else { throw ClusterError.fittingRequired }
+        _ = numFeatures
+        return predictCPU(features: features, centroids: cpuCentroids)
+        #endif
     }
+
+    #if canImport(MLX)
 
     /// Predict.
     /// - Parameters:
@@ -234,11 +266,13 @@ public actor KMeans {
         let dists = sqrt((diff * diff).sum(axis: -1))
         return argMin(dists, axis: -1)
     }
+    #endif
 
     /// Get centroids.
     /// - Returns: A `[[Double]]?` result.
     public func getCentroids() -> [[Double]]? {
         if let cpuCentroids { return cpuCentroids }
+        #if canImport(MLX)
         guard let centroids = centroids else { return nil }
         let flatArray = centroids.asArray(Float.self)
         let numClusters = centroids.shape[0]
@@ -254,9 +288,14 @@ public actor KMeans {
             result.append(row)
         }
         return result
+        #else
+        return nil
+        #endif
     }
 
     // MARK: – GPU (MLX)
+
+    #if canImport(MLX)
 
     private static func runFitGPU(X: MLXArray, initialCentroids: MLXArray, maxIterations: Int, tolerance: Float) -> MLXArray {
         let nClusters = initialCentroids.shape[0]
@@ -290,6 +329,7 @@ public actor KMeans {
 
         return currentCentroids
     }
+    #endif
 
     // MARK: – CPU (vDSP)
 
@@ -511,4 +551,3 @@ public actor KMeans {
         return sampledCentroids
     }
 }
-#endif // os(macOS)

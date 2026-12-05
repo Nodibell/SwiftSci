@@ -1,7 +1,5 @@
-#if os(macOS)
 import Foundation
 import Accelerate
-import MLX
 import SwiftPreprocessing
 @_exported import SwiftDataFrame
 
@@ -282,4 +280,3 @@ public actor PCA {
         RandomizedSVD.svdFlip(u: &u, vt: &vt, uBasedDecision: uBasedDecision)
     }
 }
-#endif

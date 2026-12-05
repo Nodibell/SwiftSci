@@ -1,7 +1,8 @@
-#if os(macOS)
 import Accelerate
 import Foundation
+#if canImport(MLX)
 import MLX
+#endif
 import SwiftDataFrame
 import SwiftPreprocessing
 
@@ -37,6 +38,7 @@ struct PCAFitResult: Sendable {
 enum PCAComputation {
     static func fit<Input: PCANumericInput>(_ input: Input, components k: Int,
                                             solver: SVDSolver, device: ExecutionDevice) throws -> PCAFitResult {
+        #if canImport(MLX)
         if device != .cpu {
             for row in 0..<input.rowCount {
                 for column in 0..<input.columnCount where !Float(input[row, column]).isFinite {
@@ -50,6 +52,7 @@ enum PCAComputation {
                 }
             }
         }
+        #endif
         let randomized: Bool
         switch solver {
         case .full: randomized = false
@@ -137,6 +140,7 @@ enum PCAComputation {
         return (singular, vectors)
     }
 
+    #if canImport(MLX)
     private static func fitGPU(_ input: MLXArray, rows: Int, components k: Int) -> PCAFitResult {
         let means = input.mean(axis: 0)
         let (_, singular, vectors) = svd(input - means, stream: .cpu)
@@ -155,5 +159,5 @@ enum PCAComputation {
                             variance: s.prefix(k).map { $0 * $0 / divisor },
                             totalVariance: s.reduce(0) { $0 + $1 * $1 } / divisor)
     }
+    #endif
 }
-#endif

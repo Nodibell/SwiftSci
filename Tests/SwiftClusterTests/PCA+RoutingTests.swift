@@ -38,7 +38,7 @@ struct PCARoutingTests {
         let devGPU = await pcaGPU.resolvedDevice
         
         #expect(devCPU == .cpu)
-        #expect(devGPU == .gpu)
+        #expect(devGPU == gpuRoute)
         
         let meanCPU = await pcaCPU.mean
         let meanGPU = await pcaGPU.mean

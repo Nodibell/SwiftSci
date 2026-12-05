@@ -19,6 +19,8 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Changed
 
+- **`LinearRegression` solves exactly on every device (Phase 2-B, audit A-085)**: with `device: .gpu` (or `.auto` on 1,000+ rows) it ran 1,000 steps of Float32 gradient descent on the GPU, which stopped short of the solution: on two well-conditioned features its prediction was off by 0.067, on a Mac and on an iPhone. Every fit now solves the least-squares problem exactly with LAPACK in Double first. GPU gradient descent remains the fallback when that is impossible (fewer rows than columns plus one). `resolvedDevice` reports `.cpu` and `solverUsed` reports `.analyticalOLS` for such fits (`LinearRegressionExactSolveTests`).
+- **`SwiftML` works without MLX (Phase 2-B)**: `LinearRegression`, `LogisticRegression`, `LinearSVC`, `LinearSVCOneVsRest`, `OneVsRestClassifier`, their persistence and Core ML export no longer require macOS. Without MLX (iOS and visionOS for now, or the `MLX` trait off), they train and predict on the CPU, `HardwareRouter` resolves every request to `.cpu`, and the MLX-typed members (`weights` / `bias` as `MLXArray`, `predict(X:)`, `predictProbability(X:)`) are not available; the Double accessors (`getWeights()`, `getBias()`, `getWeightsAndBias()`) are.
 - **`SwiftVision` declares its MLX dependency (audit A-080)**: it imported MLX and MLXNN through `SwiftML` without declaring them.
 
 ### Fixed

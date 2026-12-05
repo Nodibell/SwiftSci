@@ -1,13 +1,16 @@
-#if os(macOS)
 import Foundation
+#if canImport(MLX)
 import MLX
+#endif
 import SwiftPreprocessing
 
 private protocol LogisticFeatures: Sendable {
     var count: Int { get }
     var width: Int { get }
     subscript(_ row: Int, _ column: Int) -> Double { get }
+    #if canImport(MLX)
     func withGPUInput<T>(_ operation: (MLXArray) throws -> T) throws -> T
+    #endif
 }
 
 private struct LogisticRows: LogisticFeatures {
@@ -16,6 +19,7 @@ private struct LogisticRows: LogisticFeatures {
     var width: Int { values.first?.count ?? 0 }
     subscript(_ row: Int, _ column: Int) -> Double { values[row][column] }
 
+    #if canImport(MLX)
     func withGPUInput<T>(_ operation: (MLXArray) throws -> T) throws -> T {
         if width == 0 {
             return try operation(MLXArray([Float]()).reshaped([count, 0]))
@@ -23,6 +27,7 @@ private struct LogisticRows: LogisticFeatures {
         return try ScopedGPURead.withMatrix(rows: count, columns: width,
                                             value: { values[$0][$1] }, operation)
     }
+    #endif
 }
 
 private struct LogisticColumns: LogisticFeatures {
@@ -31,16 +36,20 @@ private struct LogisticColumns: LogisticFeatures {
     var width: Int { batch.columnCount }
     subscript(_ row: Int, _ column: Int) -> Double { batch.columns[column].values[row] }
 
+    #if canImport(MLX)
     func withGPUInput<T>(_ operation: (MLXArray) throws -> T) throws -> T {
         try ScopedGPURead.withMatrix(batch: batch, operation)
     }
+    #endif
 }
 
 private struct FittedLogisticState {
     let cpuWeights: [Double]
     let cpuBias: Double
+    #if canImport(MLX)
     let weights: MLXArray
     let bias: MLXArray
+    #endif
     let device: ExecutionDevice
     let featureNames: [String]?
 }
@@ -54,10 +63,12 @@ private struct FittedLogisticState {
 public actor LogisticRegression: ClassifierEstimator {
     private var fitted: FittedLogisticState?
 
+    #if canImport(MLX)
     /// Learned Float parameters for MLX callers. CPU prediction retains Double parameters.
     public var weights: MLXArray? { fitted?.weights }
     /// Learned Float bias for MLX callers.
     public var bias: MLXArray? { fitted?.bias }
+    #endif
     /// The requested device, preserved across fits.
     public let requestedDevice: ExecutionDevice
     /// The device used by the last successful fit or supplied-parameter initialization.
@@ -71,12 +82,16 @@ public actor LogisticRegression: ClassifierEstimator {
     /// Creates a positional model from supplied parameters, without a named feature schema.
     public init(weights: [Double], bias: Double, device: ExecutionDevice = .auto) {
         requestedDevice = device
+        #if canImport(MLX)
         fitted = FittedLogisticState(
             cpuWeights: weights, cpuBias: bias,
             weights: MLXArray(weights.map { Float($0) }).reshaped([weights.count, 1]),
             bias: MLXArray([Float(bias)]),
             device: (device == .auto || device == .cpu) ? .cpu : .gpu,
             featureNames: nil)
+        #else
+        fitted = FittedLogisticState(cpuWeights: weights, cpuBias: bias, device: .cpu, featureNames: nil)
+        #endif
     }
 
     /// Returns learned parameters, retaining Double precision for CPU fits.
@@ -151,6 +166,7 @@ public actor LogisticRegression: ClassifierEstimator {
             featureCount: features.width, requestedDevice: requestedDevice)
         try Task.checkCancellation()
         let candidate: FittedLogisticState
+        #if canImport(MLX)
         switch device {
         case .cpu:
             let result = try fitCPU(features: features, targets: targets,
@@ -171,6 +187,11 @@ public actor LogisticRegression: ClassifierEstimator {
                 }
             }
         }
+        #else
+        _ = device
+        let result = try fitCPU(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
+        candidate = FittedLogisticState(cpuWeights: result.weights, cpuBias: result.bias, device: .cpu, featureNames: names)
+        #endif
         try Task.checkCancellation()
         fitted = candidate
     }
@@ -211,6 +232,7 @@ public actor LogisticRegression: ClassifierEstimator {
         return (w, b)
     }
 
+    #if canImport(MLX)
     private func fitGPU(X: MLXArray, y: MLXArray, learningRate: Float,
                         epochs: Int) throws -> (weights: MLXArray, bias: MLXArray) {
         let yReshaped = y.reshaped([X.shape[0], 1])
@@ -233,6 +255,7 @@ public actor LogisticRegression: ClassifierEstimator {
         }
         return (w, b)
     }
+    #endif
 
     /// Positive-class probabilities for existing internal row-array consumers.
     func binaryPositiveClassProbability(features: [[Double]]) throws -> [Double] {
@@ -259,15 +282,17 @@ public actor LogisticRegression: ClassifierEstimator {
         guard features.width == w.count else {
             throw SwiftMLError.dimensionMismatch(expected: w.count, got: features.width)
         }
-        if fitted.device == .cpu {
-            return (0..<features.count).map { row in
-                var z = 0.0
-                for column in w.indices { z += features[row, column] * w[column] }
-                return sigmoid(z + b)
+        #if canImport(MLX)
+        if fitted.device != .cpu {
+            return try features.withGPUInput { input in
+                try predictProbability(X: input).asArray(Float.self).map { Double($0) }
             }
         }
-        return try features.withGPUInput { input in
-            try predictProbability(X: input).asArray(Float.self).map { Double($0) }
+        #endif
+        return (0..<features.count).map { row in
+            var z = 0.0
+            for column in w.indices { z += features[row, column] * w[column] }
+            return sigmoid(z + b)
         }
     }
 
@@ -282,6 +307,7 @@ public actor LogisticRegression: ClassifierEstimator {
         try binaryPositiveClassProbability(features: features).map { [1 - $0, $0] }
     }
 
+    #if canImport(MLX)
     /// Returns positive-class Float probabilities for a two-dimensional MLX input.
     public func predictProbability(X: MLXArray) throws -> MLXArray {
         guard let fitted else { throw SwiftMLError.modelNotFitted }
@@ -295,6 +321,7 @@ public actor LogisticRegression: ClassifierEstimator {
         }
         return sigmoid(matmul(X, fitted.weights) + fitted.bias)
     }
+    #endif
 
     /// Predicts binary labels using the strict positive-class probability threshold 0.5.
     public func predict(features: [[Double]]) async throws -> [Int] {
@@ -316,14 +343,15 @@ public actor LogisticRegression: ClassifierEstimator {
         try binaryPositiveClassProbability(features: features).map { $0 > Double(threshold) ? 1 : 0 }
     }
 
+    #if canImport(MLX)
     /// Predicts binary labels for MLX input with a strict probability threshold.
     public func predict(X: MLXArray, threshold: Float = 0.5) throws -> MLXArray {
         greater(try predictProbability(X: X), threshold).asType(.int32)
     }
+    #endif
 
     /// Returns learned weights, or nil before the first successful fit.
     public func getWeights() -> [Double]? { fitted?.cpuWeights }
     /// Returns learned bias, or nil before the first successful fit.
     public func getBias() -> Double? { fitted?.cpuBias }
 }
-#endif

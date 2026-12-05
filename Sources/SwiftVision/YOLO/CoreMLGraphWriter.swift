@@ -159,7 +159,7 @@ final class CoreMLGraphWriter: YOLOGraphBuilder {
     }
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
     /// Exports the detector as a Core ML model (`.mlmodel`, iOS 13 / macOS 10.15 and later) with an RGB image input
     /// `image` (`S × S`, letterboxed) and output `output0` `[1, 4 + classes, anchors]`: pixel `xywh` boxes and class
     /// scores, the same layout as ONNX and Ultralytics exports. Apply NMS to the output (for example with
@@ -181,7 +181,7 @@ extension YOLOv8Detector {
     }
 }
 
-extension YOLOv8Classifier {
+extension YOLOClassifier {
     /// Exports the classifier as a Core ML model (`.mlmodel`, iOS 13 / macOS 10.15 and later) with an RGB image input
     /// `image` (resized and center-cropped to the classifier's size) and output `output0` `[1, classes]` softmax
     /// probabilities. Class names are stored in the user-defined metadata (`names`).

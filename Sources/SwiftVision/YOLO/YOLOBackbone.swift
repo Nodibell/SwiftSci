@@ -372,10 +372,10 @@ public class YOLOBackbone: Module {
 
     /// Creates a YOLOv8 or YOLO11 detection backbone for any Ultralytics scale (`n`, `s`, `m`, `l`, `x`).
     ///
-    /// YOLO11 scales (``YOLOv8Scale/detection(_:architecture:)``) use `C3k2` blocks in ``b2``, ``b4``, ``b6``, and
+    /// YOLO11 scales (``YOLOScale/detection(_:architecture:)``) use `C3k2` blocks in ``b2``, ``b4``, ``b6``, and
     /// ``b8`` and add `C2PSA` attention as ``b10``.
     /// - Parameter scale: Depth and width multipliers; outputs have `scale.channels(256)`, `(512)`, `(1024)` channels.
-    public init(scale: YOLOv8Scale) {
+    public init(scale: YOLOScale) {
         let c = scale.channels, r = scale.repeats
         if scale.architecture == .yolo11 {
             let st = YOLO11Stages(scale: scale).stages
@@ -453,7 +453,7 @@ public class YOLOBackbone: Module {
 struct YOLO11Stages {
     let stages: (ConvBlock, ConvBlock, C2fBlock, ConvBlock, C2fBlock, ConvBlock, C2fBlock, ConvBlock, C2fBlock)
 
-    init(scale: YOLOv8Scale) {
+    init(scale: YOLOScale) {
         let c = scale.channels, r = scale.repeats, forced = scale.forcesC3k
         stages = (
             ConvBlock(cIn: 3, cOut: c(64), k: 3, s: 2),

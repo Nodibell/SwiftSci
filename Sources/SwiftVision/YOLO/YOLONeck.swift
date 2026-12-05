@@ -45,7 +45,7 @@ public class YOLONeck: Module {
     ///
     /// YOLO11 scales build `C3k2` blocks (Ultralytics layers 13, 16, 19, 22) in place of `C2f`.
     /// - Parameter scale: Depth and width multipliers matching the backbone.
-    public init(scale: YOLOv8Scale) {
+    public init(scale: YOLOScale) {
         let c = scale.channels, r = scale.repeats
         self.upsample = Upsample(scaleFactor: 2.0, mode: .nearest)
         if scale.architecture == .yolo11 {

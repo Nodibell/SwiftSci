@@ -264,7 +264,7 @@ struct TreeSHAP3140Tests {
             let modelPreds = try await gbdt.predict(features: testInstances)
 
             for weighting in [TreeNodeWeighting.uniformLeaf, TreeNodeWeighting.empiricalCover] {
-                let explainer = TreeSHAP(permutationSeed: 42, weighting: weighting)
+                let explainer = TreeSHAP(weighting: weighting)
 
                 for (rowIdx, instance) in testInstances.enumerated() {
                     let exp = await explainer.explainDetailed(gbdt: gbdt, instance: instance)
@@ -339,13 +339,13 @@ struct TreeSHAP3140Tests {
 
             // Default TreeSHAP is cover-weighted since 3.16.2 (G-070)
             let defaultExplainer = TreeSHAP()
-            let explicitCover = TreeSHAP(permutationSeed: 42, weighting: .empiricalCover)
+            let explicitCover = TreeSHAP(weighting: .empiricalCover)
             let scalarA = await defaultExplainer.explain(decisionTree: dt, instance: probes[0])
             let scalarB = await explicitCover.explain(decisionTree: dt, instance: probes[0])
             #expect(scalarA == scalarB)
 
             for weighting in [TreeNodeWeighting.uniformLeaf, TreeNodeWeighting.empiricalCover] {
-                let explainer = TreeSHAP(permutationSeed: 42, weighting: weighting)
+                let explainer = TreeSHAP(weighting: weighting)
 
                 for (rowIdx, instance) in probes.enumerated() {
                     let allExps = await explainer.explainAllClassesDetailed(decisionTree: dt, instance: instance)
@@ -446,14 +446,14 @@ struct TreeSHAP3140Tests {
 
         // Default scalar explain(randomForest:) is cover-weighted since 3.16.2 (G-070)
         let scalarDefault = await TreeSHAP().explain(randomForest: rf, instance: probes[0])
-        let scalarCover = await TreeSHAP(permutationSeed: 42, weighting: .empiricalCover).explain(randomForest: rf, instance: probes[0])
+        let scalarCover = await TreeSHAP(weighting: .empiricalCover).explain(randomForest: rf, instance: probes[0])
         #expect(scalarDefault == scalarCover)
 
         for mode in [ForestProbabilityMode.hardVote, ForestProbabilityMode.softLeafDistribution] {
             let rfProbs = try await rf.predictProbability(features: probes, mode: mode)
 
             for weighting in [TreeNodeWeighting.uniformLeaf, TreeNodeWeighting.empiricalCover] {
-                let explainer = TreeSHAP(permutationSeed: 42, weighting: weighting)
+                let explainer = TreeSHAP(weighting: weighting)
 
                 for (rowIdx, instance) in probes.enumerated() {
                     let allExps = await explainer.explainAllClassesDetailed(
@@ -600,7 +600,7 @@ struct TreeSHAP3140Tests {
 
         let probe: [Double] = [1.8, 1.1, 0.4, 0.2]
         let probs = try await dt.predictProbability(features: [probe])[0]
-        let explainer = TreeSHAP(permutationSeed: 42, weighting: .empiricalCover)
+        let explainer = TreeSHAP(weighting: .empiricalCover)
         let allExps = await explainer.explainAllClassesDetailed(decisionTree: dt, instance: probe)
         #expect(allExps.count == 3)
         verifyCrossClassBalance(explanations: allExps, numFeatures: 4)
@@ -655,8 +655,8 @@ struct TreeSHAP3140Tests {
         try Data(dtClfJSON.utf8).write(to: dtClfURL)
         let loadedDTClf = try DecisionTreeClassifier.load(from: dtClfURL)
 
-        let coverExplainer = TreeSHAP(permutationSeed: 42, weighting: .empiricalCover)
-        let uniformExplainer = TreeSHAP(permutationSeed: 42, weighting: .uniformLeaf)
+        let coverExplainer = TreeSHAP(weighting: .empiricalCover)
+        let uniformExplainer = TreeSHAP(weighting: .uniformLeaf)
         let probe2D: [Double] = [0.5, 2.0]
 
         let dtCoverExps = await coverExplainer.explainAllClassesDetailed(decisionTree: loadedDTClf, instance: probe2D)

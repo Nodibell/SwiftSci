@@ -2,7 +2,7 @@ import Foundation
 import MLX
 import MLXNN
 
-/// Settings for ``YOLOv8Detector/train(on:validation:configuration:progress:batchProgress:)``.
+/// Settings for ``YOLODetector/train(on:validation:configuration:progress:batchProgress:)``.
 public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
     /// Number of passes over the training set.
     public var epochs: Int
@@ -36,7 +36,7 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
     public var maxDetections: Int
     /// Folder for training checkpoints (`nil`: none): `last.safetensors` after every epoch, `best.safetensors` whenever
     /// the validation fitness improves, and `epoch_<N>.safetensors` every ``checkpointPeriod`` epochs. Checkpoints hold
-    /// the evaluated (EMA) weights and reopen with ``YOLOv8Detector/load(contentsOf:confidenceThreshold:iouThreshold:)``.
+    /// the evaluated (EMA) weights and reopen with ``YOLODetector/load(contentsOf:confidenceThreshold:iouThreshold:)``.
     public var checkpointDirectory: URL?
     /// Also save `epoch_<N>.safetensors` every this many epochs (Ultralytics `save_period`); `nil` saves none.
     public var checkpointPeriod: Int?
@@ -205,7 +205,7 @@ struct YOLODetectionBatch: Sendable {
     }
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
 
     var network: YOLODetectionNetwork { YOLODetectionNetwork(backbone: backbone, neck: neck, head: head) }
 
@@ -602,7 +602,7 @@ extension YOLOv8Detector {
             ].reduce(into: [:]) { result, component in
                 for (key, value) in component.1 { result["\(component.0).\(key)"] = value }
             }
-            return (Self.foldingFusedConvBias(raw, into: current), YOLOv8Classifier.fusedBlocks(raw, current: current))
+            return (Self.foldingFusedConvBias(raw, into: current), YOLOClassifier.fusedBlocks(raw, current: current))
         }
         switch url.pathExtension.lowercased() {
         case "onnx":

@@ -12,37 +12,37 @@ struct YOLOScaleAndClassifierTests {
     }
 
     /// Trainable parameter counts of Ultralytics 8.4 `yolov8{size}.yaml` / `-cls.yaml` models (80 / 1000 classes).
-    static let ultralyticsDetection: [YOLOv8Size: Int] = [
+    static let ultralyticsDetection: [YOLOSize: Int] = [
         .n: 3_157_200, .s: 11_166_560, .m: 25_902_640, .l: 43_691_520, .x: 68_229_648,
     ]
-    static let ultralyticsClassification: [YOLOv8Size: Int] = [
+    static let ultralyticsClassification: [YOLOSize: Int] = [
         .n: 2_719_288, .s: 6_361_736, .m: 17_053_336, .l: 37_480_744, .x: 57_422_840,
     ]
 
-    @Test("Detection networks have exactly the Ultralytics parameter count for every size", arguments: YOLOv8Size.allCases)
-    func detectionParameterCounts(size: YOLOv8Size) {
-        let scale = YOLOv8Scale.detection(size)
+    @Test("Detection networks have exactly the Ultralytics parameter count for every size", arguments: YOLOSize.allCases)
+    func detectionParameterCounts(size: YOLOSize) {
+        let scale = YOLOScale.detection(size)
         let total = parameterCount(YOLOBackbone(scale: scale)) + parameterCount(YOLONeck(scale: scale))
             + parameterCount(YOLOHead(numClasses: 80, inputChannels: [scale.channels(256), scale.channels(512), scale.channels(1024)]))
         #expect(total == Self.ultralyticsDetection[size])
     }
 
-    @Test("Classification networks have exactly the Ultralytics parameter count for every size", arguments: YOLOv8Size.allCases)
-    func classificationParameterCounts(size: YOLOv8Size) {
-        let model = YOLOv8ClassificationModel(scale: .classification(size), numClasses: 1000)
+    @Test("Classification networks have exactly the Ultralytics parameter count for every size", arguments: YOLOSize.allCases)
+    func classificationParameterCounts(size: YOLOSize) {
+        let model = YOLOClassificationModel(scale: .classification(size), numClasses: 1000)
         #expect(parameterCount(model) == Self.ultralyticsClassification[size])
     }
 
     @Test("Scale arithmetic follows Ultralytics make_divisible and depth rounding")
     func scaleArithmetic() {
-        #expect(YOLOv8Scale.detection(.n).channels(1024) == 256)
-        #expect(YOLOv8Scale.detection(.m).channels(1024) == 576)   // min(1024, 768) × 0.75
-        #expect(YOLOv8Scale.detection(.x).channels(1024) == 640)   // min(1024, 512) × 1.25
-        #expect(YOLOv8Scale.classification(.x).channels(1024) == 1280)
-        #expect(YOLOv8Scale.detection(.n).repeats(3) == 1)
-        #expect(YOLOv8Scale.detection(.m).repeats(6) == 4)
-        #expect(YOLOv8Scale.detection(.l).repeats(1) == 1)
-        #expect(YOLOv8Detector(scale: .detection(.s)).scale == .detection(.s))
+        #expect(YOLOScale.detection(.n).channels(1024) == 256)
+        #expect(YOLOScale.detection(.m).channels(1024) == 576)   // min(1024, 768) × 0.75
+        #expect(YOLOScale.detection(.x).channels(1024) == 640)   // min(1024, 512) × 1.25
+        #expect(YOLOScale.classification(.x).channels(1024) == 1280)
+        #expect(YOLOScale.detection(.n).repeats(3) == 1)
+        #expect(YOLOScale.detection(.m).repeats(6) == 4)
+        #expect(YOLOScale.detection(.l).repeats(1) == 1)
+        #expect(YOLODetector(scale: .detection(.s)).scale == .detection(.s))
     }
 
     @Test("Detection head widths follow Ultralytics Detect, including more than 100 classes")
@@ -84,7 +84,7 @@ struct YOLOScaleAndClassifierTests {
 
     @Test("Classifier validated loading rejects weights for another size or class count")
     func classifierValidation() async throws {
-        let small = YOLOv8ClassificationModel(scale: .classification(.s), numClasses: 10)
+        let small = YOLOClassificationModel(scale: .classification(.s), numClasses: 10)
         // Build a checkpoint-shaped dictionary from the `s` model's own (unfused) parameters.
         var specs: [(name: String, values: [Float], shape: [Int])] = []
         for (key, value) in small.parameters().flattened() {
@@ -101,11 +101,11 @@ struct YOLOScaleAndClassifierTests {
         @Sendable func loader() -> YOLOWeightLoader {
             YOLOWeightLoader(weights: Dictionary(uniqueKeysWithValues: frozen.map { ($0.name, MLXArray($0.values, $0.shape)) }))
         }
-        let wrongSize = YOLOv8Classifier(scale: .classification(.n), classLabels: (0..<10).map { "c\($0)" })
+        let wrongSize = YOLOClassifier(scale: .classification(.n), classLabels: (0..<10).map { "c\($0)" })
         await #expect(throws: VisionError.self) { try await wrongSize.loadWeights(validating: loader()) }
-        let wrongClasses = YOLOv8Classifier(scale: .classification(.s), classLabels: ["a", "b"])
+        let wrongClasses = YOLOClassifier(scale: .classification(.s), classLabels: ["a", "b"])
         await #expect(throws: VisionError.self) { try await wrongClasses.loadWeights(validating: loader()) }
-        let matching = YOLOv8Classifier(scale: .classification(.s), classLabels: (0..<10).map { "c\($0)" })
+        let matching = YOLOClassifier(scale: .classification(.s), classLabels: (0..<10).map { "c\($0)" })
         try await matching.loadWeights(validating: loader())
         let image = ImageDataset(width: 40, height: 30, channels: 3, data: [Double](repeating: 0.5, count: 40 * 30 * 3))
         let prediction = try await matching.classify(image: image, topK: 3)

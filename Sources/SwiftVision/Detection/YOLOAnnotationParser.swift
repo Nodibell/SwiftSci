@@ -494,7 +494,10 @@ public enum YOLOAnnotationParser {
     ///   - imagesDirectory: Root folder containing image files.
     ///   - labelsDirectory: Optional custom directory containing annotation `.txt` files.
     ///   - classLabels: Class names mapping.
-    /// - Throws: `VisionError.invalidInput` if directory cannot be read.
+    /// - Throws: `VisionError.invalidInput` if the directory cannot be read, or if a label file cannot be read or
+    ///   has a malformed line (see ``validatedBoxes(text:classLabels:source:)``); the message names the file and
+    ///   line. Use ``parseDataset(imagesDirectory:labelsDirectory:classLabels:skipMalformedLabels:)`` to drop such
+    ///   images instead.
     /// - Returns: List of paired tuples containing the image URL and its ground-truth bounding boxes.
     public static func parseDataset(
         imagesDirectory: URL,
@@ -510,6 +513,86 @@ public enum YOLOAnnotationParser {
         ).map { (imageURL: $0.imageURL, groundTruth: $0.groundTruth) }
     }
 
+    /// Discovers images and labels like ``parseDataset(imagesDirectory:labelsDirectory:classLabels:)``, choosing what
+    /// happens to images whose label file cannot be read or has a malformed line.
+    ///
+    /// - Parameters:
+    ///   - imagesDirectory: Root folder containing image files.
+    ///   - labelsDirectory: Optional custom directory containing annotation `.txt` files.
+    ///   - classLabels: Class names mapping.
+    ///   - skipMalformedLabels: `true` leaves such images out of the result entirely; they are never returned as
+    ///     background images. `false` throws, as the overload without this parameter does.
+    /// - Throws: `VisionError.invalidInput` if the directory cannot be read, or for a malformed label when
+    ///   `skipMalformedLabels` is `false`.
+    /// - Returns: List of paired tuples containing the image URL and its ground-truth bounding boxes.
+    public static func parseDataset(
+        imagesDirectory: URL,
+        labelsDirectory: URL? = nil,
+        classLabels: [String] = [],
+        skipMalformedLabels: Bool
+    ) throws -> [(imageURL: URL, groundTruth: [BoundingBox])] {
+        try scanDataset(
+            imagesDirectory: imagesDirectory,
+            labelsDirectory: labelsDirectory,
+            classLabels: classLabels,
+            maxImages: nil,
+            seed: 0,
+            skipMalformedLabels: skipMalformedLabels
+        ).map { (imageURL: $0.imageURL, groundTruth: $0.groundTruth) }
+    }
+
+    /// Parses a YOLO detection label file and rejects malformed lines instead of skipping them.
+    ///
+    /// Each non-empty line that does not start with `#` must be `class x_center y_center width height`, optionally
+    /// followed by a confidence: 5 or 6 fields. A line is malformed when it has another field count (polygon /
+    /// segmentation labels have more), a value that is not a finite number, a negative class index, a class index
+    /// outside `classLabels` when `classLabels` is not empty, or a center, width or height outside `0…1`. Boxes that
+    /// have zero area after clamping to the image are skipped, as in ``parse(text:imageWidth:imageHeight:classLabels:)``.
+    ///
+    /// - Parameters:
+    ///   - text: Label file contents.
+    ///   - classLabels: Class names in index order; empty accepts any non-negative index as `class_<id>`.
+    ///   - source: Name used in error messages, usually the label file path.
+    /// - Throws: `VisionError.invalidInput` naming `source`, the 1-based line number and the problem.
+    /// - Returns: The boxes, in normalized coordinates.
+    public static func validatedBoxes(text: String, classLabels: [String], source: String) throws -> [BoundingBox] {
+        for (index, line) in text.components(separatedBy: .newlines).enumerated() {
+            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, !trimmed.hasPrefix("#") else { continue }
+            func fail(_ reason: String) -> VisionError {
+                .invalidInput("Malformed YOLO label at \(source):\(index + 1): \(reason) (line: \"\(trimmed)\")")
+            }
+            let parts = trimmed.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+            guard parts.count == 5 || parts.count == 6 else {
+                throw fail(parts.count > 6
+                    ? "\(parts.count) fields; polygon (segmentation) labels are not supported for detection"
+                    : "\(parts.count) fields, expected 5 (class x y w h) or 6 (with confidence)")
+            }
+            guard let classId = Int(parts[0]) else { throw fail("class index \"\(parts[0])\" is not an integer") }
+            guard classId >= 0 else { throw fail("negative class index \(classId)") }
+            if !classLabels.isEmpty, classId >= classLabels.count {
+                throw fail("class index \(classId) is outside the \(classLabels.count) known classes")
+            }
+            let values = parts[1...].map(Double.init)
+            guard values.allSatisfy({ $0?.isFinite == true }) else { throw fail("a coordinate is not a finite number") }
+            guard values.prefix(4).allSatisfy({ (0...1).contains($0!) }) else {
+                throw fail("center, width and height must be normalized to 0…1")
+            }
+        }
+        return parse(text: text, classLabels: classLabels)
+    }
+
+    /// Reads a label file with ``validatedBoxes(text:classLabels:source:)``.
+    static func validatedBoxes(fileURL: URL, classLabels: [String]) throws -> [BoundingBox] {
+        let text: String
+        do {
+            text = try String(contentsOf: fileURL, encoding: .utf8)
+        } catch {
+            throw VisionError.invalidInput("Cannot read YOLO label file \(fileURL.path): \(error.localizedDescription)")
+        }
+        return try validatedBoxes(text: text, classLabels: classLabels, source: fileURL.path)
+    }
+
     /// Shared implementation of ``parseDataset(imagesDirectory:labelsDirectory:classLabels:)`` and
     /// ``parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)``.
     ///
@@ -520,7 +603,8 @@ public enum YOLOAnnotationParser {
         labelsDirectory: URL?,
         classLabels: [String],
         maxImages: Int?,
-        seed: UInt64
+        seed: UInt64,
+        skipMalformedLabels: Bool = false
     ) throws -> [YOLODatasetSample] {
         if let maxImages, maxImages < 0 {
             throw VisionError.invalidInput("maxImages must be non-negative, received \(maxImages).")
@@ -646,15 +730,18 @@ public enum YOLOAnnotationParser {
 
             var groundTruthBoxes: [BoundingBox] = []
             var resolvedLabelURL: URL?
-            for labelURL in candidateLabelURLs {
-                if fileManager.fileExists(atPath: labelURL.path) {
-                    if let boxes = try? parse(fileURL: labelURL, classLabels: resolvedClassLabels) {
-                        groundTruthBoxes = boxes
-                        resolvedLabelURL = labelURL
-                        break
-                    }
+            var malformed = false
+            for labelURL in candidateLabelURLs where fileManager.fileExists(atPath: labelURL.path) {
+                do {
+                    groundTruthBoxes = try validatedBoxes(fileURL: labelURL, classLabels: resolvedClassLabels)
+                    resolvedLabelURL = labelURL
+                } catch {
+                    guard skipMalformedLabels else { throw error }
+                    malformed = true
                 }
+                break
             }
+            if malformed { continue }
 
             results.append(YOLODatasetSample(imageURL: imgURL, labelURL: resolvedLabelURL, groundTruth: groundTruthBoxes))
         }

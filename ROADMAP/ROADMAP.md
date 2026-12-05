@@ -559,7 +559,7 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 
 ---
 
-### Versions 3.8.1 – 3.16.3 *(🟢 Released)*
+### Versions 3.8.1 – 3.17.0 *(🟢 Released)*
 
 These releases are summarized here; the [changelog](../CHANGELOG.md) has the details.
 
@@ -574,6 +574,7 @@ These releases are summarized here; the [changelog](../CHANGELOG.md) has the det
 - **3.16.1**: `YOLOClassificationDataset(directory:)` rejects YOLO detection splits and image-less class folders and crops detection splits into classification datasets (`G-068`); public YOLO model names (`G-069`).
 - **3.16.2**: `TreeSHAP()` defaults to cover weighting, so `baseValue` is the expected training prediction and attributions equal `shap` (`G-070`).
 - **3.16.3**: Core ML decision-tree probabilities and `LinearSVC` divergence fixed, `NPZReader` throws instead of skipping entries, and documentation corrected where it promised more than the code does (Phase 0 audit A-020 – A-022, A-033, A-050, A-051).
+- **3.17.0**: malformed YOLO labels throw instead of becoming background images, `YOLOv8…` types renamed to `YOLO…` with deprecated aliases, and every API that 4.0 removes marked deprecated, with a [Preparing for 4.0](../Documentation/Preparing-for-4.0.md) guide (audit A-011, A-023, A-030, A-037, A-071, A-003).
 
 ### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(✅ Released)*
 
@@ -707,11 +708,11 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 
 Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR per item, in this order; each adds its entries to the migration guide.
 
-1. **Remove 3.x deprecations** (A-070, A-071, A-023): the 14 `@available(*, deprecated)` declarations, including `DataFrameError` / `MLError`, JSON-only `CoreMLExporter.exportLinearModel`, `WiredMemoryTicket` / `WiredMemoryManager`, and the `LLMGenerationOptions` sampling aliases; the TreeSHAP legacy `maxExactFeatures`, `approximationSamples`, `permutationSeed`; `TextPipeline` and `MultinomialNaiveBayes`.
+1. **Remove 3.x deprecations** (A-070, A-071, A-023): the 14 `@available(*, deprecated)` declarations, including `DataFrameError` / `MLError`, JSON-only `CoreMLExporter.exportLinearModel`, `WiredMemoryTicket` / `WiredMemoryManager`, and the `LLMGenerationOptions` sampling aliases; the TreeSHAP legacy `maxExactFeatures`, `approximationSamples`, `permutationSeed`; `TextPipeline` and `MultinomialNaiveBayes`. All of these are deprecated since 3.17.0 at the latest; [Preparing for 4.0](../Documentation/Preparing-for-4.0.md) is the starting point for the migration guide.
 2. **Typed errors instead of crashes** (A-039): typed resource-limit errors (memory, model size, input size), and thrown errors in place of `precondition`s reachable from public input (`SparseMatrix`, `RoPEEmbedding`, `TransformerDecoder`, CSV parsing, `HNSWIndex`).
 3. **Value types for unsynchronized `@unchecked Sendable` classes** (A-038): `LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`, `PlattScaling`, `IsotonicRegression`, `CoxProportionalHazards`, `KDTree`. The remaining `@unchecked` types document what makes them safe, checked in CI.
-4. **Extensible option types** (A-002): option-like public enums (`AutoMLStrategy`, `GBDTLoss`, `AutoARIMACriterion`, `TreeNodeWeighting`, `YOLOv8Size`, and the rest of the audit's list) become structs with static members. Error enums stay enums.
-5. **Honest names** (A-011): `YOLOv8Detector` / `YOLOv8Classifier` / `YOLOv8Scale` / `YOLOv8Size` → `YOLO…`, with deprecated `YOLOv8…` typealiases kept through 4.x.
+4. **Extensible option types** (A-002): option-like public enums (`AutoMLStrategy`, `GBDTLoss`, `AutoARIMACriterion`, `TreeNodeWeighting`, `YOLOSize`, and the rest of the audit's list) become structs with static members. Error enums stay enums.
+5. ✅ **Honest names** (A-011): shipped early in 3.17.0. `YOLOv8Detector` / `YOLOv8Classifier` / `YOLOv8ClassificationModel` / `YOLOv8Scale` / `YOLOv8Size` are now `YOLO…`, with deprecated `YOLOv8…` typealiases kept through 4.x. 4.0 needs no change here.
 6. **No silent results** (A-031, A-032, A-034, A-036): `GroupedDataFrame.agg` / `transform` throw; silhouette becomes `Double?`; silent `try?` paths surface as `nil` or diagnostics.
 7. **One model lifecycle** (A-040, A-003): justified by the audit. `fit` is `async throws` everywhere; `save(to:)` / `load(from:)` for every `SwiftML`, `SwiftForecast` and `SwiftCluster` model; shared `Fittable` / `Persistable` protocols with `CoreMLExportable`; the unused `Estimator` / `Predictor` / `DataTransformer` protocols are removed. YOLO keeps `train` but adopts `save` / `load`. A design note precedes the PR.
 8. **One enum shape on every platform** (A-082).
@@ -721,7 +722,7 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 
 #### Phase 4 — Mobile Features
 
-1. **Camera ingestion**: `CVPixelBuffer` input for `YOLOv8Detector`.
+1. **Camera ingestion**: `CVPixelBuffer` input for `YOLODetector`.
 2. **Resumable training**: resume from a checkpoint with optimizer state, epoch counter, scheduler position and EMA. Per-epoch, best and periodic checkpoints already shipped in 3.15.0 (`G-064`); see audit A-016.
 3. **Core ML export** as the main deployment path.
 4. **YOLO training throughput and memory** (`SwiftVision/YOLO`). Halving activation memory matters on iPhone as much as speed on a Mac. Today's training step:

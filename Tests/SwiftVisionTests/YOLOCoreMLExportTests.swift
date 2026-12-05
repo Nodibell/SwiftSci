@@ -47,7 +47,7 @@ struct YOLOCoreMLExportTests {
     @Test("Classifier Core ML export compiles and matches MLX probabilities", arguments: YOLOArchitecture.allCases)
     func classifier(architecture: YOLOArchitecture) async throws {
         MLXRandom.seed(6)
-        let classifier = YOLOv8Classifier(scale: .classification(.n, architecture: architecture), classLabels: ["a", "b", "c", "d"], imageSize: 64)
+        let classifier = YOLOClassifier(scale: .classification(.n, architecture: architecture), classLabels: ["a", "b", "c", "d"], imageSize: 64)
         await classifier.withModel { randomizeBatchNorm($0) }
         let file = temporaryFile("cls.mlmodel")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -62,7 +62,7 @@ struct YOLOCoreMLExportTests {
     @Test("Detector Core ML export compiles and matches MLX boxes and scores", arguments: YOLOArchitecture.allCases)
     func detector(architecture: YOLOArchitecture) async throws {
         MLXRandom.seed(7)
-        let detector = YOLOv8Detector(scale: .detection(.n, architecture: architecture), classLabels: ["a", "b"])
+        let detector = YOLODetector(scale: .detection(.n, architecture: architecture), classLabels: ["a", "b"])
         await detector.withNetwork { randomizeBatchNorm($0) }
         let file = temporaryFile("det.mlmodel")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -83,7 +83,7 @@ struct YOLOCoreMLExportTests {
     }
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
     /// Decoded pixel `xyxy` boxes and sigmoid scores for an image already at the network size.
     func decodedForTesting(image: ImageDataset) -> ([Float], [Float]) {
         setTraining(false)

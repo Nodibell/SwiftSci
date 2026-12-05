@@ -12,16 +12,16 @@ struct YOLO11ArchitectureTests {
     }
 
     /// Trainable parameter counts of Ultralytics 8.4 `yolo11{size}.yaml` / `yolo11{size}-cls.yaml` (80 / 1000 classes).
-    static let ultralyticsDetection: [YOLOv8Size: Int] = [
+    static let ultralyticsDetection: [YOLOSize: Int] = [
         .n: 2_624_080, .s: 9_458_752, .m: 20_114_688, .l: 25_372_160, .x: 56_966_176,
     ]
-    static let ultralyticsClassification: [YOLOv8Size: Int] = [
+    static let ultralyticsClassification: [YOLOSize: Int] = [
         .n: 2_812_104, .s: 6_724_008, .m: 11_634_216, .l: 14_115_624, .x: 29_637_064,
     ]
 
-    @Test("Detection networks have exactly the Ultralytics parameter count for every size", arguments: YOLOv8Size.allCases)
-    func detectionParameterCounts(size: YOLOv8Size) {
-        let scale = YOLOv8Scale.detection(size, architecture: .yolo11)
+    @Test("Detection networks have exactly the Ultralytics parameter count for every size", arguments: YOLOSize.allCases)
+    func detectionParameterCounts(size: YOLOSize) {
+        let scale = YOLOScale.detection(size, architecture: .yolo11)
         let head = YOLOHead(numClasses: 80, regMax: 16,
                             inputChannels: [scale.channels(256), scale.channels(512), scale.channels(1024)],
                             architecture: .yolo11)
@@ -29,9 +29,9 @@ struct YOLO11ArchitectureTests {
         #expect(total == Self.ultralyticsDetection[size])
     }
 
-    @Test("Classification networks have exactly the Ultralytics parameter count for every size", arguments: YOLOv8Size.allCases)
-    func classificationParameterCounts(size: YOLOv8Size) {
-        let model = YOLOv8ClassificationModel(scale: .classification(size, architecture: .yolo11), numClasses: 1000)
+    @Test("Classification networks have exactly the Ultralytics parameter count for every size", arguments: YOLOSize.allCases)
+    func classificationParameterCounts(size: YOLOSize) {
+        let model = YOLOClassificationModel(scale: .classification(size, architecture: .yolo11), numClasses: 1000)
         #expect(parameterCount(model) == Self.ultralyticsClassification[size])
     }
 
@@ -48,7 +48,7 @@ struct YOLO11ArchitectureTests {
 
     @Test("Detector and classifier forward passes produce the expected shapes")
     func forwardShapes() async throws {
-        let detector = YOLOv8Detector(scale: .detection(.n, architecture: .yolo11), classLabels: ["a", "b", "c"],
+        let detector = YOLODetector(scale: .detection(.n, architecture: .yolo11), classLabels: ["a", "b", "c"],
                                       imageSize: 128)
         let image = ImageDataset(width: 96, height: 64, channels: 3,
                                  data: (0..<(96 * 64 * 3)).map { Double($0 % 251) / 250 })
@@ -91,14 +91,14 @@ struct YOLO11ArchitectureTests {
 
     @Test("Scales encode the architecture and decode older values as YOLOv8")
     func scaleCoding() throws {
-        let scale = YOLOv8Scale.detection(.m, architecture: .yolo11)
+        let scale = YOLOScale.detection(.m, architecture: .yolo11)
         #expect(scale.channels(1024) == 512 && scale.repeats(2) == 1 && scale.forcesC3k)
-        #expect(YOLOv8Scale.detection(.l, architecture: .yolo11).repeats(2) == 2)
-        let decoded = try JSONDecoder().decode(YOLOv8Scale.self, from: JSONEncoder().encode(scale))
+        #expect(YOLOScale.detection(.l, architecture: .yolo11).repeats(2) == 2)
+        let decoded = try JSONDecoder().decode(YOLOScale.self, from: JSONEncoder().encode(scale))
         #expect(decoded == scale)
         let legacy = #"{"size":"s","depthMultiple":0.33,"widthMultiple":0.5,"maxChannels":1024}"#
-        #expect(try JSONDecoder().decode(YOLOv8Scale.self, from: Data(legacy.utf8)) == .detection(.s))
-        #expect(YOLOv8Scale.detection(.n, architecture: .yolov8) == .detection(.n))
+        #expect(try JSONDecoder().decode(YOLOScale.self, from: Data(legacy.utf8)) == .detection(.s))
+        #expect(YOLOScale.detection(.n, architecture: .yolov8) == .detection(.n))
     }
 
     @Test("Checkpoint descriptions recognise YOLO11 layers and resolve m versus l by depth")
@@ -106,8 +106,8 @@ struct YOLO11ArchitectureTests {
         func shapes(_ module: Module, prefix: String = "") -> [String: [Int]] {
             Dictionary(uniqueKeysWithValues: module.parameters().flattened().map { ("\(prefix)\($0.0)", $0.1.shape) })
         }
-        for size in YOLOv8Size.allCases {
-            let scale = YOLOv8Scale.detection(size, architecture: .yolo11)
+        for size in YOLOSize.allCases {
+            let scale = YOLOScale.detection(size, architecture: .yolo11)
             var all = shapes(YOLOBackbone(scale: scale), prefix: "backbone.")
             all["head.cv3_0_2.bias"] = [7]
             all["head.cv3_0_0_dw.conv.weight"] = [scale.channels(256), 3, 3, 1]
@@ -133,7 +133,7 @@ struct YOLO11ArchitectureTests {
     }
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
     /// Shapes of the training outputs for a random `side × side` batch of one.
     func rawShapes(side: Int) -> (distribution: [Int], logits: [Int]) {
         let raw = network.raw(MLXRandom.uniform(0 ..< 1, [1, side, side, 3]))

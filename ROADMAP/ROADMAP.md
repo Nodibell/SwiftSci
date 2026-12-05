@@ -671,6 +671,8 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 
 #### Phase 1 — Spike
 
+**Status:** ✅ [spike report](../Documentation/Design/4.0-Spike.md) done; decisions D1 – D3 approved 2026-12-05. Open: peak memory and GPU smoke test on a physical iPhone. Measured: compile survey on iOS, visionOS and both simulators; MLX on the iOS simulator (does not start); app size; Foundation Models on macOS. Not measured: peak memory and a GPU smoke test on a physical iPhone.
+
 1. Build for `generic/platform=iOS` and the iOS / visionOS simulators; record every compile error.
 2. Check that MLX builds and runs on the iOS simulator.
 3. Measure the app size added by MLX and peak memory on a physical iPhone.
@@ -687,16 +689,18 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 
 #### Phase 2 — Platform Enablement
 
-1. **`Package.swift`**: `platforms: [.macOS(.v26), .iOS(.v26), .visionOS(.v26)]`; extend the MLX dependency condition to `.when(platforms: [.macOS, .iOS, .visionOS])`.
-2. **Replace the 28 whole-file `#if os(macOS)` guards** with `#if canImport(MLX)` plus Accelerate CPU fallbacks:
+1. **`Package.swift`**: `platforms: [.macOS(.v26), .iOS(.v26), .visionOS(.v26)]`. MLX sits behind a default-on package trait `MLX` (`.when(traits: ["MLX"])`, `#if MLX`) instead of a platform condition (spike decision D1). Fix A-080 (`SwiftVision` declares MLX) and A-081 (unguarded `ScopedGPURead`). MLX is enabled on iOS / visionOS only after a device smoke test passes (D2). CI iOS and visionOS build jobs land in the same PR.
+2. **Replace the 27 whole-file `#if os(macOS)` guards** (exact list in audit §6.1) with the `MLX` trait plus Accelerate CPU paths:
    - `SwiftML`: `LinearRegression`, `LogisticRegression`, `LinearSVC`, `Losses`.
-   - `SwiftCluster`: `KMeans`, `PCA`, `TSNE`, `RandomizedSVD`.
-   - `SwiftLLM` core, `SwiftPreprocessing` `HardwareRouter`, `SwiftVision` `CLIPProjector`, `SwiftWorkflow`.
+   - `SwiftCluster`: `KMeans`, `PCA`, `PCAComputation`, `TSNE`, `RandomizedSVD`.
+   - `SwiftLLM` core (format parsers split from MLX array construction, A-061), `SwiftPreprocessing` `HardwareRouter`, `SwiftVision` `CLIPProjector` and `YOLOSegHead`, `SwiftWorkflow` `PCAClassificationWorkflow`.
 
-   The CPU path is the baseline, not a fallback added after MLX works: each module above must build and pass its tests with MLX excluded.
+   The CPU path is the baseline, not a fallback added after MLX works: each module above must build and pass its tests with the `MLX` trait off.
 3. **Memory and thermal awareness in `HardwareRouter`**: `os_proc_available_memory()` and `ProcessInfo.thermalState`.
 4. Mark truly macOS-only APIs with `@available(iOS, unavailable)` / `@available(visionOS, unavailable)`.
 5. Remove the 7 now-redundant `#available(macOS 14/15)` checks.
+
+**Spike decisions (approved 2026-12-05):** D1 MLX behind a package trait; D2 MLX on iOS / visionOS after a device smoke test, CPU baseline regardless; D3 Foundation Models as an opt-in `SwiftAgent` backend in Phase 4. See the [spike report](../Documentation/Design/4.0-Spike.md).
 
 #### Phase 3 — Breaking API Changes
 
@@ -732,6 +736,8 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
    4. **Pipeline**: a prefetch queue of several batches, `asyncEval`, and losses kept on the GPU and read only when progress is reported.
 
    **Acceptance:** a recorded `Float32` baseline (images per second, peak memory) on a named Mac before any change; mAP after fine-tuning within the tolerance of that baseline; seeded determinism tests still pass. The release notes report measured speedups only. The same changes apply to classification training. These changes are additive, so they may ship in a 3.x minor release if they are ready before 4.0.
+
+5. **Foundation Models backend** (spike decision D3): `FoundationModelsLLM` conforming to `LLMModel` under `#if canImport(FoundationModels)`, with a runtime availability check, delta streaming from cumulative snapshots, and context-size reporting (8,192 tokens measured). Native `Tool` / `@Generable` integration comes after 4.0.
 
 **Not in 4.0:** **AutoML hyperparameter search** (typed search spaces, preprocessing search). It gets its own design and does not block the platform release. Phase 3 should leave room for it, for example by making `AutoMLStrategy` extensible, so it can arrive in a 4.x minor release.
 

@@ -673,7 +673,7 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 
 #### Phase 1 — Spike
 
-**Status:** ✅ [spike report](../Documentation/Design/4.0-Spike.md) done; decisions D1 – D3 approved 2026-12-05. Open: peak memory and GPU smoke test on a physical iPhone. Measured: compile survey on iOS, visionOS and both simulators; MLX on the iOS simulator (does not start); app size; Foundation Models on macOS. Not measured: peak memory and a GPU smoke test on a physical iPhone.
+**Status:** ✅ [spike report](../Documentation/Design/4.0-Spike.md) done; decisions D1 – D3 approved 2026-12-05. Measured: compile survey on iOS, visionOS and both simulators; MLX on the iOS simulator (does not start); app size; Foundation Models on macOS. On a physical iPhone 15 Pro (2026-12-05): MLX runs on the GPU, YOLOv8n takes 21.5 ms at 640×640, and the app's peak footprint is 185 MB (spike §2a).
 
 1. Build for `generic/platform=iOS` and the iOS / visionOS simulators; record every compile error.
 2. Check that MLX builds and runs on the iOS simulator.
@@ -691,7 +691,7 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 
 #### Phase 2 — Platform Enablement
 
-1. **`Package.swift`**: `platforms: [.macOS(.v26), .iOS(.v26), .visionOS(.v26)]`. MLX sits behind a default-on package trait `MLX` (`.when(traits: ["MLX"])`, `#if MLX`) instead of a platform condition (spike decision D1). Fix A-080 (`SwiftVision` declares MLX) and A-081 (unguarded `ScopedGPURead`). MLX is enabled on iOS / visionOS only after a device smoke test passes (D2). CI iOS and visionOS build jobs land in the same PR.
+1. ✅ **`Package.swift`** (#130): `platforms: [.macOS(.v26), .iOS(.v26), .visionOS(.v26)]`. MLX sits behind a default-on package trait `MLX` (spike decision D1), linked through `.when(platforms: [.macOS], traits: ["MLX"])` until 2-D; code guards use `#if canImport(MLX)` (see the [execution plan](../Documentation/Design/4.0-ExecutionPlan.md)). CI builds iOS, visionOS and CPU-only macOS on every PR, non-blocking until item 2 is done. Fix A-080 (`SwiftVision` declares MLX) and A-081 (unguarded `ScopedGPURead`). MLX is enabled on iOS / visionOS only after a device smoke test passes (D2). CI iOS and visionOS build jobs land in the same PR.
 2. **Replace the 27 whole-file `#if os(macOS)` guards** (exact list in audit §6.1) with the `MLX` trait plus Accelerate CPU paths:
    - `SwiftML`: `LinearRegression`, `LogisticRegression`, `LinearSVC`, `Losses`.
    - `SwiftCluster`: `KMeans`, `PCA`, `PCAComputation`, `TSNE`, `RandomizedSVD`.

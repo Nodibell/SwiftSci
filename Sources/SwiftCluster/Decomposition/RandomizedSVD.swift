@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Accelerate
 
@@ -336,5 +335,3 @@ public enum RandomizedSVDError: Error {
     /// Raised when matrix has zero rows or zero columns.
     case invalidDimensions(rows: Int, cols: Int)
 }
-
-#endif // os(macOS)

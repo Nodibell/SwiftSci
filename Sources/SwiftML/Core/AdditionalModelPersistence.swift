@@ -256,7 +256,6 @@ public struct LinearSVCModelState: Codable, Sendable, Equatable {
     }
 }
 
-#if os(macOS)
 extension LinearSVC {
     /// Restores a fitted classifier from ``LinearSVCModelState``; it predicts without retraining.
     /// - Parameters:
@@ -295,4 +294,3 @@ extension LinearSVC {
         try LinearSVC(modelState: JSONDecoder().decode(LinearSVCModelState.self, from: Data(contentsOf: url)))
     }
 }
-#endif

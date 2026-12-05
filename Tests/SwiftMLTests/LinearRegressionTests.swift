@@ -31,7 +31,7 @@ struct LinearRegressionTests {
         let model = LinearRegression(weights: [2, -3], bias: 5, device: device)
         let predictions = try await model.predict(features: [[1, 2], [-2, 1]])
         #expect(predictions == [1, -2])
-        #expect(await model.resolvedDevice == ((device == .cpu || device == .auto) ? .cpu : .gpu))
+        #expect(await model.resolvedDevice == ((device == .cpu || device == .auto) ? .cpu : gpuRoute))
     }
 
     @Test("Supplied CPU linear parameters retain Double precision")

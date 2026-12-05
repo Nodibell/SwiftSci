@@ -13,7 +13,7 @@ struct LogisticRegressionTests {
         #expect(probabilities[0] == [0.5, 0.5])
         #expect(abs(probabilities[1][1] - 1 / (1 + exp(-1.0))) < 1e-7)
         #expect(try await model.predict(features: [[1, 1], [-1, 1]]) == [0, 0])
-        #expect(await model.resolvedDevice == ((device == .cpu || device == .auto) ? .cpu : .gpu))
+        #expect(await model.resolvedDevice == ((device == .cpu || device == .auto) ? .cpu : gpuRoute))
     }
 
     @Test("LogisticRegression classification of linearly separable data")

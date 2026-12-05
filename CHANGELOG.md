@@ -4,6 +4,31 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - Unreleased
+
+Integration branch `release/4.0.0`. Every 4.0 change lands here through its own pull request; this section collects their entries, and `release/4.0.0` merges into `main` when 4.0.0 is tagged. Breaking changes are listed under **Breaking** and in the 3.x → 4.0 migration guide.
+
+### Breaking
+
+- **Minimum OS is macOS 26, iOS 26 and visionOS 26 (Phase 2-A)**: `Package.swift` declared macOS 14 only. Apps that support older systems stay on SwiftSci 3.x. Version-specific caveats in the documentation (Float16 Core ML on macOS 15, `MLComputePlan` on macOS 14.4) are removed, because the minimum now covers them.
+
+### Added
+
+- **`MLX` package trait (Phase 2-A, decision D1)**: GPU acceleration through mlx-swift is a default-on trait. With it off, mlx-swift is not compiled at all (`traits: []` on the package dependency, or `swift build --disable-default-traits`). MLX links on macOS only until an on-device smoke test passes (decision D2). The CPU-only build compiles once Phase 2-B – 2-D give every MLX-only type a CPU path.
+- **CI builds for iOS, visionOS and CPU-only macOS (Phase 2-A)**: they report on every pull request now and become required in Phase 2-D.
+
+### Changed
+
+- **`LinearRegression` solves exactly on every device (Phase 2-B, audit A-085)**: with `device: .gpu` (or `.auto` on 1,000+ rows) it ran 1,000 steps of Float32 gradient descent on the GPU, which stopped short of the solution: on two well-conditioned features its prediction was off by 0.067, on a Mac and on an iPhone. Every fit now solves the least-squares problem exactly with LAPACK in Double first. GPU gradient descent remains the fallback when that is impossible (fewer rows than columns plus one). `resolvedDevice` reports `.cpu` and `solverUsed` reports `.analyticalOLS` for such fits (`LinearRegressionExactSolveTests`).
+- **`SwiftML` works without MLX (Phase 2-B)**: `LinearRegression`, `LogisticRegression`, `LinearSVC`, `LinearSVCOneVsRest`, `OneVsRestClassifier`, their persistence and Core ML export no longer require macOS. Without MLX (iOS and visionOS for now, or the `MLX` trait off), they train and predict on the CPU, `HardwareRouter` resolves every request to `.cpu`, and the MLX-typed members (`weights` / `bias` as `MLXArray`, `predict(X:)`, `predictProbability(X:)`) are not available; the Double accessors (`getWeights()`, `getBias()`, `getWeightsAndBias()`) are.
+- **`SwiftCluster` works without MLX (Phase 2-C)**: `KMeans`, `PCA`, `TSNE` and `RandomizedSVD` no longer require macOS. Without MLX they fit on the CPU (`PCA` and `KMeans` already had Accelerate paths; `TSNE` and `RandomizedSVD` never used MLX). `KMeans.centroids` (`MLXArray`) and `KMeans.fit(X:)` / `predict(X:)` exist only where MLX is linked; `getCentroids()` works everywhere.
+- **`SwiftVision` declares its MLX dependency (audit A-080)**: it imported MLX and MLXNN through `SwiftML` without declaring them.
+
+### Fixed
+
+- **`KMeans` refits across backends report the right centroids (Phase 2-C)**: after a CPU fit, a refit on the GPU (`fit(X:)`, or `.auto` on a larger input) kept returning the CPU centroids from `getCentroids()`, because the GPU path copied them through `getCentroids()`, which prefers the stored CPU result. A CPU refit after a GPU fit left the old GPU centroids in `centroids` and in `predict(X:)`. Each fit now clears the other backend's result (`KMeansRefitTests`).
+- **Non-macOS builds no longer fail on `ScopedGPURead` (audit A-081)**, and the benchmark worker and `ExporterTests` no longer call `Process` outside macOS (audit A-083).
+
 ## [3.17.1] - 2026-12-05
 
 Patch release: licensing only. No code or API changes.

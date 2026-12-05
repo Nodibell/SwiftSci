@@ -245,7 +245,6 @@ extension GradientBoostedTreesRegressor: CoreMLExportable {
 
 // MARK: - macOS-only conformances (LinearRegression, LogisticRegression use MLX)
 
-#if os(macOS)
 
 // MARK: - LinearRegression Conformance
 
@@ -413,4 +412,3 @@ extension MLPRegressor: CoreMLExportable {
     }
 }
 
-#endif // os(macOS)

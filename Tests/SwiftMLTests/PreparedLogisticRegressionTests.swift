@@ -356,7 +356,7 @@ struct PreparedLogisticRegressionTests {
                 epochs: 4
             )
 
-            let expectedRoute: ExecutionDevice = requested == .cpu ? .cpu : .gpu
+            let expectedRoute: ExecutionDevice = requested == .cpu ? .cpu : gpuRoute
             #expect(await prepared.resolvedDevice == expectedRoute)
             #expect(await rows.resolvedDevice == expectedRoute)
 
@@ -405,6 +405,8 @@ struct PreparedLogisticRegressionTests {
         }
     }
 
+    // Needs the GPU: the overflow that makes the refit fail happens in Float32.
+    #if canImport(MLX)
     @Test("Failed automatic GPU refit keeps the previous CPU model and schema")
     func failedRouteChangePreservesState() async throws {
         let batch = try independentLogisticBatch()
@@ -428,4 +430,5 @@ struct PreparedLogisticRegressionTests {
         #expect(after.weights == parameters.weights && after.bias == parameters.bias)
         #expect(try await model.predictProbability(features: batch) == original)
     }
+    #endif
 }

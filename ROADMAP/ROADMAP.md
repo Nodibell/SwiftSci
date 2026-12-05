@@ -632,7 +632,7 @@ Peak memory measured against `3.14.0` on AC power with `Benchmarks/LLMMemory`; s
 
 **Gate:** Phases 0 and 1 end in written decisions. No Phase 2 code starts until the audit and the spike report exist and the product layout (below) is decided.
 
-**Execution plan:** [4.0 Execution Plan](../Documentation/Design/4.0-ExecutionPlan.md) — PR sequence, branches (`main` for Phases 0 – 1, `release/4.0` for code) and per-PR gates.
+**Execution plan:** [4.0 Execution Plan](../Documentation/Design/4.0-ExecutionPlan.md) — PR sequence, branches (every 4.0 PR targets the `release/4.0.0` integration branch; `main` keeps 3.x) and per-PR gates.
 
 #### ✅ Prerequisites
 

@@ -10,11 +10,20 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Breaking
 
+- **Minimum OS is macOS 26, iOS 26 and visionOS 26 (Phase 2-A)**: `Package.swift` declared macOS 14 only. Apps that support older systems stay on SwiftSci 3.x. Version-specific caveats in the documentation (Float16 Core ML on macOS 15, `MLComputePlan` on macOS 14.4) are removed, because the minimum now covers them.
+
 ### Added
+
+- **`MLX` package trait (Phase 2-A, decision D1)**: GPU acceleration through mlx-swift is a default-on trait. With it off, mlx-swift is not compiled at all (`traits: []` on the package dependency, or `swift build --disable-default-traits`). MLX links on macOS only until an on-device smoke test passes (decision D2). The CPU-only build compiles once Phase 2-B – 2-D give every MLX-only type a CPU path.
+- **CI builds for iOS, visionOS and CPU-only macOS (Phase 2-A)**: they report on every pull request now and become required in Phase 2-D.
 
 ### Changed
 
+- **`SwiftVision` declares its MLX dependency (audit A-080)**: it imported MLX and MLXNN through `SwiftML` without declaring them.
+
 ### Fixed
+
+- **Non-macOS builds no longer fail on `ScopedGPURead` (audit A-081)**, and the benchmark worker and `ExporterTests` no longer call `Process` outside macOS (audit A-083).
 
 ## [3.17.0] - 2026-12-05
 

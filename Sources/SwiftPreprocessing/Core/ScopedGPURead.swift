@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import SwiftDataFrame
 import Metal
@@ -76,3 +77,4 @@ package enum ScopedGPURead {
         }
     }
 }
+#endif

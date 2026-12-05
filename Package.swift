@@ -10,10 +10,13 @@ let globalCSettings: [CSetting] = [
     .define("ACCELERATE_NEW_LAPACK")
 ]
 
+/// Where MLX is linked: macOS with the `MLX` trait on. iOS and visionOS join after the device smoke test (D2).
+let mlxCondition: TargetDependencyCondition? = .when(platforms: [.macOS], traits: ["MLX"])
+
 let package = Package(
     name: "SwiftSci",
     platforms: [
-        .macOS(.v14),
+        .macOS(.v26), .iOS(.v26), .visionOS(.v26),
     ],
     products: [
         .library(name: "SwiftDataFrame",     targets: ["SwiftDataFrame"]),
@@ -33,6 +36,13 @@ let package = Package(
         .library(name: "SwiftWorkflow",      targets: ["SwiftWorkflow"]),
         .executable(name: "swiftsci",        targets: ["SwiftSciCLI"]),
         .executable(name: "ScientificWorkflow", targets: ["ScientificWorkflow"]),
+    ],
+    // MLX (Apple Silicon GPU) is behind a default-on trait (4.0 decision D1). Disable it with
+    // `traits: []` on the package dependency, or `--disable-default-traits` on the command line, for a CPU-only build.
+    // Until an on-device smoke test passes (decision D2), MLX links on macOS only; iOS and visionOS use the CPU path.
+    traits: [
+        .trait(name: "MLX", description: "Apple Silicon GPU acceleration through mlx-swift (macOS)."),
+        .default(enabledTraits: ["MLX"]),
     ],
     dependencies: [
         .package(
@@ -111,7 +121,7 @@ let package = Package(
                 "SwiftDataFrame",
                 "SwiftStats",
                 .product(name: "MLX", package: "mlx-swift",
-                         condition: .when(platforms: [.macOS])),
+                         condition: mlxCondition),
             ],
             path: "Sources/SwiftPreprocessing",
             resources: [
@@ -138,9 +148,9 @@ let package = Package(
                 "SwiftDataFrame",
                 "SwiftPreprocessing",
                 .product(name: "MLX",   package: "mlx-swift",
-                         condition: .when(platforms: [.macOS])),
+                         condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift",
-                         condition: .when(platforms: [.macOS])),
+                         condition: mlxCondition),
             ],
             path: "Sources/SwiftML",
             resources: [
@@ -169,7 +179,7 @@ let package = Package(
                 "SwiftStats",
                 "SwiftPreprocessing",
                 .product(name: "MLX", package: "mlx-swift",
-                         condition: .when(platforms: [.macOS])),
+                         condition: mlxCondition),
             ],
             path: "Sources/SwiftCluster",
             resources: [
@@ -266,9 +276,9 @@ let package = Package(
             dependencies: [
                 "SwiftNLP",
                 .product(name: "MLX",   package: "mlx-swift",
-                         condition: .when(platforms: [.macOS])),
+                         condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift",
-                         condition: .when(platforms: [.macOS])),
+                         condition: mlxCondition),
             ],
             path: "Sources/SwiftLLM",
             // Reference copy only: QuantizedLinear compiles the kernel from its inline source at runtime.
@@ -339,6 +349,8 @@ let package = Package(
             dependencies: [
                 "SwiftDataFrame",
                 "SwiftML",
+                .product(name: "MLX",   package: "mlx-swift", condition: mlxCondition),
+                .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition),
             ],
             path: "Sources/SwiftVision",
             resources: [
@@ -442,8 +454,8 @@ let package = Package(
         .executableTarget(
             name: "SwiftSciBenchmarkWorker",
             dependencies: ["SwiftSciBenchmarkSupport", "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftOptimize", "SwiftNLP", "SwiftDatabase", "SwiftAgent", "SwiftVision", "SwiftML", "SwiftCluster", "SwiftForecast", "SwiftExplain", "SwiftLLM", "SwiftWorkflow",
-                .product(name: "MLX", package: "mlx-swift"),
-                .product(name: "MLXNN", package: "mlx-swift")],
+                .product(name: "MLX", package: "mlx-swift", condition: mlxCondition),
+                .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition)],
             path: "Benchmarks/Worker",
             cSettings: globalCSettings,
             swiftSettings: globalSwiftSettings

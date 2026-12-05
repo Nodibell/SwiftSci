@@ -13,11 +13,11 @@ import suite_cli  # noqa: E402
 
 
 class UnifiedBenchCLITests(unittest.TestCase):
-    def test_catalog_covers_all_28_profiles_and_trials(self):
+    def test_catalog_covers_all_31_profiles_and_trials(self):
         catalog = suite_cli.build_catalog(ROOT)
         std = catalog["standardized"]
-        self.assertEqual(std["profiles_count"], 28)
-        self.assertEqual(len(std["tiers"]["cpu"]), 16)
+        self.assertEqual(std["profiles_count"], 31)
+        self.assertEqual(len(std["tiers"]["cpu"]), 19)
         self.assertEqual(len(std["tiers"]["apple"]), 4)
         self.assertEqual(len(std["tiers"]["sweep"]), 8)
         self.assertEqual(catalog["scientific_validation"]["workloads_count"], 39)
@@ -37,7 +37,7 @@ class UnifiedBenchCLITests(unittest.TestCase):
         )
         self.assertEqual(list_proc.returncode, 0, msg=list_proc.stderr)
         listed = json.loads(list_proc.stdout)
-        self.assertEqual(listed["standardized"]["profiles_count"], 28)
+        self.assertEqual(listed["standardized"]["profiles_count"], 31)
 
         doc_proc = subprocess.run(
             [sys.executable, str(bench), "doctor", "--json"],

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "tier": "cpu",
-  "coverage_sha256": "7cfba08bd0f27de30a7c366e58ab4db8081bd74be27eec5e15aa4893db748fe3",
+  "coverage_sha256": "dbbdfa54f376ea4c8899663c69fa98d5b4922aeda05fd282528fa5c900309f9d",
   "entries": [
     {
       "profile": "numerical-binary64",

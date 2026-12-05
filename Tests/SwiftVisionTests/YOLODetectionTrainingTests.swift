@@ -126,7 +126,7 @@ struct YOLODetectionTrainingTests {
         #expect(train.count == 16 && train.allSatisfy { !$0.groundTruth.isEmpty })
 
         MLXRandom.seed(0)
-        let detector = YOLOv8Detector(scale: .detection(.n), classLabels: ["square"])
+        let detector = YOLODetector(scale: .detection(.n), classLabels: ["square"])
         var configuration = YOLODetectionTrainingConfiguration(epochs: 3, batchSize: 4, imageSize: 64, workers: 4)
         configuration.augmentation.closeMosaicEpochs = 1
         let epochs = LockedDetectionReports()
@@ -137,18 +137,18 @@ struct YOLODetectionTrainingTests {
 
         let file = root.appendingPathComponent("det.safetensors")
         try await detector.saveWeights(to: file)
-        let reloaded = YOLOv8Detector(scale: .detection(.n), classLabels: ["square"])
+        let reloaded = YOLODetector(scale: .detection(.n), classLabels: ["square"])
         try await reloaded.loadSafeTensorsWeights(contentsOf: file)
         let a = try await detector.evaluate(on: val, imageSize: 64), b = try await reloaded.evaluate(on: val, imageSize: 64)
         #expect(a == b)
 
-        let three = YOLOv8Detector(scale: .detection(.n), classLabels: ["a", "b", "c"])
+        let three = YOLODetector(scale: .detection(.n), classLabels: ["a", "b", "c"])
         let transfer = try await three.loadPretrainedWeights(contentsOf: file)
         #expect(transfer.reinitialized.allSatisfy { $0.hasPrefix("head.cv3_") && ($0.hasSuffix("_2.weight") || $0.hasSuffix("_2.bias")) })
         #expect(transfer.reinitialized.count == 6)
         #expect(YOLODetectionNetwork(backbone: YOLOBackbone(), neck: YOLONeck(), head: YOLOHead(numClasses: 1))
                     .trainableParameters().flattened().allSatisfy { !$0.0.hasSuffix("dflProj") })
-        let small = YOLOv8Detector(scale: .detection(.s), classLabels: ["square"])
+        let small = YOLODetector(scale: .detection(.s), classLabels: ["square"])
         await #expect(throws: VisionError.self) { try await small.loadPretrainedWeights(contentsOf: file) }
         await #expect(throws: VisionError.self) { try await three.loadSafeTensorsWeights(contentsOf: file) }
     }
@@ -178,13 +178,13 @@ struct YOLODetectionTrainingTests {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-wide-\(UUID().uuidString).safetensors")
         defer { try? FileManager.default.removeItem(at: file) }
         // An 80-class COCO head has an 80-wide class branch; a 1-class head built from YAML would be 64 wide.
-        let wide = YOLOv8Detector(scale: .detection(.n), classLabels: ["car"])
+        let wide = YOLODetector(scale: .detection(.n), classLabels: ["car"])
         await wide.withNetwork { $0.head.rebuildClassBranch(hiddenWidth: 80) }
         try await wide.saveWeights(to: file)
-        let fresh = YOLOv8Detector(scale: .detection(.n), classLabels: ["car"])
+        let fresh = YOLODetector(scale: .detection(.n), classLabels: ["car"])
         try await fresh.loadWeights(contentsOf: file)
         #expect(await fresh.classBranchWidthForTesting == 80)
-        let two = YOLOv8Detector(scale: .detection(.n), classLabels: ["car", "bus"])
+        let two = YOLODetector(scale: .detection(.n), classLabels: ["car", "bus"])
         let transfer = try await two.loadPretrainedWeights(contentsOf: file)
         #expect(await two.classBranchWidthForTesting == 80)
         #expect(transfer.reinitialized.count == 6)
@@ -198,6 +198,6 @@ final class LockedDetectionReports: @unchecked Sendable {
     var values: [YOLODetectionEpochReport] { lock.withLock { items } }
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
     var classBranchWidthForTesting: Int { head.classBranchWidth }
 }

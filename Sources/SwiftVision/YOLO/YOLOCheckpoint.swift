@@ -3,22 +3,22 @@ import MLX
 
 /// What a YOLOv8 or YOLO11 checkpoint describes: task, architecture, model size, class names and input size.
 ///
-/// Read it with ``read(contentsOf:)`` before creating a model, or let ``YOLOv8Detector/load(contentsOf:confidenceThreshold:iouThreshold:)``
-/// and ``YOLOv8Classifier/load(contentsOf:)`` do it. Supported files: Ultralytics ONNX exports, SafeTensors written by
+/// Read it with ``read(contentsOf:)`` before creating a model, or let ``YOLODetector/load(contentsOf:confidenceThreshold:iouThreshold:)``
+/// and ``YOLOClassifier/load(contentsOf:)`` do it. Supported files: Ultralytics ONNX exports, SafeTensors written by
 /// `saveWeights(to:)`, and Ultralytics state dicts converted with `Benchmarks/Python/yolo_checkpoint_to_safetensors.py`.
 public struct YOLOCheckpointInfo: Sendable, Equatable {
     /// Model task.
     public enum Task: String, Sendable, Equatable {
-        /// Object detection (`YOLOv8Detector`).
+        /// Object detection (`YOLODetector`).
         case detect
-        /// Image classification (`YOLOv8Classifier`).
+        /// Image classification (`YOLOClassifier`).
         case classify
     }
 
     /// Model task.
     public let task: Task
     /// Model size, inferred from the width of the first convolution.
-    public let size: YOLOv8Size
+    public let size: YOLOSize
     /// Class names in output order: from the file's metadata when present, otherwise `class_<i>` placeholders.
     public let classLabels: [String]
     /// Square input size recorded in the file's metadata (`imgsz`), or `nil` when the file does not record one.
@@ -27,12 +27,12 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
     public let architecture: YOLOArchitecture
 
     /// Creates a YOLOv8 description.
-    public init(task: Task, size: YOLOv8Size, classLabels: [String], imageSize: Int?) {
+    public init(task: Task, size: YOLOSize, classLabels: [String], imageSize: Int?) {
         self.init(task: task, size: size, classLabels: classLabels, imageSize: imageSize, architecture: .yolov8)
     }
 
     /// Creates a description.
-    public init(task: Task, size: YOLOv8Size, classLabels: [String], imageSize: Int?, architecture: YOLOArchitecture) {
+    public init(task: Task, size: YOLOSize, classLabels: [String], imageSize: Int?, architecture: YOLOArchitecture) {
         self.task = task
         self.size = size
         self.classLabels = classLabels
@@ -40,9 +40,9 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
         self.architecture = architecture
     }
 
-    /// Scale to build the model with: ``YOLOv8Scale/detection(_:architecture:)`` or
-    /// ``YOLOv8Scale/classification(_:architecture:)``.
-    public var scale: YOLOv8Scale {
+    /// Scale to build the model with: ``YOLOScale/detection(_:architecture:)`` or
+    /// ``YOLOScale/classification(_:architecture:)``.
+    public var scale: YOLOScale {
         task == .detect ? .detection(size, architecture: architecture) : .classification(size, architecture: architecture)
     }
 
@@ -84,8 +84,8 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
         let headIndex = architecture == .yolo11 ? 23 : 22, classifyIndex = architecture == .yolo11 ? 10 : 9
         let task: Task
         switch metadata["format"] ?? metadata["task"] {
-        case YOLOv8Detector.checkpointFormat, "detect": task = .detect
-        case YOLOv8Classifier.checkpointFormat, "classify": task = .classify
+        case YOLODetector.checkpointFormat, "detect": task = .detect
+        case YOLOClassifier.checkpointFormat, "classify": task = .classify
         default:
             if shapes.keys.contains(where: { $0.hasPrefix("model.\(headIndex).") || $0.hasPrefix("head.cv3_") }) {
                 task = .detect
@@ -95,16 +95,16 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
                 throw VisionError.invalidInput("Not a YOLOv8 or YOLO11 detection or classification checkpoint")
             }
         }
-        let size: YOLOv8Size
-        if let recorded = metadata["size"].flatMap(YOLOv8Size.init(rawValue:)) {
+        let size: YOLOSize
+        if let recorded = metadata["size"].flatMap(YOLOSize.init(rawValue:)) {
             size = recorded
         } else {
             guard let width = ["model.0.conv.weight", "backbone.b0.conv.weight", "b0.conv.weight"].lazy
                 .compactMap({ shapes[$0]?.first }).first else {
                 throw VisionError.invalidInput("Cannot infer the YOLO size: the first convolution is missing")
             }
-            let candidates = YOLOv8Size.allCases.filter {
-                YOLOv8Scale.detection($0, architecture: architecture).channels(64) == width
+            let candidates = YOLOSize.allCases.filter {
+                YOLOScale.detection($0, architecture: architecture).channels(64) == width
             }
             // YOLO11m and YOLO11l share widths; l repeats every C3k2 twice (`model.2.m.1`).
             let deeper = shapes.keys.contains { $0.hasPrefix("model.2.m.1.") || $0.contains("b2.bottleneckList.1.") }
@@ -134,7 +134,7 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
     }
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
     /// Creates a detector configured from a checkpoint (model size, class names, inference size) and loads its
     /// weights, so the file is all you need to reopen a trained or exported model.
     /// - Parameters:
@@ -144,12 +144,12 @@ extension YOLOv8Detector {
     /// - Returns: The ready detector; ``imageSize`` is the checkpoint's recorded size, or 640.
     /// - Throws: `VisionError.invalidInput` if the file is not a YOLOv8 detection checkpoint or fails validation.
     public static func load(contentsOf url: URL, confidenceThreshold: Double = 0.25,
-                            iouThreshold: Double = 0.45) async throws -> YOLOv8Detector {
+                            iouThreshold: Double = 0.45) async throws -> YOLODetector {
         let info = try YOLOCheckpointInfo.read(contentsOf: url)
         guard info.task == .detect else {
-            throw VisionError.invalidInput("\(url.lastPathComponent) is a classification checkpoint; use YOLOv8Classifier.load(contentsOf:)")
+            throw VisionError.invalidInput("\(url.lastPathComponent) is a classification checkpoint; use YOLOClassifier.load(contentsOf:)")
         }
-        let detector = YOLOv8Detector(scale: info.scale, confidenceThreshold: confidenceThreshold,
+        let detector = YOLODetector(scale: info.scale, confidenceThreshold: confidenceThreshold,
                                       iouThreshold: iouThreshold, classLabels: info.classLabels,
                                       imageSize: info.imageSize ?? 640)
         try await detector.loadWeights(contentsOf: url)
@@ -157,17 +157,17 @@ extension YOLOv8Detector {
     }
 }
 
-extension YOLOv8Classifier {
+extension YOLOClassifier {
     /// Creates a classifier configured from a checkpoint (model size, class names, input size) and loads its weights.
     /// - Parameter url: `.onnx` or `.safetensors` checkpoint.
     /// - Returns: The ready classifier; its input size is the checkpoint's recorded size, or 224.
     /// - Throws: `VisionError.invalidInput` if the file is not a YOLOv8 classification checkpoint or fails validation.
-    public static func load(contentsOf url: URL) async throws -> YOLOv8Classifier {
+    public static func load(contentsOf url: URL) async throws -> YOLOClassifier {
         let info = try YOLOCheckpointInfo.read(contentsOf: url)
         guard info.task == .classify else {
-            throw VisionError.invalidInput("\(url.lastPathComponent) is a detection checkpoint; use YOLOv8Detector.load(contentsOf:)")
+            throw VisionError.invalidInput("\(url.lastPathComponent) is a detection checkpoint; use YOLODetector.load(contentsOf:)")
         }
-        let classifier = YOLOv8Classifier(scale: info.scale, classLabels: info.classLabels,
+        let classifier = YOLOClassifier(scale: info.scale, classLabels: info.classLabels,
                                           imageSize: info.imageSize ?? 224)
         try await classifier.loadWeights(contentsOf: url)
         return classifier

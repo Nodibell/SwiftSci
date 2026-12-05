@@ -54,21 +54,33 @@ public enum TreeNodeWeighting: Sendable, Codable, Equatable {
 public struct TreeSHAP: Sendable {
 
     /// Legacy exact coalition threshold retained for source compatibility (`O(T*L*D^2)` solves all finite trees exactly).
+    @available(*, deprecated, message: "Unused: path-dependent TreeSHAP is exact for every finite tree. Removed in 4.0.")
     public static let maxExactFeatures = 12
     /// Legacy Monte Carlo permutation sample count retained for source compatibility (`O(T*L*D^2)` requires zero sampling).
+    @available(*, deprecated, message: "Unused: path-dependent TreeSHAP does not sample. Removed in 4.0.")
     public static let approximationSamples = 2048
     /// Legacy permutation seed retained for source compatibility (`O(T*L*D^2)` is exact and deterministic).
-    public let permutationSeed: UInt64
+    @available(*, deprecated, message: "Unused: TreeSHAP is exact and deterministic. Removed in 4.0.")
+    public var permutationSeed: UInt64 { legacyPermutationSeed }
+    private let legacyPermutationSeed: UInt64
     /// Leaf weighting strategy used when computing conditional expectations along unconditioned branches.
     public let weighting: TreeNodeWeighting
 
     /// Creates a new TreeSHAP explainer instance.
+    /// - Parameter weighting: Leaf weighting strategy used during marginalization (default
+    ///   ``TreeNodeWeighting/empiricalCover``, which falls back to uniform leaf weights for trees without `cover`).
+    public init(weighting: TreeNodeWeighting = .empiricalCover) {
+        self.legacyPermutationSeed = 42
+        self.weighting = weighting
+    }
+
+    /// Creates a TreeSHAP explainer; `permutationSeed` has no effect.
     /// - Parameters:
-    ///   - permutationSeed: Legacy seed parameter retained for source compatibility (default `42`).
-    ///   - weighting: Leaf weighting strategy used during marginalization (default ``TreeNodeWeighting/empiricalCover``,
-    ///     which falls back to uniform leaf weights for trees without `cover`).
-    public init(permutationSeed: UInt64 = 42, weighting: TreeNodeWeighting = .empiricalCover) {
-        self.permutationSeed = permutationSeed
+    ///   - permutationSeed: Legacy seed parameter retained for source compatibility.
+    ///   - weighting: Leaf weighting strategy used during marginalization.
+    @available(*, deprecated, renamed: "init(weighting:)", message: "permutationSeed has no effect: TreeSHAP is exact. Removed in 4.0.")
+    public init(permutationSeed: UInt64, weighting: TreeNodeWeighting = .empiricalCover) {
+        self.legacyPermutationSeed = permutationSeed
         self.weighting = weighting
     }
 

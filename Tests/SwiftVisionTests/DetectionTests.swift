@@ -458,7 +458,7 @@ struct DetectionTests {
 
     @Test("NeuralObjectDetector(yoloDetector:) preserves custom confidence and IoU thresholds")
     func testNeuralObjectDetectorPreservesYOLOThresholds() {
-        let yolo = YOLOv8Detector(confidenceThreshold: 0.73, iouThreshold: 0.31)
+        let yolo = YOLODetector(confidenceThreshold: 0.73, iouThreshold: 0.31)
         let detector = NeuralObjectDetector(yoloDetector: yolo)
         #expect(abs(detector.confidenceThreshold - 0.73) < 1e-9)
         #expect(abs(detector.iouThreshold - 0.31) < 1e-9)
@@ -480,7 +480,7 @@ struct DetectionTests {
         }
         weights["model.22.cv2.2.2.bias"] = MLXArray(boxBias)
 
-        let yolo = YOLOv8Detector(confidenceThreshold: 0.5, iouThreshold: 0.45, classLabels: ["target"])
+        let yolo = YOLODetector(confidenceThreshold: 0.5, iouThreshold: 0.45, classLabels: ["target"])
         await yolo.loadWeights(YOLOWeightLoader(weights: weights))
         let detector = NeuralObjectDetector(yoloDetector: yolo)
 

@@ -41,12 +41,18 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
     ///
     /// Class names are the subdirectory names sorted alphabetically; files are sorted by path. Every class
     /// subdirectory must contain at least one image (searched recursively), as torchvision's `ImageFolder` requires.
-    /// - Throws: `VisionError.invalidInput` if the directory has no class subdirectories, if a class subdirectory has
+    /// - Throws: `VisionError.invalidInput` if the directory cannot be read (the message carries the file-system
+    ///   reason), has no class subdirectories, if a class subdirectory has
     ///   no images, or if the directory is a YOLO detection split (`images/` and `labels/`) rather than an image folder.
     public init(directory: URL) throws {
         let fm = FileManager.default
-        let entries = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
-                                                   options: [.skipsHiddenFiles])) ?? []
+        let entries: [URL]
+        do {
+            entries = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
+                                                 options: [.skipsHiddenFiles])
+        } catch {
+            throw VisionError.invalidInput("Cannot read \(directory.path): \(error.localizedDescription)")
+        }
         let classDirs = entries.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         guard !classDirs.isEmpty else {
@@ -56,7 +62,7 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
         if Set(names) == ["images", "labels"] {
             throw VisionError.invalidInput(
                 "\(directory.path) is a YOLO detection split (images/ and labels/), not a classification image folder "
-                + "(<class name>/<image>). Train a YOLOv8Detector on [YOLODatasetSample], or crop the labeled boxes into class "
+                + "(<class name>/<image>). Train a YOLODetector on [YOLODatasetSample], or crop the labeled boxes into class "
                 + "folders with YOLOClassificationDataset(croppingDetectionSamples:into:).")
         }
         var samples: [Sample] = []
@@ -78,7 +84,7 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
     }
 }
 
-/// Settings for ``YOLOv8Classifier/train(on:validation:configuration:progress:batchProgress:)``.
+/// Settings for ``YOLOClassifier/train(on:validation:configuration:progress:batchProgress:)``.
 public struct YOLOClassificationTrainingConfiguration: Sendable, Equatable, Codable {
     /// Number of passes over the training set.
     public var epochs: Int
@@ -102,7 +108,7 @@ public struct YOLOClassificationTrainingConfiguration: Sendable, Equatable, Coda
     public var mlxCacheLimit: Int?
     /// Folder for training checkpoints (`nil`: none): `last.safetensors` after every epoch, `best.safetensors` whenever
     /// the validation fitness improves, and `epoch_<N>.safetensors` every ``checkpointPeriod`` epochs. Checkpoints hold
-    /// the evaluated (EMA) weights and reopen with ``YOLOv8Classifier/load(contentsOf:)``.
+    /// the evaluated (EMA) weights and reopen with ``YOLOClassifier/load(contentsOf:)``.
     public var checkpointDirectory: URL?
     /// Also save `epoch_<N>.safetensors` every this many epochs (Ultralytics `save_period`); `nil` saves none.
     public var checkpointPeriod: Int?
@@ -218,7 +224,7 @@ struct YOLOClassificationBatch: Sendable {
     }
 }
 
-extension YOLOv8Classifier {
+extension YOLOClassifier {
 
     /// Computes loss and top-1/top-5 accuracy on a labeled dataset with validation preprocessing.
     ///
@@ -313,7 +319,7 @@ extension YOLOv8Classifier {
         let optimizer = YOLOOptimizer(kind: resolved.kind)
         let ema = settings.exponentialMovingAverage
             ? YOLOModelEMA(parameters: Dictionary(uniqueKeysWithValues: model.parameters().flattened())) : nil
-        let lossAndGradient = valueAndGrad(model: model) { (m: YOLOv8ClassificationModel, x: MLXArray, y: MLXArray) -> MLXArray in
+        let lossAndGradient = valueAndGrad(model: model) { (m: YOLOClassificationModel, x: MLXArray, y: MLXArray) -> MLXArray in
             crossEntropy(logits: m(x), targets: y, reduction: .mean)
         }
 

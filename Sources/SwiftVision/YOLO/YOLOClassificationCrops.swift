@@ -8,7 +8,7 @@ extension YOLOClassificationDataset {
     ///
     /// Each ground-truth box becomes one PNG at `<outputDirectory>/<class name>/<image name>-<image index>-<box index>.png`,
     /// cut from the original image without resampling. Images without boxes are skipped. Use it to train a
-    /// ``YOLOv8Classifier`` on objects annotated for detection, for example faces labeled by expression:
+    /// ``YOLOClassifier`` on objects annotated for detection, for example faces labeled by expression:
     ///
     /// ```swift
     /// let samples = try YOLOAnnotationParser.parseDatasetSamples(imagesDirectory: root.appendingPathComponent("images/train"),

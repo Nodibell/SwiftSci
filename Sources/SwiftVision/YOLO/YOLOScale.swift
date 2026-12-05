@@ -1,7 +1,7 @@
 import Foundation
 
 /// YOLOv8 model size, matching the Ultralytics `n`, `s`, `m`, `l`, and `x` variants.
-public enum YOLOv8Size: String, CaseIterable, Sendable, Codable {
+public enum YOLOSize: String, CaseIterable, Sendable, Codable {
     /// Nano.
     case n
     /// Small.
@@ -14,7 +14,7 @@ public enum YOLOv8Size: String, CaseIterable, Sendable, Codable {
     case x
 }
 
-/// Ultralytics architecture family of a ``YOLOv8Scale``.
+/// Ultralytics architecture family of a ``YOLOScale``.
 public enum YOLOArchitecture: String, CaseIterable, Sendable, Codable {
     /// YOLOv8: `C2f` blocks, `SPPF`, and a detection head at layer 22.
     case yolov8
@@ -27,9 +27,9 @@ public enum YOLOArchitecture: String, CaseIterable, Sendable, Codable {
 ///
 /// Channel counts follow Ultralytics: `ceil(min(c, maxChannels) × widthMultiple / 8) × 8`. Block repeats follow
 /// `max(round(n × depthMultiple), 1)` for blocks whose base repeat count is greater than one.
-public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
+public struct YOLOScale: Sendable, Equatable, Hashable, Codable {
     /// Variant size.
-    public let size: YOLOv8Size
+    public let size: YOLOSize
     /// Multiplier applied to block repeat counts.
     public let depthMultiple: Double
     /// Multiplier applied to channel counts.
@@ -45,7 +45,7 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     ///   - depthMultiple: Multiplier applied to block repeat counts.
     ///   - widthMultiple: Multiplier applied to channel counts.
     ///   - maxChannels: Upper bound on base channel counts before the width multiplier.
-    public init(size: YOLOv8Size, depthMultiple: Double, widthMultiple: Double, maxChannels: Int) {
+    public init(size: YOLOSize, depthMultiple: Double, widthMultiple: Double, maxChannels: Int) {
         self.size = size
         self.depthMultiple = depthMultiple
         self.widthMultiple = widthMultiple
@@ -60,7 +60,7 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     ///   - widthMultiple: Multiplier applied to channel counts.
     ///   - maxChannels: Upper bound on base channel counts before the width multiplier.
     ///   - architecture: Architecture family.
-    public init(size: YOLOv8Size, depthMultiple: Double, widthMultiple: Double, maxChannels: Int,
+    public init(size: YOLOSize, depthMultiple: Double, widthMultiple: Double, maxChannels: Int,
                 architecture: YOLOArchitecture) {
         self.size = size
         self.depthMultiple = depthMultiple
@@ -76,7 +76,7 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     /// Decodes a scale; values written before YOLO11 support carry no architecture and decode as YOLOv8.
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        self.size = try c.decode(YOLOv8Size.self, forKey: .size)
+        self.size = try c.decode(YOLOSize.self, forKey: .size)
         self.depthMultiple = try c.decode(Double.self, forKey: .depthMultiple)
         self.widthMultiple = try c.decode(Double.self, forKey: .widthMultiple)
         self.maxChannels = try c.decode(Int.self, forKey: .maxChannels)
@@ -84,13 +84,13 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     }
 
     /// Detection scales from Ultralytics `yolov8.yaml`.
-    public static func detection(_ size: YOLOv8Size) -> YOLOv8Scale {
+    public static func detection(_ size: YOLOSize) -> YOLOScale {
         switch size {
-        case .n: return YOLOv8Scale(size: .n, depthMultiple: 0.33, widthMultiple: 0.25, maxChannels: 1024)
-        case .s: return YOLOv8Scale(size: .s, depthMultiple: 0.33, widthMultiple: 0.50, maxChannels: 1024)
-        case .m: return YOLOv8Scale(size: .m, depthMultiple: 0.67, widthMultiple: 0.75, maxChannels: 768)
-        case .l: return YOLOv8Scale(size: .l, depthMultiple: 1.00, widthMultiple: 1.00, maxChannels: 512)
-        case .x: return YOLOv8Scale(size: .x, depthMultiple: 1.00, widthMultiple: 1.25, maxChannels: 512)
+        case .n: return YOLOScale(size: .n, depthMultiple: 0.33, widthMultiple: 0.25, maxChannels: 1024)
+        case .s: return YOLOScale(size: .s, depthMultiple: 0.33, widthMultiple: 0.50, maxChannels: 1024)
+        case .m: return YOLOScale(size: .m, depthMultiple: 0.67, widthMultiple: 0.75, maxChannels: 768)
+        case .l: return YOLOScale(size: .l, depthMultiple: 1.00, widthMultiple: 1.00, maxChannels: 512)
+        case .x: return YOLOScale(size: .x, depthMultiple: 1.00, widthMultiple: 1.25, maxChannels: 512)
         }
     }
 
@@ -98,7 +98,7 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     /// - Parameters:
     ///   - size: Model size.
     ///   - architecture: Architecture family.
-    public static func detection(_ size: YOLOv8Size, architecture: YOLOArchitecture) -> YOLOv8Scale {
+    public static func detection(_ size: YOLOSize, architecture: YOLOArchitecture) -> YOLOScale {
         switch architecture {
         case .yolov8: return detection(size)
         case .yolo11: return yolo11(size)
@@ -109,7 +109,7 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     /// - Parameters:
     ///   - size: Model size.
     ///   - architecture: Architecture family.
-    public static func classification(_ size: YOLOv8Size, architecture: YOLOArchitecture) -> YOLOv8Scale {
+    public static func classification(_ size: YOLOSize, architecture: YOLOArchitecture) -> YOLOScale {
         switch architecture {
         case .yolov8: return classification(size)
         case .yolo11: return yolo11(size)
@@ -117,7 +117,7 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     }
 
     /// YOLO11 scales (`[depth, width, maxChannels]`), shared by `yolo11.yaml` and `yolo11-cls.yaml`.
-    private static func yolo11(_ size: YOLOv8Size) -> YOLOv8Scale {
+    private static func yolo11(_ size: YOLOSize) -> YOLOScale {
         let (depth, width, maxChannels): (Double, Double, Int) = switch size {
         case .n: (0.50, 0.25, 1024)
         case .s: (0.50, 0.50, 1024)
@@ -125,7 +125,7 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
         case .l: (1.00, 1.00, 512)
         case .x: (1.00, 1.50, 512)
         }
-        return YOLOv8Scale(size: size, depthMultiple: depth, widthMultiple: width, maxChannels: maxChannels,
+        return YOLOScale(size: size, depthMultiple: depth, widthMultiple: width, maxChannels: maxChannels,
                            architecture: .yolo11)
     }
 
@@ -141,13 +141,13 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     /// Architecture family and size, e.g. `YOLOv8n` or `YOLO11s`.
     ///
     /// Detection and classification models of the same family and size share a name here; use
-    /// ``YOLOv8Classifier/modelName`` or ``YOLOCheckpointInfo/modelName`` for the `-cls` suffix.
+    /// ``YOLOClassifier/modelName`` or ``YOLOCheckpointInfo/modelName`` for the `-cls` suffix.
     public var displayName: String { (architecture == .yolo11 ? "YOLO11" : "YOLOv8") + size.rawValue }
 
     /// Classification scales from Ultralytics `yolov8-cls.yaml`.
-    public static func classification(_ size: YOLOv8Size) -> YOLOv8Scale {
-        let detection = YOLOv8Scale.detection(size)
-        return YOLOv8Scale(size: size, depthMultiple: detection.depthMultiple,
+    public static func classification(_ size: YOLOSize) -> YOLOScale {
+        let detection = YOLOScale.detection(size)
+        return YOLOScale(size: size, depthMultiple: detection.depthMultiple,
                            widthMultiple: detection.widthMultiple, maxChannels: 1024)
     }
 
@@ -163,8 +163,24 @@ public struct YOLOv8Scale: Sendable, Equatable, Hashable, Codable {
     }
 }
 
-/// Version-neutral name for ``YOLOv8Detector``, which runs YOLOv8 and YOLO11 detection models.
-public typealias YOLODetector = YOLOv8Detector
+// MARK: - 3.x names (removed in 4.0)
 
-/// Version-neutral name for ``YOLOv8Classifier``, which runs YOLOv8 and YOLO11 classification models.
-public typealias YOLOClassifier = YOLOv8Classifier
+/// The 3.x name of ``YOLODetector``. Removed in 4.0.
+@available(*, deprecated, renamed: "YOLODetector", message: "Renamed in 3.17.0: the detector also runs YOLO11. Removed in 4.0.")
+public typealias YOLOv8Detector = YOLODetector
+
+/// The 3.x name of ``YOLOClassifier``. Removed in 4.0.
+@available(*, deprecated, renamed: "YOLOClassifier", message: "Renamed in 3.17.0: the classifier also runs YOLO11. Removed in 4.0.")
+public typealias YOLOv8Classifier = YOLOClassifier
+
+/// The 3.x name of ``YOLOClassificationModel``. Removed in 4.0.
+@available(*, deprecated, renamed: "YOLOClassificationModel", message: "Renamed in 3.17.0. Removed in 4.0.")
+public typealias YOLOv8ClassificationModel = YOLOClassificationModel
+
+/// The 3.x name of ``YOLOScale``. Removed in 4.0.
+@available(*, deprecated, renamed: "YOLOScale", message: "Renamed in 3.17.0: scales cover YOLOv8 and YOLO11. Removed in 4.0.")
+public typealias YOLOv8Scale = YOLOScale
+
+/// The 3.x name of ``YOLOSize``. Removed in 4.0.
+@available(*, deprecated, renamed: "YOLOSize", message: "Renamed in 3.17.0: sizes cover YOLOv8 and YOLO11. Removed in 4.0.")
+public typealias YOLOv8Size = YOLOSize

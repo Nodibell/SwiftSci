@@ -1,0 +1,65 @@
+# Preparing for SwiftSci 4.0
+
+SwiftSci 4.0 raises the minimum OS to macOS 26, iOS 26 and visionOS 26 and removes or changes the APIs listed
+below. It is still in development. The plan is in the [roadmap](../ROADMAP/ROADMAP.md) (version 4.0.0, Phase 3), and
+the full migration guide ships with 4.0.
+
+3.17.0 marks everything that 4.0 removes or renames as deprecated, so the compiler points at each call site. Code
+that builds on 3.17.0 **without deprecation warnings** needs only the changes in [Breaking changes without a
+deprecation](#breaking-changes-without-a-deprecation) to build on 4.0.
+
+## Fix these deprecation warnings first
+
+### Deprecated in 3.17.0
+
+| Deprecated | Use instead |
+| --- | --- |
+| `YOLOv8Detector`, `YOLOv8Classifier`, `YOLOv8ClassificationModel`, `YOLOv8Scale`, `YOLOv8Size` | `YOLODetector`, `YOLOClassifier`, `YOLOClassificationModel`, `YOLOScale`, `YOLOSize`. The new names are the types themselves; the old names are typealiases. 4.0 keeps the aliases, still deprecated, through 4.x. |
+| `MultinomialNaiveBayes` | `NaiveBayesClassifier` |
+| `TreeSHAP(permutationSeed:weighting:)` | `TreeSHAP(weighting:)`. The seed has had no effect since 3.15.0. |
+| `TreeSHAP.permutationSeed`, `TreeSHAP.maxExactFeatures`, `TreeSHAP.approximationSamples` | Nothing. TreeSHAP is exact and deterministic. |
+| `Predictor`, `Estimator`, `DataTransformer` | `ClassifierEstimator` or `RegressorEstimator` today. 4.0 replaces both with one model lifecycle (see below). |
+
+### Deprecated earlier, removed in 4.0
+
+- `TextPipeline`: use `NaiveBayesClassifier`.
+- `DataFrameError` and `MLError`: use `SwiftMLError`.
+- `CoreMLExporter.exportLinearModel` and `CoreMLModelSpec` (JSON-only export): use `model.exportCoreML()` or
+  `CoreMLExporter.exportBinaryLinearModel`.
+- `ZeroShotImageClassifier`: use `VisionImageClassifier`.
+- `AutoARIMA.maxIterations` and the initializer that takes it: use `maxCandidates`.
+- `WiredMemoryTicket` and `WiredMemoryManager`: use `MemoryReservation` / `MemoryBudget` for byte admission, or
+  MLX's own types for wired-memory limits.
+- `LLMGenerationOptions.temperature`, `topP`, `topK` and `repetitionPenalty`: use the same fields on `sampling`.
+
+## Breaking changes without a deprecation
+
+Swift cannot deprecate these changes ahead of time, so 3.17.0 cannot warn about them. Each one lands in its own 4.0
+pull request together with its migration-guide entry.
+
+- **Platforms.** Minimum macOS 26, iOS 26 and visionOS 26. MLX-backed modules move behind the default-on `MLX`
+  package trait; on iOS and visionOS the CPU path is the baseline.
+- **Errors instead of crashes.** `precondition`s that public input can reach (`SparseMatrix`, `RoPEEmbedding`,
+  `TransformerDecoder`, CSV parsing, `HNSWIndex`) become thrown errors, so these calls gain `try`.
+- **Value types.** `LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`,
+  `PlattScaling`, `IsotonicRegression`, `CoxProportionalHazards` and `KDTree` become structs with `mutating fit`, like
+  `StandardScaler`. Store them in `var`. Code that shares one instance by reference must pass the fitted value instead.
+- **Extensible options.** Option-like enums such as `AutoMLStrategy`, `GBDTLoss`, `AutoARIMACriterion`,
+  `TreeNodeWeighting` and `YOLOSize` become structs with static members. `.member` syntax keeps working; an exhaustive
+  `switch` over them needs a `default` case. Error enums stay enums.
+- **No silent results.** `GroupedDataFrame.agg` and `transform` become `throws`. The clustering silhouette score
+  becomes `Double?` (`nil` when it cannot be computed; today it is `0.0`). Other paths that turn errors into `0`,
+  empty strings or skipped features return `nil` or report a diagnostic.
+- **One model lifecycle.** `fit` is `async throws` everywhere. `SwiftML`, `SwiftForecast` and `SwiftCluster` models
+  get `save(to:)` / `load(from:)` through shared `Fittable` / `Persistable` protocols. Calls to a synchronous `fit`
+  gain `try await`.
+- **One enum shape on every platform.** `TrainedVisionClassifier` no longer has a case that exists only on macOS.
+- **File access.** Readers and writers use security-scoped access for sandboxed apps.
+
+## Behavior changes already in 3.x
+
+These shipped as fixes in 3.x and stay the same in 4.0:
+
+- 3.17.0: scanning a YOLO dataset (`parseDataset`, `parseDatasetSamples`) throws on a malformed label line and names
+  the file and line. Pass `skipMalformedLabels: true` to leave such images out instead.
+- 3.16.3: `NPZReader` throws on an entry it cannot read instead of leaving it out.

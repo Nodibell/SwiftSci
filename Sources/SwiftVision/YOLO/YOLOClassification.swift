@@ -25,7 +25,7 @@ public final class YOLOClassificationHead: Module, UnaryLayer {
 
 /// YOLOv8 or YOLO11 classification network (`yolov8{n,s,m,l,x}-cls`, `yolo11{n,s,m,l,x}-cls`): the detection
 /// backbone stages 0–8 (YOLO11 adds `C2PSA` attention as ``b9``) and a `Classify` head.
-public final class YOLOv8ClassificationModel: Module, UnaryLayer {
+public final class YOLOClassificationModel: Module, UnaryLayer {
     @ModuleInfo public var b0: ConvBlock
     @ModuleInfo public var b1: ConvBlock
     @ModuleInfo public var b2: C2fBlock
@@ -47,7 +47,7 @@ public final class YOLOv8ClassificationModel: Module, UnaryLayer {
     /// - Parameters:
     ///   - scale: Architecture scale, e.g. `.classification(.n)` or `.classification(.n, architecture: .yolo11)`.
     ///   - numClasses: Number of output classes.
-    public init(scale: YOLOv8Scale, numClasses: Int) {
+    public init(scale: YOLOScale, numClasses: Int) {
         let c = scale.channels, r = scale.repeats
         self.numClasses = numClasses
         self.headIndex = scale.classificationHeadIndex
@@ -145,7 +145,7 @@ public struct YOLOClassificationPreprocessor: Sendable {
     }
 }
 
-/// Outcome of ``YOLOv8Classifier/loadPretrainedWeights(contentsOf:)``.
+/// Outcome of ``YOLOClassifier/loadPretrainedWeights(contentsOf:)``.
 public struct YOLOWeightTransfer: Sendable, Equatable {
     /// Number of tensors copied from the checkpoint.
     public let transferred: Int
@@ -155,17 +155,17 @@ public struct YOLOWeightTransfer: Sendable, Equatable {
 
 /// YOLOv8 or YOLO11 image classifier (`yolov8{n,s,m,l,x}-cls`, `yolo11{n,s,m,l,x}-cls`) running on MLX.
 ///
-/// The architecture follows ``scale``. ``YOLOClassifier`` is an alias that reads better for YOLO11.
-public actor YOLOv8Classifier {
+/// The architecture follows ``scale``. Named `YOLOv8Classifier` before 3.17.0; that name is a deprecated alias until 4.0.
+public actor YOLOClassifier {
     /// Architecture scale.
-    public nonisolated let scale: YOLOv8Scale
+    public nonisolated let scale: YOLOScale
     /// Model name in Ultralytics style with the classification suffix, e.g. `YOLOv8n-cls` or `YOLO11s-cls`.
     public nonisolated var modelName: String { scale.displayName + "-cls" }
     /// Class names in output order. Updated from ONNX metadata when the loaded model provides them.
     public private(set) var classLabels: [String]
     /// Preprocessing applied by ``classify(image:topK:)``.
     public nonisolated let preprocessor: YOLOClassificationPreprocessor
-    let model: YOLOv8ClassificationModel
+    let model: YOLOClassificationModel
 
     /// Creates a classifier.
     /// - Parameters:
@@ -174,13 +174,13 @@ public actor YOLOv8Classifier {
     ///     with `names` metadata are loaded.
     ///   - numClasses: Output size when `classLabels` is `nil` (default 1000, the ImageNet head).
     ///   - imageSize: Input side length (default 224).
-    public init(scale: YOLOv8Scale = .classification(.n), classLabels: [String]? = nil, numClasses: Int = 1000,
+    public init(scale: YOLOScale = .classification(.n), classLabels: [String]? = nil, numClasses: Int = 1000,
                 imageSize: Int = 224) {
         let labels = classLabels ?? (0..<numClasses).map { "class_\($0)" }
         self.scale = scale
         self.classLabels = labels
         self.preprocessor = YOLOClassificationPreprocessor(size: imageSize)
-        self.model = YOLOv8ClassificationModel(scale: scale, numClasses: labels.count)
+        self.model = YOLOClassificationModel(scale: scale, numClasses: labels.count)
         model.train(false)
     }
 
@@ -259,7 +259,7 @@ public actor YOLOv8Classifier {
     public func loadWeights(validating loader: YOLOWeightLoader) throws {
         let current = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
         let raw = model.weightParameters(from: loader)
-        try apply(YOLOv8Detector.foldingFusedConvBias(raw, into: current), strict: true)
+        try apply(YOLODetector.foldingFusedConvBias(raw, into: current), strict: true)
         fusedBatchNormBlocks = Self.fusedBlocks(raw, current: current)
     }
 
@@ -271,7 +271,7 @@ public actor YOLOv8Classifier {
         let current = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
         func mapped(_ weights: [String: MLXArray]) -> ([String: MLXArray], Set<String>) {
             let raw = model.weightParameters(from: YOLOWeightLoader(weights: weights))
-            return (YOLOv8Detector.foldingFusedConvBias(raw, into: current), Self.fusedBlocks(raw, current: current))
+            return (YOLODetector.foldingFusedConvBias(raw, into: current), Self.fusedBlocks(raw, current: current))
         }
         switch ext {
         case "onnx":

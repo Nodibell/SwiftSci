@@ -1,4 +1,4 @@
-# SwiftSci 3.16.3
+# SwiftSci 3.17.0
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
@@ -29,7 +29,7 @@ Add SwiftSci to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.16.3")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.17.0")
 ]
 ```
 
@@ -117,6 +117,12 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 | **`SwiftWorkflow`** | End-to-end persisted preprocessing, PCA, and classification pipelines (`PCAClassificationWorkflow`) with versioned JSON artifact serialization and strict feature schema validation, plus leakage-safe cross-validated model selection (`PipelineCrossValidation`). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftworkflow/) |
 
 ---
+
+## What’s new in v3.17.0
+
+- **Malformed YOLO labels throw (`SwiftVision`)**: dataset scanning used to turn an image whose label file had a bad line into a background image. It now throws and names the file and line; pass `skipMalformedLabels: true` to leave such images out instead.
+- **`YOLODetector`, `YOLOClassifier`, `YOLOScale`, `YOLOSize`**: the `YOLOv8…` types also run YOLO11, so they carry version-neutral names. The old names still compile, as deprecated aliases.
+- **Ready for 4.0**: everything 4.0 removes is now deprecated. [Preparing for 4.0](Documentation/Preparing-for-4.0.md) lists the warnings to fix and the changes that cannot be deprecated.
 
 ## What’s new in v3.16.3
 

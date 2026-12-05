@@ -105,7 +105,7 @@ public struct PipelineArtifact: Codable, Sendable {
         }
     }
 
-    private static let producerName = "SwiftSci 3.16.3"
+    private static let producerName = "SwiftSci 3.17.0"
 }
 
 extension ClassificationPipeline {

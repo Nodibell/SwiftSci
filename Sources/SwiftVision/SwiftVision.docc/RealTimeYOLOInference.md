@@ -1,6 +1,6 @@
 # Real-Time YOLOv8 Object Detection & Hardware Acceleration
 
-Execute real-time anchor-free object detection on the Apple Silicon GPU with `YOLOv8Detector`, `YOLOPreprocessor`, and `ImageDataset`; export to Core ML to run on the Neural Engine.
+Execute real-time anchor-free object detection on the Apple Silicon GPU with `YOLODetector`, `YOLOPreprocessor`, and `ImageDataset`; export to Core ML to run on the Neural Engine.
 
 ## Overview
 
@@ -35,14 +35,14 @@ Input Image (ImageDataset / file URL)
 
 ## 1. Loading Weights and Executing Detection
 
-SwiftSci does not bundle or download pretrained YOLO weights. Export an Ultralytics YOLOv8 checkpoint whose license fits your use to ONNX (`yolo export model=yolov8n.pt format=onnx`) and load it with ``YOLOv8Detector/loadWeights(contentsOf:)``, which throws instead of silently keeping random weights when the file does not cover the backbone, neck, and head with matching shapes:
+SwiftSci does not bundle or download pretrained YOLO weights. Export an Ultralytics YOLOv8 checkpoint whose license fits your use to ONNX (`yolo export model=yolov8n.pt format=onnx`) and load it with ``YOLODetector/loadWeights(contentsOf:)``, which throws instead of silently keeping random weights when the file does not cover the backbone, neck, and head with matching shapes:
 
 ```swift
 import Foundation
 import SwiftVision
 
 // 1. Create the detector and load validated ONNX weights
-let detector = YOLOv8Detector(confidenceThreshold: 0.4, iouThreshold: 0.45)
+let detector = YOLODetector(confidenceThreshold: 0.4, iouThreshold: 0.45)
 try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
 
 // 2. Detect objects; coordinates are normalized to [0, 1] in the original image
@@ -58,7 +58,7 @@ for box in detections {
 To keep only the classes a task defines, run the detector through ``NeuralObjectDetector`` and pass `targetClasses`:
 
 <!-- docc-snippet-setup
-let detector = YOLOv8Detector(confidenceThreshold: 0.4, iouThreshold: 0.45)
+let detector = YOLODetector(confidenceThreshold: 0.4, iouThreshold: 0.45)
 -->
 ```swift
 let neural = NeuralObjectDetector(yoloDetector: detector)
@@ -69,18 +69,18 @@ let cars = try await neural.detect(imageURL: URL(fileURLWithPath: "street_scene.
 
 ## Model sizes and image classification
 
-`YOLOv8Detector` and `YOLOv8Classifier` support every Ultralytics size (`n`, `s`, `m`, `l`, `x`) through ``YOLOv8Scale``. Pass the scale that matches the exported weights; loading weights of another size throws a shape-mismatch `VisionError`. Classifiers read class names from the ONNX export's metadata.
+`YOLODetector` and `YOLOClassifier` support every Ultralytics size (`n`, `s`, `m`, `l`, `x`) through ``YOLOScale``. Pass the scale that matches the exported weights; loading weights of another size throws a shape-mismatch `VisionError`. Classifiers read class names from the ONNX export's metadata.
 
 ```swift
 import Foundation
 import SwiftVision
 
 // Detection with a larger model
-let detector = YOLOv8Detector(scale: .detection(.s), confidenceThreshold: 0.25)
+let detector = YOLODetector(scale: .detection(.s), confidenceThreshold: 0.25)
 try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8s.onnx"))
 
 // Image classification (`yolo export model=yolov8n-cls.pt format=onnx imgsz=224`)
-let classifier = YOLOv8Classifier(scale: .classification(.n))
+let classifier = YOLOClassifier(scale: .classification(.n))
 try await classifier.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n-cls.onnx"))
 let prediction = try await classifier.classify(imageURL: URL(fileURLWithPath: "photo.jpg"), topK: 5)
 print("\(prediction.label): \(prediction.confidence)")
@@ -90,8 +90,8 @@ print("\(prediction.label): \(prediction.confidence)")
 
 The same types run Ultralytics **YOLO11** (`yolo11{n,s,m,l,x}` and `-cls`): pass a YOLO11 scale. YOLO11 replaces
 `C2f` with `C3k2` blocks, adds `C2PSA` spatial attention after SPPF, and uses depthwise convolutions in the detection
-head's class branch; every size has exactly the Ultralytics parameter count. ``YOLODetector`` and ``YOLOClassifier`` are
-version-neutral aliases of ``YOLOv8Detector`` and ``YOLOv8Classifier``.
+head's class branch; every size has exactly the Ultralytics parameter count. Before 3.17.0 the types were named
+`YOLOv8Detector`, `YOLOv8Classifier` and `YOLOv8Scale`; those names are deprecated aliases until 4.0.
 
 ```swift
 import Foundation
@@ -105,7 +105,7 @@ let classifier = try await YOLOClassifier.load(contentsOf: URL(fileURLWithPath: 
 print(classifier.scale.architecture)   // yolo11
 ```
 
-Training, ``YOLOv8Detector/loadPretrainedWeights(contentsOf:)``, `saveWeights(to:)`, ONNX export and Core ML export
+Training, ``YOLODetector/loadPretrainedWeights(contentsOf:)``, `saveWeights(to:)`, ONNX export and Core ML export
 work the same way for both families; exported YOLO11 files express attention with `MatMul`, `Softmax` and grouped
 convolutions.
 

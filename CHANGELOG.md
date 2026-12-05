@@ -4,12 +4,21 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [3.16.3] - 2026-12-05
+
+Patch release: bug fixes and documentation corrections only; no new public API.
 
 ### Fixed
 
+- **`NPZReader` no longer skips entries silently (`SwiftDataFrame`, audit A-033)**: an entry with a compression method other than stored or deflate, an entry that is not a readable `.npy` array, and an entry or header cut off by the end of the archive used to be dropped or end reading early, returning only the arrays read so far. Each now throws `SwiftMLError.unsupportedFormat` naming the entry. Directory entries are still ignored (`NPZReaderStrictnessTests`).
 - **Decision tree Core ML probabilities (`SwiftML`)**: `DecisionTreeClassifier.exportCoreML`, `CoreMLExporter.exportBinaryDecisionTreeClassifier`, classification pipelines ending in a decision tree, and the vision decision-tree stage exported one vote for each leaf's majority class, so Core ML reported probability `1` where `predictProbability` returns the leaf's class distribution (for example `0.6` / `0.4`). Leaves now carry their class distribution, equal to `predictProbability` within one ULP. On an exactly tied leaf the export raises SwiftSci's predicted class by one ULP, because Core ML resolves ties toward the highest class index and SwiftSci toward the smallest label; exported labels stay identical. Random forests keep one hard vote per tree, matching their default `.hardVote` probabilities (`PipelineCoreMLExportTests`).
 - **`LinearSVC` diverged on unscaled CPU features (`SwiftML`)**: the CPU solver used a fixed gradient step of `0.1` on the squared hinge loss, which overshoots once features reach magnitudes of about 10. Weights became `inf`/`NaN`, predictions were meaningless, and `save(to:)` and `CalibratedClassifier` failed while encoding them. The solver now estimates the loss curvature `L` and uses the step `1/L` when the requested step would be unstable (`lr·L ≥ 2`); fits with a stable step are unchanged. A fit that still diverges throws `SwiftMLError.trainingFailed`, as the GPU path already did (`LinearSVCTests`).
+
+### Documentation
+
+- **Multiclass averages versus scikit-learn (`SwiftOptimize`, audit A-020)**: the README and `rocAUC` / `averagePrecision` DocC said the macro and weighted averages equal scikit-learn. They do only when every class has positive samples (and, for ROC-AUC, negative ones). SwiftSci skips a class without them; scikit-learn returns `nan` for macro ROC-AUC and counts the class as 0 in macro average precision. The behavior is unchanged; the documentation now says so.
+- **Persistence scope (audit A-021)**: the 3.16.0 note "Every estimator persists" now reads "Every `SwiftML` estimator"; forecasting and clustering models have no `save` / `load` yet.
+- **YOLO parity claims (audit A-022)**: real-weight parity and bit-identical ONNX output were verified with opt-in reference tests that need locally generated reference files and do not run in CI; the README now says so. Parameter-count checks run in every test run.
 
 ### Verification
 

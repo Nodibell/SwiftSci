@@ -14,8 +14,10 @@ its bytes. ``SafeTensor/floats()`` decodes `F32`, `F16`, `BF16` and `F64` tensor
 Writing is deterministic, so the same tensors always produce the same file.
 
 ```swift
+import Foundation
 import SwiftSafeTensors
 
+let weightsURL = URL(fileURLWithPath: "yolox_s.safetensors")
 let file = try SafeTensorsFile(contentsOf: weightsURL)
 for (name, tensor) in file.tensors.sorted(by: { $0.key < $1.key }) {
     print(name, tensor.dtype.rawValue, tensor.shape)

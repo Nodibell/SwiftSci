@@ -14,7 +14,9 @@ public enum NPZReader: Sendable {
     ///
     /// - Parameter url: The file URL of the `.npz` archive.
     /// - Returns: A dictionary mapping array names (without `.npy` suffix) to `NPYArray` objects.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError.fileNotFound` for a missing file, or `SwiftMLError.unsupportedFormat` naming the entry
+    ///   when an entry is truncated, uses a compression method other than stored or deflate, or is not a readable
+    ///   `.npy` array. No entry is skipped silently.
     public static func read(url: URL) throws -> [String: NPYArray] {
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw SwiftMLError.fileNotFound(url)
@@ -26,8 +28,9 @@ public enum NPZReader: Sendable {
     /// Reads an NPZ archive from raw data bytes.
     /// - Parameters:
     ///   - data: Raw input data array or matrix for transformation.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
-    /// - Returns: The computed [String: NPYArray] result instance.
+    /// - Throws: `SwiftMLError.unsupportedFormat` naming the entry when an entry is truncated, uses a compression
+    ///   method other than stored or deflate, or is not a readable `.npy` array. No entry is skipped silently.
+    /// - Returns: A dictionary mapping array names (without `.npy` suffix) to `NPYArray` objects.
     public static func read(data: Data) throws -> [String: NPYArray] {
         var arrays: [String: NPYArray] = [:]
         let byteCount = data.count
@@ -48,7 +51,9 @@ public enum NPZReader: Sendable {
                 let extraLen = Int(UInt16(data[offset + 28]) | (UInt16(data[offset + 29]) << 8))
 
                 offset += 30
-                guard offset + fileNameLen <= byteCount else { break }
+                guard offset + fileNameLen <= byteCount else {
+                    throw SwiftMLError.unsupportedFormat("NPZ archive is truncated inside a local file header")
+                }
 
                 let nameBytes = data.subdata(in: offset..<(offset + fileNameLen))
                 let rawName = String(decoding: nameBytes, as: UTF8.self)
@@ -85,7 +90,10 @@ public enum NPZReader: Sendable {
                 }
                 offset += extraLen
 
-                guard offset + compSize <= byteCount else { break }
+                guard offset + compSize <= byteCount else {
+                    throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' is truncated: \(compSize) bytes "
+                                                         + "declared, \(byteCount - offset) available")
+                }
                 let entryPayload = data.subdata(in: offset..<(offset + compSize))
                 offset += compSize
 
@@ -98,11 +106,17 @@ public enum NPZReader: Sendable {
                     // Deflate compressed
                     npyBytes = try decompressDeflate(data: entryPayload, expectedSize: uncompSize)
                 } else {
-                    continue
+                    throw SwiftMLError.unsupportedFormat(
+                        "NPZ entry '\(rawName)' uses unsupported ZIP compression method \(compMethod); "
+                        + "only stored (0) and deflate (8) are supported")
                 }
 
-                if let arr = try? NPYReader.read(data: npyBytes) {
-                    arrays[cleanName] = arr
+                // Directory entries carry no array.
+                if rawName.hasSuffix("/") && npyBytes.isEmpty { continue }
+                do {
+                    arrays[cleanName] = try NPYReader.read(data: npyBytes)
+                } catch {
+                    throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' is not a readable .npy array: \(error)")
                 }
             } else if sig0 == 0x50 && sig1 == 0x4B && (sig2 == 0x01 || sig2 == 0x05) {
                 // Central Directory or End of Central Directory reached

@@ -4,6 +4,14 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.17.1] - 2026-12-05
+
+Patch release: licensing only. No code or API changes.
+
+### Fixed
+
+- **The YOLO implementation is licensed under the GNU AGPL-3.0, not MIT**: `Sources/SwiftVision/YOLO/` and the `YOLODetector` type are a Swift/MLX port of Ultralytics YOLO (AGPL-3.0): network architecture, detection loss, target assignment, augmentation, training recipe and export follow the Ultralytics source. A derived work carries the same license, so this code has been AGPL-3.0 since YOLO arrived in 3.3.0 (inference) and 3.15.0 (training); releases before 3.17.1 labelled it MIT by mistake. Added `NOTICE`, `LICENSE-AGPL-3.0` and an SPDX header in each covered file; the README's License section explains what this means for apps. Every other module stays MIT, and reading YOLO-format datasets (`YOLOAnnotationParser`) is SwiftSci's own MIT code. A permissively licensed detector based on YOLOX (Apache-2.0) is planned for closed-source apps.
+
 ## [3.17.0] - 2026-12-05
 
 Minor release: one behavior fix, new names and overloads, and deprecations that prepare for 4.0. Existing code still compiles; it may show new deprecation warnings. [Preparing for 4.0](Documentation/Preparing-for-4.0.md) lists every API that 4.0 removes or changes.

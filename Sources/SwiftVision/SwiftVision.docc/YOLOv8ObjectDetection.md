@@ -4,6 +4,8 @@ GPU-accelerated real-time object detection inference using YOLOv8 architectures 
 
 ## Overview
 
+> Important: The YOLO implementation is licensed under the GNU AGPL-3.0, not MIT: it is a port of Ultralytics YOLO. You may use it, commercially too, if your app or service also follows the AGPL-3.0 and publishes its source code. For closed-source apps, don't use these types. See `NOTICE` in the repository.
+
 `SwiftVision` provides a complete GPU-accelerated forward-pass inference engine for YOLOv8 object detection models (`YOLOv8n`, `YOLOv8s`, `YOLOv8m`, `YOLOv8l`, `YOLOv8x`) running natively on Apple Silicon UMA via MLX / MLXNN.
 
 ### 1. Preprocessing Images with Letterbox

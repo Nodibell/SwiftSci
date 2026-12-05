@@ -1,0 +1,53 @@
+SwiftSci
+Copyright (c) 2026 Oleksii Chumak
+
+SwiftSci is licensed under the MIT License (see LICENSE), with one exception:
+the YOLO implementation listed below.
+
+
+YOLO implementation: GNU AGPL-3.0
+---------------------------------
+
+SwiftSci's YOLO code is a Swift/MLX port of Ultralytics YOLO
+(https://github.com/ultralytics/ultralytics), Copyright Ultralytics,
+which is licensed under the GNU Affero General Public License v3.0.
+The port follows the Ultralytics source for the network architecture,
+the detection loss, target assignment, augmentation, training recipe
+(optimizer, warmup, EMA) and export. It is therefore a derived work and
+is licensed under the GNU AGPL-3.0 (see LICENSE-AGPL-3.0), not under MIT.
+
+Files covered (the whole directory is marked, including small utilities,
+to keep the boundary simple):
+
+  Sources/SwiftVision/YOLO/                    every file
+  Sources/SwiftVision/ImageDataset.swift       the YOLODetector type only
+
+Versions affected: every release from 3.3.0 (YOLOv8 inference) and,
+with the training code, from 3.15.0. Releases before 3.17.1 labelled
+this code as MIT by mistake; the AGPL-3.0 applied to it all along.
+
+What this means for you:
+
+  - Using SwiftSci without the YOLO types: MIT only.
+  - Using the YOLO types, commercially or not: allowed under the AGPL-3.0.
+    The AGPL then applies to your app or service, including its obligation
+    to offer the complete corresponding source code to its users.
+  - Building a closed-source product: do not use the YOLO types. Use a
+    detector under a permissive license instead (SwiftSci plans one based
+    on YOLOX, Apache-2.0), or obtain a license from Ultralytics.
+
+Complying with the AGPL-3.0 when you use the YOLO code is your
+responsibility. Like the rest of SwiftSci, it comes without any warranty
+and without liability of its authors (see LICENSE-AGPL-3.0, sections 15
+and 16).
+
+Not covered by the AGPL (SwiftSci's own MIT code): reading YOLO-format
+datasets (Sources/SwiftVision/Detection/YOLOAnnotationParser.swift,
+YOLODatasetSampling.swift), NeuralObjectDetector with the Apple Vision
+engine, and every other module.
+
+SwiftSci does not bundle or download any Ultralytics weights.
+Pretrained Ultralytics weights are licensed separately by Ultralytics.
+
+This notice describes the licensing as SwiftSci's maintainer understands
+it; it is not legal advice.

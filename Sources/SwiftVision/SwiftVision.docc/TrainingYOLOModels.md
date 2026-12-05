@@ -4,6 +4,8 @@ Fine-tune or train YOLOv8 classifiers and detectors natively on MLX, with the Ul
 
 ## Overview
 
+> Important: The YOLO implementation is licensed under the GNU AGPL-3.0, not MIT: it is a port of Ultralytics YOLO. You may use it, commercially too, if your app or service also follows the AGPL-3.0 and publishes its source code. For closed-source apps, don't use these types. See `NOTICE` in the repository.
+
 ``YOLOClassifier/train(on:validation:configuration:progress:batchProgress:)`` and
 ``YOLODetector/train(on:validation:configuration:progress:batchProgress:)`` run the whole training loop in Swift on the GPU:
 no Python, PyTorch or Ultralytics installation is needed. Both follow the Ultralytics 8.4 recipe, so the same

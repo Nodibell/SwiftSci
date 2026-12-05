@@ -559,7 +559,7 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 
 ---
 
-### Versions 3.8.1 – 3.16.3 *(🟢 Released)*
+### Versions 3.8.1 – 3.17.0 *(🟢 Released)*
 
 These releases are summarized here; the [changelog](../CHANGELOG.md) has the details.
 
@@ -574,6 +574,7 @@ These releases are summarized here; the [changelog](../CHANGELOG.md) has the det
 - **3.16.1**: `YOLOClassificationDataset(directory:)` rejects YOLO detection splits and image-less class folders and crops detection splits into classification datasets (`G-068`); public YOLO model names (`G-069`).
 - **3.16.2**: `TreeSHAP()` defaults to cover weighting, so `baseValue` is the expected training prediction and attributions equal `shap` (`G-070`).
 - **3.16.3**: Core ML decision-tree probabilities and `LinearSVC` divergence fixed, `NPZReader` throws instead of skipping entries, and documentation corrected where it promised more than the code does (Phase 0 audit A-020 – A-022, A-033, A-050, A-051).
+- **3.17.0**: malformed YOLO labels throw instead of becoming background images, `YOLOv8…` types renamed to `YOLO…` with deprecated aliases, and every API that 4.0 removes marked deprecated, with a [Preparing for 4.0](../Documentation/Preparing-for-4.0.md) guide (audit A-011, A-023, A-030, A-037, A-071, A-003).
 
 ### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(✅ Released)*
 

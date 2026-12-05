@@ -1,4 +1,4 @@
-# SwiftSci 3.16.2
+# SwiftSci 3.16.3
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
@@ -29,7 +29,7 @@ Add SwiftSci to your `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.16.2")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.16.3")
 ]
 ```
 
@@ -118,6 +118,12 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 
 ---
 
+## What’s new in v3.16.3
+
+- **Two wrong results fixed (`SwiftML`)**: Core ML exports of decision trees carry the leaf's class distribution instead of a one-hot vote, and `LinearSVC` no longer diverges to `NaN` on unscaled features.
+- **`NPZReader` throws instead of skipping (`SwiftDataFrame`)**: unreadable, truncated or unsupported entries name themselves in the error.
+- **Honest documentation**: multiclass averages versus scikit-learn, persistence scope, and how YOLO parity was verified.
+
 ## What’s new in v3.16.2
 
 - **TreeSHAP matches `shap` by default (`SwiftExplain`, `G-070`)**: `TreeSHAP()` now weights branches by training-sample cover (`.empiricalCover`), so `baseValue` is the expected training prediction and attributions equal the `shap` package. Pass `weighting: .uniformLeaf` to reproduce earlier results.
@@ -129,9 +135,9 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 
 ## What’s new in v3.16.0
 
-- **YOLO11 (`SwiftVision`)**: the YOLOv8 detector and classifier also run Ultralytics YOLO11 (`n`–`x`, detection and `-cls`) with C3k2, C2PSA attention and depthwise head layers—exact Ultralytics parameter counts, real-weight parity, training, checkpoints, and ONNX / Core ML export (bit-identical to Ultralytics' ONNX under onnxruntime). Create it with `YOLODetector(scale: .detection(.n, architecture: .yolo11))` or let `YOLODetector.load(contentsOf:)` read the architecture from the file.
-- **Multiclass ROC and PR (`SwiftOptimize`)**: one-vs-rest curves, per-class AUC / average precision, and macro / weighted / micro averages equal to scikit-learn.
-- **Every estimator persists (`G-067`)**: `save(to:)` / `load(from:)` for MLP, one-vs-rest, `LinearSVC`, histogram gradient boosting, `CalibratedClassifier` and both Naive Bayes models, joining the linear, logistic and tree models; fitted `SwiftWorkflow` pipelines save to a versioned format and export to Core ML as one model.
+- **YOLO11 (`SwiftVision`)**: the YOLOv8 detector and classifier also run Ultralytics YOLO11 (`n`–`x`, detection and `-cls`) with C3k2, C2PSA attention and depthwise head layers—exact Ultralytics parameter counts (checked in every test run), training, checkpoints, and ONNX / Core ML export. Real-weight parity and bit-identical ONNX output against Ultralytics were verified for 3.16.0 with opt-in reference tests (`YOLOReferenceParityTests`, `YOLOClassifierReferenceParityTests`) that need locally generated reference files and do not run in CI. Create it with `YOLODetector(scale: .detection(.n, architecture: .yolo11))` or let `YOLODetector.load(contentsOf:)` read the architecture from the file.
+- **Multiclass ROC and PR (`SwiftOptimize`)**: one-vs-rest curves, per-class AUC / average precision, and macro / weighted / micro averages that match scikit-learn whenever every class has positive samples. A class without positives is skipped in the macro and weighted averages; scikit-learn instead returns `nan` for macro ROC-AUC and counts it as 0 in macro average precision.
+- **Every `SwiftML` estimator persists (`G-067`)**: `save(to:)` / `load(from:)` for MLP, one-vs-rest, `LinearSVC`, histogram gradient boosting, `CalibratedClassifier` and both Naive Bayes models, joining the linear, logistic and tree models; fitted `SwiftWorkflow` pipelines save to a versioned format and export to Core ML as one model. Forecasting (`SwiftForecast`) and clustering (`SwiftCluster`) models do not persist yet.
 - **Measured LLM memory (`G-056`, `G-057`)**: against 3.14.0, cached generation's process footprint drops from `17.5 GB` to `0.89 GB` over 2,048 tokens (2.2× faster), and loading a 131k-context model from `2.4 GB` to `0.23 GB`.
 - **Safer binary classifiers**: `LogisticRegression` and `LinearSVC` throw for multiclass targets and point to `OneVsRestClassifier`.
 - **Changed behavior**: `NaiveBayesClassifier.predict` and `ComplementNaiveBayesClassifier.predict` return class labels instead of column indices.

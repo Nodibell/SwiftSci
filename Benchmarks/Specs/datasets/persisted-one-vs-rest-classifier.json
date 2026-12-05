@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "persisted-one-vs-rest-classifier",
+  "kind": "numerical-fixture-v1",
+  "rows": 36,
+  "sha256": "5231d6ac938f08407807fb8575912fa7e6244789a2233d9e2dcf5a1cab4a5d82",
+  "size_bytes": 2185,
+  "source": "repository:Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "license": "Repository license; original synthetic fixture",
+  "generator_version": 1,
+  "fixture": "Benchmarks/Fixtures/estimator-persistence/inputs/persisted-one-vs-rest-classifier.json",
+  "source_fixture": "Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "source_sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+  "source_size_bytes": 405,
+  "reference_fixture": "Benchmarks/Fixtures/estimator-persistence/references/persisted-one-vs-rest-classifier.json",
+  "reference_sha256": "ee2ca6fb49476adb9c0739e7354d14cc3fa2430e2823c5bca4ca85a067ba4c09",
+  "reference_size_bytes": 1213,
+  "reference_basis": "persistence-identity-v1",
+  "operation": "persisted-estimator",
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

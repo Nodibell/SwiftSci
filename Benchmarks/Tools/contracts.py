@@ -107,7 +107,7 @@ def validate_values(actual, expected, atol, rtol):
 
 
 WORKLOADS = {
-    "scientific-workflow", "persisted-regression",
+    "scientific-workflow", "persisted-regression", "persisted-classification", "persisted-estimator",
     "dataframe-model", "dataframe-model-sweep",
     "vision-letterbox-cpu",
     "decoder-fixed-f32", "decoder-shaped-f32",
@@ -116,7 +116,7 @@ WORKLOADS = {
     "supervised-logistic-cpu",
     "supervised-scale",
     "supervised-ols-cpu",
-    "ols-cpu", "nist-anova", "nist-anova-decimal", "pca-cpu", "multinomial-nb-cpu",
+    "ols-cpu", "nist-anova", "nist-anova-decimal", "pca-cpu", "multinomial-nb-cpu", "multiclass-ovr-metrics",
     "h2o-q1", "h2o-q2", "h2o-q3", "h2o-q4", "h2o-q5", "wine-pipeline",
     "welch",
     "student",
@@ -191,7 +191,7 @@ def load_profile(root, name):
     require(
         name
         in [
-            "scientific-workflow", "persisted-workflow",
+            "scientific-workflow", "persisted-workflow", "persisted-classification", "persisted-estimators",
             "smoke",
             "standard",
             "extended",
@@ -204,7 +204,7 @@ def load_profile(root, name):
             "public-data",
             "numerical-conformance",
             "numerical-binary64",
-            "model-conformance",
+            "model-conformance", "metric-conformance",
             "controlled-conformance",
             "supervised-conformance",
             "dataframe-conformance",

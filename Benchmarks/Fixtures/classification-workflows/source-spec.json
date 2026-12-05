@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "name": "SwiftSci persisted classification pipeline exact fixtures",
+  "feature_names": ["dose", "signal", "offset"],
+  "train_ids": [100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111],
+  "train_features": [[null, -9.0, 9.5], [7.5, 18.5, null], [null, 9.5, 16.5], [1.5, 2.5, 19.0], [-6.5, 10.5, -8.0], [14.5, 19.5, 10.5], [-3.5, 14.0, -3.0], [20.0, 10.5, 5.0], [-5.0, 8.5, -1.0], [9.0, -1.0, 0.5], [-3.5, 18.5, 14.5], [5.0, 19.0, -8.0]],
+  "train_targets": [5, 9, 9, 5, 2, 2, 5, 2, 2, 5, 2, 2],
+  "heldout_ids": [200, 201, 202, 203, 204],
+  "heldout_features": [[-7.5, null, 14.0], [-1.0, 15.5, -10.0], [-3.5, 8.0, 14.5], [null, 8.0, 2.0], [-5.5, 0.0, 4.0]],
+  "max_depth": 3,
+  "min_samples_split": 2,
+  "routes": ["fit", "artifact", "coreml"]
+}

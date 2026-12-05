@@ -559,7 +559,7 @@ Critical enhancements enabling zero-dependency reading of industry-standard scie
 
 ---
 
-### Versions 3.8.1 – 3.16.2 *(🟢 Released)*
+### Versions 3.8.1 – 3.16.3 *(🟢 Released)*
 
 These releases are summarized here; the [changelog](../CHANGELOG.md) has the details.
 
@@ -573,6 +573,7 @@ These releases are summarized here; the [changelog](../CHANGELOG.md) has the det
 - **3.16.0**: YOLO11 detection and classification, multiclass one-vs-rest ROC / PR metrics, persistence for every remaining estimator (`G-067`), persisted and Core ML-exportable `SwiftWorkflow` pipelines, binary-only checks for `LogisticRegression` / `LinearSVC`, and measured `G-056` / `G-057` memory reductions.
 - **3.16.1**: `YOLOClassificationDataset(directory:)` rejects YOLO detection splits and image-less class folders and crops detection splits into classification datasets (`G-068`); public YOLO model names (`G-069`).
 - **3.16.2**: `TreeSHAP()` defaults to cover weighting, so `baseValue` is the expected training prediction and attributions equal `shap` (`G-070`).
+- **3.16.3**: Core ML decision-tree probabilities and `LinearSVC` divergence fixed, `NPZReader` throws instead of skipping entries, and documentation corrected where it promised more than the code does (Phase 0 audit A-020 – A-022, A-033, A-050, A-051).
 
 ### Version 3.16.0: YOLO11, Multiclass Metrics & Complete Model Persistence *(✅ Released)*
 
@@ -665,7 +666,7 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 7. **Deprecations and leftovers.** 3.x deprecated parameters, duplicated code paths, `TODO` / `FIXME` markers, and test-only workarounds such as long timeouts or skipped tests.
 8. **Model lifecycle consistency.** For every estimator and model family, record how it does training, evaluation, persistence, inference and Core ML export: method names, sync versus `async`, error types, which steps are missing. This decides whether Phase 3 introduces one shared lifecycle.
 
-**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — ✅ done (3 P0, 18 P1, 18 P2); Phase 3 below is finalized from it. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
+**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — ✅ done (3 P0, 18 P1, 17 P2; A-035 withdrawn); Phase 3 below is finalized from it. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
 
 **Input:** [Parallelism audit](../Documentation/Audit/PARALLELISM_AUDIT.md). It covers every estimator's fit and predict paths and compute backends, and proposes a worker-scaling benchmark. Its findings feed items 2, 3 and 6.
 

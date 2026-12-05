@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "ovr-metrics-contiguous-default",
+  "kind": "numerical-fixture-v1",
+  "rows": 8,
+  "sha256": "637c5996fb5e0687f4fd0812536c38f7f70ad8bbfb5584185d04c1f805a6db48",
+  "size_bytes": 572,
+  "source": "repository:Benchmarks/Fixtures/exact-metrics/source-spec.json",
+  "license": "Repository license; original synthetic fixture",
+  "generator_version": 1,
+  "fixture": "Benchmarks/Fixtures/exact-metrics/inputs/ovr-metrics-contiguous-default.json",
+  "source_fixture": "Benchmarks/Fixtures/exact-metrics/source-spec.json",
+  "source_sha256": "e66e6d12d455904368a0bdf5f35cae2a361f0fca152e66ba8ffa9f1839883027",
+  "source_size_bytes": 725,
+  "reference_fixture": "Benchmarks/Fixtures/exact-metrics/references/ovr-metrics-contiguous-default.json",
+  "reference_sha256": "627c300e6bc0c126f68fcb6f6e001bb12c6d003e252450427902eefb4886bc00",
+  "reference_size_bytes": 6104,
+  "reference_basis": "exact-rational-v1",
+  "operation": "multiclass-ovr-metrics",
+  "tolerances": {
+    "atol": 1e-12,
+    "rtol": 1e-12
+  }
+}

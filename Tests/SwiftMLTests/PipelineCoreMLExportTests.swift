@@ -84,6 +84,40 @@ struct PipelineCoreMLExportTests {
         }
     }
 
+    /// Regression: tree classifiers exported one vote for the leaf's majority class, so Core ML reported
+    /// probability 1 where `predictProbability` returns the leaf's class distribution (for example 0.6).
+    @Test("Decision tree Core ML probabilities equal impure leaf distributions", arguments: [false, true])
+    func impureTreeLeaves(_ inPipeline: Bool) async throws {
+        let (x, k) = Self.rows()
+        let y = k.enumerated().map { i, c in Double([4, 9, 20][(Int(c) + (i % 4 == 0 ? 1 : 0)) % 3]) }
+        let tree = DecisionTreeClassifier(maxDepth: 2)
+        let pipeline = ClassificationPipeline(transformers: [StandardScaler()], estimator: tree)
+        let data: Data
+        if inPipeline {
+            try await pipeline.fit(features: x, targets: y)
+            data = try await pipeline.exportCoreML(featureNames: Self.names)
+        } else {
+            try await tree.fit(features: x, targets: y)
+            data = try await tree.exportCoreML(featureNames: Self.names)
+        }
+        let model = try compile(data)
+        let test = Self.heldOut()
+        let labels = inPipeline ? try await pipeline.predict(features: test) : try await tree.predict(features: test)
+        let probabilities = inPipeline ? try await pipeline.predictProbability(features: test)
+            : try await tree.predictProbability(features: test)
+        #expect(probabilities.joined().contains { $0 > 0 && $0 < 1 }, "fixture must reach an impure leaf")
+        #expect(probabilities.contains { $0.filter { $0 == 0.5 }.count == 2 }, "fixture must reach a tied leaf")
+        for (i, row) in test.enumerated() {
+            let output = try await model.prediction(from: try input(row))
+            #expect(output.featureValue(for: "label")?.int64Value == Int64(labels[i]), "row \(i) \(probabilities[i])")
+            let dictionary = output.featureValue(for: "classProbability")?.dictionaryValue ?? [:]
+            for (j, label) in [4, 9, 20].enumerated() {
+                let value = dictionary[NSNumber(value: Int64(label))]?.doubleValue ?? .nan
+                #expect(abs(value - probabilities[i][j]) < 1e-12, "row \(i) class \(label)")
+            }
+        }
+    }
+
     @Test("Regression pipelines predict the same values", arguments: 0..<3)
     func regression(_ variant: Int) async throws {
         let (x, _) = Self.rows(missing: variant == 2)

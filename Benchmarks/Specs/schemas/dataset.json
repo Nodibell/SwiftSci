@@ -187,6 +187,7 @@
         "nist-anova-decimal",
         "pca-cpu",
         "multinomial-nb-cpu",
+        "multiclass-ovr-metrics",
         "linear-fixed-cpu",
         "logistic-fixed-cpu",
         "kmeans-one-cpu",
@@ -202,7 +203,9 @@
         "dataframe-model",
         "dataframe-model-sweep",
         "scientific-workflow",
-        "persisted-regression"
+        "persisted-regression",
+        "persisted-classification",
+        "persisted-estimator"
       ]
     },
     "reference_basis": {
@@ -217,7 +220,9 @@
         "vision-reference-v1",
         "boundary-reference-v1",
         "sweep-reference-v1",
-        "workflow-reference-v1"
+        "workflow-reference-v1",
+        "classification-workflow-reference-v1",
+        "persistence-identity-v1"
       ]
     },
     "reference_sha256": {

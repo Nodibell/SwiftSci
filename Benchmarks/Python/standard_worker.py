@@ -27,6 +27,8 @@ from vision_workloads import prepare as prepare_vision, execute as execute_visio
 from neural_workloads import prepare as prepare_neural, execute as execute_neural
 from dataframe_semantic_workloads import prepare as prepare_dataframe, execute as execute_dataframe
 from api_workloads import OPERATIONS as API_OPERATIONS, prepare as prepare_api, execute as execute_api
+from persistence_workloads import OPERATIONS as PERSISTENCE_OPERATIONS, execute as execute_persistence
+from metric_workloads import OPERATIONS as METRIC_OPERATIONS, prepare as prepare_metric, execute as execute_metric
 import sqlite3
 from collections import Counter
 
@@ -67,7 +69,7 @@ try:
     controlled_input = None
     if request["dataset_kind"] == "numerical-fixture-v1":
         numerical = validate_input(read_json(request["input_path"]), op, request["rows"])
-        if op in WORKFLOW_OPERATIONS:
+        if op in WORKFLOW_OPERATIONS or op in PERSISTENCE_OPERATIONS:
             controlled_input = numerical
         elif op == "dataframe-model":
             controlled_input = prepare_boundary(numerical)
@@ -85,6 +87,8 @@ try:
             controlled_input = prepare_controlled(numerical)
         elif op in ["vector-cosine", "kernel-shap"]:
             controlled_input = numerical
+        elif op in METRIC_OPERATIONS:
+            controlled_input = prepare_metric(numerical)
         elif op in API_OPERATIONS:
             api_input = prepare_api(numerical)
         elif op == "nist-anova-decimal":
@@ -155,6 +159,8 @@ try:
     def execute():
         if op in WORKFLOW_OPERATIONS:
             return execute_workflow(controlled_input, Path(str(destination) + f".sample{index}"))
+        if op in PERSISTENCE_OPERATIONS:
+            return execute_persistence(controlled_input, Path(str(destination) + f".sample{index}"))
         if op == "dataframe-model":
             return execute_boundary(controlled_input)
         if op == "dataframe-model-sweep":
@@ -169,6 +175,8 @@ try:
             return execute_supervised(controlled_input)
         if op in CONTROLLED_API_OPERATIONS:
             return execute_controlled(controlled_input)
+        if op in METRIC_OPERATIONS:
+            return execute_metric(controlled_input)
         if op == "vector-cosine":
             return vector_cosine(controlled_input)
         if op == "kernel-shap":

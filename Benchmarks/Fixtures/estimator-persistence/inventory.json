@@ -1,0 +1,149 @@
+{
+  "source": {
+    "name": "SwiftSci fresh-process estimator persistence fixtures",
+    "path": "source-spec.json",
+    "sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+    "bytes": 405,
+    "kind": "synthetic integer-formula specification",
+    "generator": "build_estimator_persistence_fixtures.py"
+  },
+  "reference_basis": "persistence-identity-v1",
+  "fixtures": [
+    {
+      "name": "persisted-linear-svc",
+      "operation": "persisted-estimator",
+      "estimator": "linear-svc",
+      "input": "inputs/persisted-linear-svc.json",
+      "reference": "references/persisted-linear-svc.json",
+      "rows": 36,
+      "output_values": 5,
+      "inputIdentity": {
+        "sha256": "4e482323be66ec82df94aa7909c705b6dfa920b6ce1f0a1464f8e798e0528a0b",
+        "bytes": 2173
+      },
+      "referenceIdentity": {
+        "sha256": "c6b287596f22b0a8f6108e9b1e0e54bdeb3d500928e7227ac27d52bc4086b9cd",
+        "bytes": 1185
+      }
+    },
+    {
+      "name": "persisted-hist-gradient-boosting-classifier",
+      "operation": "persisted-estimator",
+      "estimator": "hist-gradient-boosting-classifier",
+      "input": "inputs/persisted-hist-gradient-boosting-classifier.json",
+      "reference": "references/persisted-hist-gradient-boosting-classifier.json",
+      "rows": 36,
+      "output_values": 5,
+      "inputIdentity": {
+        "sha256": "921779cd97c75cae31627e7cb0f04dcd7465c3dcc0c413d8bf7b36c42b967fe5",
+        "bytes": 2196
+      },
+      "referenceIdentity": {
+        "sha256": "356e59a55b80fe8a5771fc36703f65071f4bc76f229c41b40adfc2b9fb270f62",
+        "bytes": 1235
+      }
+    },
+    {
+      "name": "persisted-hist-gradient-boosting-regressor",
+      "operation": "persisted-estimator",
+      "estimator": "hist-gradient-boosting-regressor",
+      "input": "inputs/persisted-hist-gradient-boosting-regressor.json",
+      "reference": "references/persisted-hist-gradient-boosting-regressor.json",
+      "rows": 36,
+      "output_values": 5,
+      "inputIdentity": {
+        "sha256": "dfba59b8a062f91474a075fb00f231edb7f471420b263c2bb4b2da28ff767739",
+        "bytes": 2288
+      },
+      "referenceIdentity": {
+        "sha256": "902a2ab33e87cb942a3a890cdee5c582421d2e3c5f7c4e87fb4039cddbee0884",
+        "bytes": 1229
+      }
+    },
+    {
+      "name": "persisted-calibrated-classifier",
+      "operation": "persisted-estimator",
+      "estimator": "calibrated-classifier",
+      "input": "inputs/persisted-calibrated-classifier.json",
+      "reference": "references/persisted-calibrated-classifier.json",
+      "rows": 36,
+      "output_values": 5,
+      "inputIdentity": {
+        "sha256": "0577b11f5931f03e0432ad636cb16228b24957b9f067af5b2c4ac68fe97180f5",
+        "bytes": 2184
+      },
+      "referenceIdentity": {
+        "sha256": "4f5a0d3603920333c4361b44b22e59cf1c768f9791e074ec6016b20870b8a964",
+        "bytes": 1207
+      }
+    },
+    {
+      "name": "persisted-mlp-classifier",
+      "operation": "persisted-estimator",
+      "estimator": "mlp-classifier",
+      "input": "inputs/persisted-mlp-classifier.json",
+      "reference": "references/persisted-mlp-classifier.json",
+      "rows": 36,
+      "output_values": 5,
+      "inputIdentity": {
+        "sha256": "5213b14b0ea4d741fe1780e679a3885330253e318e66d1a35464b525f84a4b7a",
+        "bytes": 2177
+      },
+      "referenceIdentity": {
+        "sha256": "59a5da1c8f52714654ed8197e1825b74bc018f1706685938a70d0b48e891f552",
+        "bytes": 1197
+      }
+    },
+    {
+      "name": "persisted-one-vs-rest-classifier",
+      "operation": "persisted-estimator",
+      "estimator": "one-vs-rest-classifier",
+      "input": "inputs/persisted-one-vs-rest-classifier.json",
+      "reference": "references/persisted-one-vs-rest-classifier.json",
+      "rows": 36,
+      "output_values": 5,
+      "inputIdentity": {
+        "sha256": "5231d6ac938f08407807fb8575912fa7e6244789a2233d9e2dcf5a1cab4a5d82",
+        "bytes": 2185
+      },
+      "referenceIdentity": {
+        "sha256": "ee2ca6fb49476adb9c0739e7354d14cc3fa2430e2823c5bca4ca85a067ba4c09",
+        "bytes": 1213
+      }
+    },
+    {
+      "name": "persisted-naive-bayes-classifier",
+      "operation": "persisted-estimator",
+      "estimator": "naive-bayes-classifier",
+      "input": "inputs/persisted-naive-bayes-classifier.json",
+      "reference": "references/persisted-naive-bayes-classifier.json",
+      "rows": 36,
+      "output_values": 5,
+      "inputIdentity": {
+        "sha256": "5d3a828760eabead836d8d056f21a8e1e2197aac13481592199678210b56b997",
+        "bytes": 2185
+      },
+      "referenceIdentity": {
+        "sha256": "38851ea9f2c23256ff92f8261069e135b01b855b2290c28a4a85caf454fdf36f",
+        "bytes": 1213
+      }
+    },
+    {
+      "name": "persisted-complement-naive-bayes-classifier",
+      "operation": "persisted-estimator",
+      "estimator": "complement-naive-bayes-classifier",
+      "input": "inputs/persisted-complement-naive-bayes-classifier.json",
+      "reference": "references/persisted-complement-naive-bayes-classifier.json",
+      "rows": 36,
+      "output_values": 5,
+      "inputIdentity": {
+        "sha256": "3d8c2f86308d8e0c2f23a41b655c87ca790f631d71accfaafdf4c8b92963b9f3",
+        "bytes": 2196
+      },
+      "referenceIdentity": {
+        "sha256": "fc35669c1079a2459d360388490d53416a9984107578d0579286c60fb249b261",
+        "bytes": 1235
+      }
+    }
+  ]
+}

@@ -74,9 +74,11 @@ extension Metrics {
     }
 
     /// Multiclass one-vs-rest ROC-AUC, equal to scikit-learn
-    /// `roc_auc_score(label_binarize(y, classes=classes), probabilities, average=...)`.
+    /// `roc_auc_score(label_binarize(y, classes=classes), probabilities, average=...)` when every class has both
+    /// positive and negative samples.
     ///
     /// Macro and weighted averages skip classes whose AUC is undefined (no positive or no negative samples).
+    /// scikit-learn differs there: it returns `nan` for the macro average.
     /// - Parameters:
     ///   - yTrue: True class labels, one per sample.
     ///   - probabilities: Scores `[sample][class]`, with column `j` belonging to `classes[j]`.
@@ -97,9 +99,11 @@ extension Metrics {
     }
 
     /// Multiclass one-vs-rest average precision, equal to scikit-learn
-    /// `average_precision_score(label_binarize(y, classes=classes), probabilities, average=...)`.
+    /// `average_precision_score(label_binarize(y, classes=classes), probabilities, average=...)` when every class
+    /// has positive samples.
     ///
-    /// Macro and weighted averages skip classes without positive samples.
+    /// Macro and weighted averages skip classes without positive samples. scikit-learn differs there: it counts
+    /// such a class as 0 in the macro average.
     /// - Parameters:
     ///   - yTrue: True class labels, one per sample.
     ///   - probabilities: Scores `[sample][class]`, with column `j` belonging to `classes[j]`.

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "persisted-estimator-v1",
+  "operation": "persisted-estimator",
+  "scope": "full-pipeline",
+  "output": "Query row count, output width, prediction bit mismatches, probability bit mismatches, success flag",
+  "atol": 0,
+  "rtol": 0,
+  "semantics": "Fit one public SwiftSci 3.16 persistable estimator on CPU, record predictions and class probabilities for query rows, save(to:) a JSON model state, then load(from:) and predict in a fresh worker process. Every reloaded Float64 must have the same bit pattern as before saving; mismatch counts must be zero. The oracle is the in-process output before saving, so this checks persistence fidelity, not model quality. NumPy comparator persists least-squares or nearest-centroid state in NPZ and checks the same fresh-process bit identity, not Swift formats. Includes fitting, serialization, process startup and reload; timings are diagnostic."
+}

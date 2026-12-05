@@ -144,5 +144,5 @@ let dataset = try ImageDataset.loadFolder(
 print("Loaded \(dataset.images.count) images across \(dataset.classes.count) classes.")
 ```
 
-For YOLO detection datasets, ``YOLOAnnotationParser/parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)`` reports empty-label negatives separately from unannotated images, and ``YOLOAnnotationParser/splitDataset(_:validationFraction:seed:)`` creates a deterministic, stratified train/validation split.
+For YOLO detection datasets, `YOLOAnnotationParser/parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)` reports empty-label negatives separately from unannotated images, and `YOLOAnnotationParser/splitDataset(_:validationFraction:seed:)` creates a deterministic, stratified train/validation split.
 

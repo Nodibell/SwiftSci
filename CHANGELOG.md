@@ -4,6 +4,12 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`SwiftDetection` module (YOLOX plan, X2)**: the MIT-licensed detection types move out of `SwiftVision` into a module that does not depend on it, so an app can use them without linking SwiftVision's AGPL-3.0 YOLO code (see `NOTICE`). Moved unchanged: `BoundingBox`, `BoundingBoxSIMD`, `ImageDataset` with its file and folder loading, `ImageFolderDataset`, `SplitImageDataset`, `YOLOAnnotationParser`, `YOLODatasetMetadata`, `YOLODatasetSample`, `YOLODatasetSplit`, `DetectionMetrics`, `ObjectDetectionEvaluator`, `VisionMetrics` and `VisionError`. `SwiftVision` re-exports `SwiftDetection`, so code that imports `SwiftVision` compiles unchanged. New: `ImageDataset.supportedFileExtensions`, which `VisionImageClassifier.supportedExtensions` now returns. The YOLOX detector itself follows in later pull requests ([plan](Documentation/Design/YOLOX-Plan.md)).
+
 ## [3.17.1] - 2026-12-05
 
 Patch release: licensing only. No code or API changes.

@@ -6,7 +6,7 @@ Hardware-accelerated zero-heap bounding box processing and Non-Maximum Suppressi
 
 In real-time computer vision models such as YOLO, post-processing can generate tens of thousands of candidate detections per frame. Standard bounding box objects with heap-allocated `String` class names induce significant ARC and memory allocation overhead.
 
-`SwiftVision` introduces ``BoundingBoxSIMD``:
+`SwiftVision` introduces `BoundingBoxSIMD`:
 1. **Zero-Heap Value Representation**: Encapsulates bounding coordinates in hardware `SIMD4<Float>` registers and replaces strings with integer `classId: Int32`.
 2. **Accelerated Vector IoU**: Computes intersection, union, and clamping entirely within SIMD registers without memory allocations.
 3. **High-Throughput NMS**: Provides ``NonMaximumSuppression/filter(boxes:iouThreshold:scoreThreshold:)->[BoundingBoxSIMD]`` operating directly on SIMD bounding boxes.
@@ -38,6 +38,6 @@ let detections = NonMaximumSuppression.filter(
 ## Topics
 
 ### Structures
-- ``BoundingBoxSIMD``
-- ``BoundingBox``
+- `BoundingBoxSIMD`
+- `BoundingBox`
 - ``NonMaximumSuppression``

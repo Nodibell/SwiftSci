@@ -151,7 +151,7 @@ public struct NeuralObjectDetector: Sendable {
 
     /// Evaluates detection on YOLO dataset samples (including negative images) after restricting predictions.
     /// - Parameters:
-    ///   - samples: Samples from ``YOLOAnnotationParser/parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)``.
+    ///   - samples: Samples from `YOLOAnnotationParser/parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)`.
     ///   - targetClasses: Labels to keep; `nil` keeps every prediction.
     /// - Throws: An error if inference fails on any image.
     /// - Returns: `DetectionMetrics` including mAP@50, mAP@50:95, and mean IoU.

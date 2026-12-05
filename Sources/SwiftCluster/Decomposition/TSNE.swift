@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Accelerate
 import SwiftPreprocessing
@@ -376,4 +375,3 @@ extension DataFrame {
         return try DataFrame(columns: resultColumns)
     }
 }
-#endif

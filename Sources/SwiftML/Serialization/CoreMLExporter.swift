@@ -880,7 +880,6 @@ public enum CoreMLExporter {
                 classLabels: resolvedLabels
             )
 
-        #if os(macOS)
         case let ovr as OneVsRestClassifier:
             let fittedClasses = await ovr.classes
             guard !fittedClasses.isEmpty else { throw SwiftMLError.modelNotFitted }
@@ -968,7 +967,6 @@ public enum CoreMLExporter {
                 hiddenActivation: actRaw,
                 classLabels: resolvedLabels
             )
-        #endif
 
         default:
             throw SwiftMLError.unsupportedOperation(

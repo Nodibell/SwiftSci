@@ -16,7 +16,7 @@ concurrency:
 
 env:
   SWIFT_PACKAGE_DIR: "."
-  MACOSX_DEPLOYMENT_TARGET: "14.0"
+  MACOSX_DEPLOYMENT_TARGET: "26.0"
 
 jobs:
   # ─────────────────────────────────────────────────────────────
@@ -73,6 +73,57 @@ jobs:
 
       - name: Build Release
         run: swift build -c release
+
+
+  # ─────────────────────────────────────────────────────────────
+  # 2b. iOS and visionOS builds (4.0 Phase 2-A)
+  # ─────────────────────────────────────────────────────────────
+  # Builds every library and test target for the device SDKs. MLX is linked on macOS only until the on-device
+  # smoke test passes (decision D2), so these jobs build the CPU path. They are non-blocking until Phase 2-D gives
+  # every MLX-only type a CPU path; that PR removes `continue-on-error` and makes them required.
+  build-apple-platforms:
+    name: Build (${{ matrix.platform }})
+    runs-on: macos-26
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [iOS, visionOS]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "latest"
+
+      - name: Build for ${{ matrix.platform }}
+        run: |
+          xcodebuild build-for-testing \
+            -scheme SwiftSci-Package \
+            -destination 'generic/platform=${{ matrix.platform }}' \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO
+
+
+  build-cpu-only:
+    name: Build (macOS, MLX trait off)
+    runs-on: macos-26
+    continue-on-error: true  # Required from Phase 2-D, like build-apple-platforms.
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "latest"
+
+      - name: Build without MLX
+        run: swift build --build-tests --disable-default-traits
 
 
   # ─────────────────────────────────────────────────────────────

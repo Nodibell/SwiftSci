@@ -54,6 +54,9 @@ final class ExporterTests: XCTestCase {
     // MARK: - Python Environment Helper
 
     private func ensurePythonONNXEnvironment() throws {
+        #if !os(macOS)
+        throw XCTSkip("Python validation needs macOS")
+        #else
         let probe = Process()
         probe.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         probe.arguments = ["python3", "-c", "import onnx, onnxruntime, numpy"]
@@ -78,10 +81,12 @@ final class ExporterTests: XCTestCase {
             }
             throw XCTSkip("Skipping: cannot run python3 (\(error)).")
         }
+        #endif
     }
 
     private func runPythonONNXValidation(modelURL: URL, script: String) throws {
         try ensurePythonONNXEnvironment()
+        #if os(macOS)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["python3", "-c", script]
@@ -95,6 +100,7 @@ final class ExporterTests: XCTestCase {
             let errMsg = String(data: errData, encoding: .utf8) ?? ""
             XCTFail("Python onnx.checker or onnxruntime validation failed: \(errMsg)")
         }
+        #endif
     }
 
     func testONNXExporterBinaryWithONNXRuntimeValidation() throws {

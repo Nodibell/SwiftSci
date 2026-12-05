@@ -46,7 +46,9 @@ Or add individual targeted modules to your target dependencies:
 )
 ```
 
-> **Platform & Toolchain Requirements:** macOS 14+ (Apple Silicon M-Series), Swift 6.3+ (use an Xcode toolchain that provides Swift 6.3 or later).
+> **Platform & Toolchain Requirements:** macOS 26+, iOS 26+ or visionOS 26+ on Apple silicon, Swift 6.3+ (an Xcode toolchain that provides Swift 6.3 or later). GPU acceleration through MLX is on by default (the `MLX` package trait) and runs on macOS. On iOS and visionOS it stays off until it passes on-device testing.
+>
+> **4.0 in development:** this is the `release/4.0.0` integration branch. Until Phase 2 of the [roadmap](ROADMAP/ROADMAP.md) is complete, the package builds only on macOS with the `MLX` trait on.
 
 ---
 

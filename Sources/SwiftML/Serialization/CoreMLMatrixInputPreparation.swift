@@ -19,7 +19,7 @@ public struct CoreMLMatrixInputPreparation: Sendable {
     /// workspace capacity when preparation finishes. The returned owner retains its own quota.
     /// Keep the source and fitted plan separately accounted for. Acquisition may wait;
     /// provide headroom beyond any pool quota held on the same budget.
-    /// Nonfinite or overflowing converted values throw. Float16 requires macOS 15.
+    /// Nonfinite or overflowing converted values throw.
     /// Prediction still copies prepared bytes into an exclusive pool slot.
     public func prepare(_ source: PreparedNumericBatch, preprocessing plan: StandardPreprocessingPlan,
                               budget: MemoryBudget) async throws -> CoreMLPreparedMatrix {

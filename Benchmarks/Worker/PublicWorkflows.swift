@@ -165,6 +165,9 @@ struct PublicWorkflowInput: Decodable {
       let requestURL = directory.appendingPathComponent("reload-request.json")
       let responseURL = directory.appendingPathComponent("reload-response.json")
       try JSONEncoder().encode(request).write(to: requestURL)
+      #if !os(macOS)
+      throw BenchmarkFailure("Fresh-process reload needs macOS")
+      #else
       let process = Process()
       process.executableURL = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL
       process.arguments = ["--workflow-reload", requestURL.path, responseURL.path]
@@ -189,6 +192,7 @@ struct PublicWorkflowInput: Decodable {
         throw BenchmarkFailure("Fresh-process \(route) reload failed: \(response.error ?? "invalid response")")
       }
       output += response.predictions
+      #endif
     }
     return output + [1]
   }

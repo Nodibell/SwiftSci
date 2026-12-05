@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "persisted-naive-bayes-classifier",
+  "kind": "numerical-fixture-v1",
+  "rows": 36,
+  "sha256": "5d3a828760eabead836d8d056f21a8e1e2197aac13481592199678210b56b997",
+  "size_bytes": 2185,
+  "source": "repository:Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "license": "Repository license; original synthetic fixture",
+  "generator_version": 1,
+  "fixture": "Benchmarks/Fixtures/estimator-persistence/inputs/persisted-naive-bayes-classifier.json",
+  "source_fixture": "Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "source_sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+  "source_size_bytes": 405,
+  "reference_fixture": "Benchmarks/Fixtures/estimator-persistence/references/persisted-naive-bayes-classifier.json",
+  "reference_sha256": "38851ea9f2c23256ff92f8261069e135b01b855b2290c28a4a85caf454fdf36f",
+  "reference_size_bytes": 1213,
+  "reference_basis": "persistence-identity-v1",
+  "operation": "persisted-estimator",
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "id": "persisted-classification",
+  "warmups": 0,
+  "samples": 2,
+  "batches": 1,
+  "timeout_seconds": 120,
+  "cases": [
+    {
+      "id": "classification-pipeline-fit",
+      "dataset": "classification-pipeline-fit",
+      "workload": "persisted-classification-v1"
+    },
+    {
+      "id": "classification-pipeline-artifact",
+      "dataset": "classification-pipeline-artifact",
+      "workload": "persisted-classification-v1"
+    },
+    {
+      "id": "classification-pipeline-coreml",
+      "dataset": "classification-pipeline-coreml",
+      "workload": "persisted-classification-v1"
+    }
+  ]
+}

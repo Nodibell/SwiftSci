@@ -1,0 +1,370 @@
+{
+  "schema_version": 1,
+  "name": "ovr-metrics-contiguous-default",
+  "operation": "multiclass-ovr-metrics",
+  "source": {
+    "name": "SwiftSci multiclass one-vs-rest metric exact rational fixtures",
+    "path": "source-spec.json",
+    "sha256": "e66e6d12d455904368a0bdf5f35cae2a361f0fca152e66ba8ffa9f1839883027",
+    "bytes": 725,
+    "kind": "synthetic rational specification",
+    "generator": "build_exact_metric_fixtures.py"
+  },
+  "inputIdentity": {
+    "sha256": "637c5996fb5e0687f4fd0812536c38f7f70ad8bbfb5584185d04c1f805a6db48",
+    "bytes": 572
+  },
+  "model": {
+    "observations": 8,
+    "classes": 3,
+    "absentClasses": 0,
+    "curveClasses": [
+      0,
+      1,
+      2
+    ],
+    "averaging": [
+      "macro",
+      "weighted",
+      "micro"
+    ],
+    "undefinedEncoding": "defined flag 0 and value 0",
+    "precision": "float64"
+  },
+  "outputOrder": [
+    {
+      "name": "classes",
+      "shape": [
+        3
+      ],
+      "offset": 0,
+      "count": 3,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocAUCMacroWeightedMicro",
+      "shape": [
+        3
+      ],
+      "offset": 3,
+      "count": 3,
+      "layout": "row-major"
+    },
+    {
+      "name": "averagePrecisionMacroWeightedMicro",
+      "shape": [
+        3
+      ],
+      "offset": 6,
+      "count": 3,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocAUCPerClassDefinedThenValue",
+      "shape": [
+        2,
+        3
+      ],
+      "offset": 9,
+      "count": 6,
+      "layout": "row-major"
+    },
+    {
+      "name": "averagePrecisionPerClassDefinedThenValue",
+      "shape": [
+        2,
+        3
+      ],
+      "offset": 15,
+      "count": 6,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve0PointCount",
+      "shape": [
+        1
+      ],
+      "offset": 21,
+      "count": 1,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve0FPR",
+      "shape": [
+        8
+      ],
+      "offset": 22,
+      "count": 8,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve0TPR",
+      "shape": [
+        8
+      ],
+      "offset": 30,
+      "count": 8,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve0FiniteThresholds",
+      "shape": [
+        7
+      ],
+      "offset": 38,
+      "count": 7,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve1PointCount",
+      "shape": [
+        1
+      ],
+      "offset": 45,
+      "count": 1,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve1FPR",
+      "shape": [
+        7
+      ],
+      "offset": 46,
+      "count": 7,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve1TPR",
+      "shape": [
+        7
+      ],
+      "offset": 53,
+      "count": 7,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve1FiniteThresholds",
+      "shape": [
+        6
+      ],
+      "offset": 60,
+      "count": 6,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve2PointCount",
+      "shape": [
+        1
+      ],
+      "offset": 66,
+      "count": 1,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve2FPR",
+      "shape": [
+        6
+      ],
+      "offset": 67,
+      "count": 6,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve2TPR",
+      "shape": [
+        6
+      ],
+      "offset": 73,
+      "count": 6,
+      "layout": "row-major"
+    },
+    {
+      "name": "rocCurve2FiniteThresholds",
+      "shape": [
+        5
+      ],
+      "offset": 79,
+      "count": 5,
+      "layout": "row-major"
+    }
+  ],
+  "exactRationalReference": {
+    "method": "Python standard-library Fraction arithmetic over the exact decimal scores; ROC-AUC trapezoids are cross-checked against the Mann-Whitney pair count; undefined per-class scores are encoded as a zero defined-flag and a zero value",
+    "values": [
+      0.0,
+      1.0,
+      2.0,
+      0.8888888888888888,
+      0.875,
+      0.88671875,
+      0.837037037037037,
+      0.8166666666666667,
+      0.7757575757575758,
+      1.0,
+      1.0,
+      1.0,
+      0.8333333333333334,
+      0.8333333333333334,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.7555555555555555,
+      0.7555555555555555,
+      1.0,
+      8.0,
+      0.0,
+      0.0,
+      0.2,
+      0.4,
+      0.4,
+      0.6,
+      0.8,
+      1.0,
+      0.0,
+      0.3333333333333333,
+      0.6666666666666666,
+      0.6666666666666666,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.5,
+      0.4,
+      0.3,
+      0.25,
+      0.2,
+      0.15,
+      0.1,
+      7.0,
+      0.0,
+      0.0,
+      0.2,
+      0.2,
+      0.4,
+      0.8,
+      1.0,
+      0.0,
+      0.3333333333333333,
+      0.3333333333333333,
+      0.6666666666666666,
+      1.0,
+      1.0,
+      1.0,
+      0.6,
+      0.5,
+      0.45,
+      0.4,
+      0.3,
+      0.2,
+      6.0,
+      0.0,
+      0.0,
+      0.0,
+      0.16666666666666666,
+      0.3333333333333333,
+      1.0,
+      0.0,
+      0.5,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.6,
+      0.5,
+      0.4,
+      0.25,
+      0.2
+    ],
+    "rationalValues": [
+      "0",
+      "1",
+      "2",
+      "8/9",
+      "7/8",
+      "227/256",
+      "113/135",
+      "49/60",
+      "128/165",
+      "1",
+      "1",
+      "1",
+      "5/6",
+      "5/6",
+      "1",
+      "1",
+      "1",
+      "1",
+      "34/45",
+      "34/45",
+      "1",
+      "8",
+      "0",
+      "0",
+      "1/5",
+      "2/5",
+      "2/5",
+      "3/5",
+      "4/5",
+      "1",
+      "0",
+      "1/3",
+      "2/3",
+      "2/3",
+      "1",
+      "1",
+      "1",
+      "1",
+      "1/2",
+      "2/5",
+      "3/10",
+      "1/4",
+      "1/5",
+      "3/20",
+      "1/10",
+      "7",
+      "0",
+      "0",
+      "1/5",
+      "1/5",
+      "2/5",
+      "4/5",
+      "1",
+      "0",
+      "1/3",
+      "1/3",
+      "2/3",
+      "1",
+      "1",
+      "1",
+      "3/5",
+      "1/2",
+      "9/20",
+      "2/5",
+      "3/10",
+      "1/5",
+      "6",
+      "0",
+      "0",
+      "0",
+      "1/6",
+      "1/3",
+      "1",
+      "0",
+      "1/2",
+      "1",
+      "1",
+      "1",
+      "1",
+      "3/5",
+      "1/2",
+      "2/5",
+      "1/4",
+      "1/5"
+    ]
+  },
+  "tolerances": {
+    "atol": 1e-12,
+    "rtol": 1e-12
+  }
+}

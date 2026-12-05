@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "id": "persisted-estimators",
+  "warmups": 0,
+  "samples": 1,
+  "batches": 1,
+  "timeout_seconds": 120,
+  "cases": [
+    {
+      "id": "persisted-linear-svc",
+      "dataset": "persisted-linear-svc",
+      "workload": "persisted-estimator-v1"
+    },
+    {
+      "id": "persisted-hist-gradient-boosting-classifier",
+      "dataset": "persisted-hist-gradient-boosting-classifier",
+      "workload": "persisted-estimator-v1"
+    },
+    {
+      "id": "persisted-hist-gradient-boosting-regressor",
+      "dataset": "persisted-hist-gradient-boosting-regressor",
+      "workload": "persisted-estimator-v1"
+    },
+    {
+      "id": "persisted-calibrated-classifier",
+      "dataset": "persisted-calibrated-classifier",
+      "workload": "persisted-estimator-v1"
+    },
+    {
+      "id": "persisted-mlp-classifier",
+      "dataset": "persisted-mlp-classifier",
+      "workload": "persisted-estimator-v1"
+    },
+    {
+      "id": "persisted-one-vs-rest-classifier",
+      "dataset": "persisted-one-vs-rest-classifier",
+      "workload": "persisted-estimator-v1"
+    },
+    {
+      "id": "persisted-naive-bayes-classifier",
+      "dataset": "persisted-naive-bayes-classifier",
+      "workload": "persisted-estimator-v1"
+    },
+    {
+      "id": "persisted-complement-naive-bayes-classifier",
+      "dataset": "persisted-complement-naive-bayes-classifier",
+      "workload": "persisted-estimator-v1"
+    }
+  ]
+}

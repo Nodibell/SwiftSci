@@ -122,6 +122,21 @@
       "purpose": "Training-only public regression pipeline and fresh-process Core ML/native reload diagnostics"
     },
     {
+      "profile": "metric-conformance",
+      "tier": "cpu",
+      "purpose": "Exact multiclass one-vs-rest ROC-AUC, average precision and ROC curves with absent and non-contiguous classes"
+    },
+    {
+      "profile": "persisted-classification",
+      "tier": "cpu",
+      "purpose": "Exact imputing, scaling decision-tree classification pipeline with fresh-process PipelineArtifact and Core ML reload"
+    },
+    {
+      "profile": "persisted-estimators",
+      "tier": "cpu",
+      "purpose": "Fresh-process bit-identical reload of every estimator made persistable in 3.16"
+    },
+    {
       "profile": "neural-shaped-conformance",
       "tier": "apple",
       "purpose": "Bounded wider decoder and longer-context full/cached CPU and Metal conformance"

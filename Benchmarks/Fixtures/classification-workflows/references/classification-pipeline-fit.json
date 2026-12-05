@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "name": "classification-pipeline-fit",
+  "operation": "persisted-classification",
+  "route": "fit",
+  "source": {
+    "name": "SwiftSci persisted classification pipeline exact fixtures",
+    "path": "source-spec.json",
+    "sha256": "ca5323e57dd05338cf07b1e837a7ed60d674f7c2c2d68849e33408d9aed4897c",
+    "bytes": 783,
+    "kind": "synthetic rational specification",
+    "generator": "build_classification_workflow_fixtures.py"
+  },
+  "inputIdentity": {
+    "sha256": "afa099142f62fad8b27b00fcb955d7830c5f832938c0f1adbc121828d6539e38",
+    "bytes": 1335
+  },
+  "model": {
+    "observations": 12,
+    "heldoutObservations": 5,
+    "features": 3,
+    "classes": [
+      2,
+      5,
+      9
+    ],
+    "steps": [
+      "Imputer(mean)",
+      "StandardScaler(population)"
+    ],
+    "estimator": "DecisionTreeClassifier(gini)",
+    "nodes": 7,
+    "splits": 3,
+    "leaves": 4,
+    "distinctQueryLeaves": 3,
+    "rationalImputerStatistics": [
+      "39/10",
+      "121/12",
+      "111/22"
+    ],
+    "rationalPopulationVariance": [
+      "893/15",
+      "10475/144",
+      "20399/264"
+    ],
+    "rawThresholds": [
+      "11/2",
+      "31/2",
+      "49/4"
+    ]
+  },
+  "independentReference": {
+    "method": "Exact Fraction imputation, population variance and Gini tree growth on imputed raw values; 60-digit Decimal square roots for scales; unique best splits and query threshold margins asserted by the generator",
+    "values": [
+      12,
+      5,
+      3,
+      3.9,
+      10.083333333333334,
+      5.045454545454546,
+      3.9,
+      10.083333333333334,
+      5.045454545454546,
+      7.715784686817883,
+      8.5289539543578,
+      8.790275274070739,
+      2,
+      5,
+      9,
+      5,
+      2,
+      9,
+      5,
+      2,
+      2,
+      2,
+      2,
+      2,
+      5,
+      2,
+      2,
+      2,
+      2,
+      2,
+      2,
+      5,
+      1.0,
+      0.0,
+      0.0,
+      0.6,
+      0.2,
+      0.2,
+      1.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+      1
+    ]
+  },
+  "tolerances": {
+    "atol": 1e-10,
+    "rtol": 1e-10
+  }
+}

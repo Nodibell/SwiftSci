@@ -531,13 +531,16 @@ internal func buildGLMClassifierModel(
 ///   - outputName: Output label column name (Int64).
 ///   - treesNodes: Array of per-tree node arrays (one element for single tree, multiple for forest).
 ///   - classLabels: Integer class labels (default: `[0, 1]`).
+///   - leafProbabilities: Write each leaf's class distribution (a decision tree's `predictProbability`)
+///     instead of one vote for its majority class (a random forest's default hard vote).
 /// - Returns: Binary `.mlmodel` `Data`.
 internal func buildTreeEnsembleClassifierModel(
     name: String,
     inputNames: [String],
     outputName: String,
     treesNodes: [[FlatTreeNode]],
-    classLabels: [Int64] = [0, 1]
+    classLabels: [Int64] = [0, 1],
+    leafProbabilities: Bool = false
 ) -> Data {
     buildTreeEnsembleClassifierModel(
         name: name,
@@ -546,7 +549,8 @@ internal func buildTreeEnsembleClassifierModel(
         probabilitiesName: defaultProbabilitiesOutputName(for: outputName),
         treesNodes: treesNodes,
         numericClasses: classLabels.map { (c: Int64) -> Double in Double(c) },
-        classLabels: .int64(classLabels)
+        classLabels: .int64(classLabels),
+        leafProbabilities: leafProbabilities
     )
 }
 
@@ -558,7 +562,8 @@ internal func buildTreeEnsembleClassifierModel(
     probabilitiesName: String?,
     treesNodes: [[FlatTreeNode]],
     numericClasses: [Double],
-    classLabels: CoreMLClassLabels
+    classLabels: CoreMLClassLabels,
+    leafProbabilities: Bool = false
 ) -> Data {
     var model = ProtobufWriter()
     model.writeVarintField(fieldNumber: ModelField.specificationVersion, value: 4)
@@ -587,6 +592,23 @@ internal func buildTreeEnsembleClassifierModel(
             n.writeVarintField(fieldNumber: TreeNodeField.nodeId, value: UInt64(i))
             if node.isLeaf {
                 n.writeVarintField(fieldNumber: TreeNodeField.nodeBehavior, value: TreeNodeBehavior.leafNode.rawValue)
+                // A leaf's class distribution is ordered like the sorted fitted classes, which is `numericClasses`.
+                if leafProbabilities, let distribution = node.classDistribution, distribution.count == numClasses {
+                    // Core ML breaks an exact tie toward the highest class index; SwiftSci predicts the smallest
+                    // tied label (`value`). Raising that class by one ULP keeps the exported label identical.
+                    let majority = numericClasses.firstIndex(of: node.value)
+                    let top = distribution.max() ?? 0
+                    let tied = distribution.filter { $0 == top }.count > 1
+                    for (classIndex, probability) in distribution.enumerated() where probability != 0 {
+                        var leaf = ProtobufWriter()
+                        let value = tied && classIndex == majority ? (probability * leafWeight).nextUp : probability * leafWeight
+                        leaf.writeVarintField(fieldNumber: EvaluationInfoField.evaluationIndex, value: UInt64(classIndex))
+                        leaf.writeDoubleField(fieldNumber: EvaluationInfoField.evaluationValue, value: value)
+                        n.writeBytesField(fieldNumber: TreeNodeField.evaluationInfo, bytes: leaf.data)
+                    }
+                    params.writeBytesField(fieldNumber: TreeEnsembleParametersField.nodes, bytes: n.data)
+                    continue
+                }
                 var leaf = ProtobufWriter()
                 let evalIdx = numericClasses.firstIndex(of: node.value)
                     ?? numericClasses.firstIndex(where: { (c: Double) -> Bool in Int64(c) == Int64(node.value) })

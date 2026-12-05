@@ -55,6 +55,7 @@
         "nist-anova-decimal",
         "pca-cpu",
         "multinomial-nb-cpu",
+        "multiclass-ovr-metrics",
         "linear-fixed-cpu",
         "logistic-fixed-cpu",
         "kmeans-one-cpu",
@@ -70,7 +71,9 @@
         "dataframe-model",
         "dataframe-model-sweep",
         "scientific-workflow",
-        "persisted-regression"
+        "persisted-regression",
+        "persisted-classification",
+        "persisted-estimator"
       ]
     },
     "scope": {

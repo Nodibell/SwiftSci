@@ -32,6 +32,9 @@ enum NumericalInputs {
   case decimalANOVA(groups: [[String]])
   case pca(PCAFixtureInput)
   case naiveBayes(NBFixtureInput)
+  case ovrMetrics(OVRMetricsInput)
+  case classificationWorkflow(ClassificationWorkflowInput)
+  case estimatorPersistence(EstimatorPersistenceInput)
   case fixedLinear(ControlledInferenceInput)
   case fixedLogistic(ControlledInferenceInput)
   case oneCluster(ControlledKMeansInput)
@@ -42,7 +45,7 @@ enum NumericalInputs {
   static func decode(_ data: Data, operation: String, datasetKind: String, rows: Int)
     throws -> NumericalInputs?
   {
-    let isNumerical = ["scientific-workflow", "persisted-regression", "dataframe-model", "dataframe-model-sweep", "vision-letterbox-cpu", "decoder-fixed-f32", "decoder-shaped-f32", "dataframe-semantics", "supervised-logistic-cpu", "supervised-scale", "supervised-ols-cpu", "ols-cpu", "nist-anova", "nist-anova-decimal", "pca-cpu", "multinomial-nb-cpu", "linear-fixed-cpu", "logistic-fixed-cpu", "kmeans-one-cpu", "kalman-fixed-cpu", "vector-cosine", "kernel-shap"].contains(operation)
+    let isNumerical = ["scientific-workflow", "persisted-regression", "persisted-classification", "persisted-estimator", "dataframe-model", "dataframe-model-sweep", "vision-letterbox-cpu", "decoder-fixed-f32", "decoder-shaped-f32", "dataframe-semantics", "supervised-logistic-cpu", "supervised-scale", "supervised-ols-cpu", "ols-cpu", "nist-anova", "nist-anova-decimal", "pca-cpu", "multinomial-nb-cpu", "multiclass-ovr-metrics", "linear-fixed-cpu", "logistic-fixed-cpu", "kmeans-one-cpu", "kalman-fixed-cpu", "vector-cosine", "kernel-shap"].contains(operation)
     guard isNumerical == (datasetKind == "numerical-fixture-v1") else {
       throw BenchmarkFailure("Numerical workload/dataset mismatch")
     }
@@ -61,6 +64,9 @@ enum NumericalInputs {
     case "kalman-fixed-cpu": return .controlledKalman(try ControlledKalmanInput.decode(data, rows: rows))
     case "vector-cosine": return .vectorCosine(try VectorCosineFixtureInput.decode(data, rows: rows))
     case "kernel-shap": return .kernelSHAP(try KernelSHAPFixtureInput.decode(data, rows: rows))
+    case "persisted-classification": return .classificationWorkflow(try ClassificationWorkflowInput.decode(data, rows: rows))
+    case "persisted-estimator": return .estimatorPersistence(try EstimatorPersistenceInput.decode(data, rows: rows))
+    case "multiclass-ovr-metrics": return .ovrMetrics(try OVRMetricsInput.decode(data, rows: rows))
     default: break
     }
     if operation == "pca-cpu" {
@@ -128,6 +134,9 @@ extension Worker {
     case .kernelSHAP(let input): return await executeKernelSHAP(input)
     case .pca(let input): return try await executePCA(input)
     case .naiveBayes(let input): return try await executeNaiveBayes(input)
+    case .ovrMetrics(let input): return try executeOVRMetrics(input)
+    case .classificationWorkflow(let input): return .values(try await input.execute(directory: artifactDirectory))
+    case .estimatorPersistence(let input): return .values(try await input.execute(directory: artifactDirectory))
     case .ols(let features, let targets):
       let model = LinearRegression(device: .cpu)
       try await model.fit(features: features, targets: targets)

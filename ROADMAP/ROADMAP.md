@@ -628,14 +628,18 @@ Peak memory measured against `3.14.0` on AC power with `Benchmarks/LLMMemory`; s
 
 **Goal:** one library for every Apple platform (no separate "Lite" fork). The minimum OS is raised to **macOS 26 / iOS 26 / visionOS 26**, a breaking change and therefore a major version. Apple Silicon only.
 
-**Start:** after v3.15.0 is tagged.
+**Start:** every prerequisite is closed as of v3.16.2; work starts with Phase 0.
+
+**Gate:** Phases 0 and 1 end in written decisions. No Phase 2 code starts until the audit and the spike report exist and the product layout (below) is decided.
+
+**Execution plan:** [4.0 Execution Plan](../Documentation/Design/4.0-ExecutionPlan.md) — PR sequence, branches (every 4.0 PR targets the `release/4.0.0` integration branch; `main` keeps 3.x) and per-PR gates.
 
 #### ✅ Prerequisites
 
-- v3.15.0 tagged (PR #108 CI green).
+- v3.15.0 tagged (PR #108 CI green). ✅
 - Close **G-056 / G-057** (SwiftLLM memory). ✅ Measured in 3.16.0.
-- Close **G-059** (read YOLO checkpoint image size and class names).
-- Close **G-060** (YOLO inference image size).
+- Close **G-059** (read YOLO checkpoint image size and class names). ✅ Shipped in 3.15.0.
+- Close **G-060** (YOLO inference image size). ✅ Shipped in 3.15.0.
 
 #### Phase 0 — Honest Code Audit
 
@@ -657,10 +661,11 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
    - Untriaged benchmark conformance failures from the 3.16 follow-up: Core ML probabilities and `LinearSVC` NaN weights.
    - `known-failures` in `Benchmarks/Specs` (pandas NIST Wampler).
    - Open gaps in Saura's `SWIFTSCI_GAPS.md`.
-6. **Platform compromises.** The 28 whole-file `#if os(macOS)` guards, `#available` checks, and macOS-only behavior without a CPU fallback. This feeds Phase 2.
+6. **Platform compromises.** The whole-file `#if os(macOS)` guards (28 counted when this plan was written; recount them exactly), `#available` checks, and macOS-only behavior without a CPU fallback. This feeds Phase 2.
 7. **Deprecations and leftovers.** 3.x deprecated parameters, duplicated code paths, `TODO` / `FIXME` markers, and test-only workarounds such as long timeouts or skipped tests.
+8. **Model lifecycle consistency.** For every estimator and model family, record how it does training, evaluation, persistence, inference and Core ML export: method names, sync versus `async`, error types, which steps are missing. This decides whether Phase 3 introduces one shared lifecycle.
 
-**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — 🟡 drafted (3 P0, 18 P1, 18 P2); Phase 3 below is finalized from it. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
+**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — ✅ done (3 P0, 18 P1, 18 P2); Phase 3 below is finalized from it. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
 
 **Input:** [Parallelism audit](../Documentation/Audit/PARALLELISM_AUDIT.md). It covers every estimator's fit and predict paths and compute backends, and proposes a worker-scaling benchmark. Its findings feed items 2, 3 and 6.
 
@@ -669,7 +674,16 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 1. Build for `generic/platform=iOS` and the iOS / visionOS simulators; record every compile error.
 2. Check that MLX builds and runs on the iOS simulator.
 3. Measure the app size added by MLX and peak memory on a physical iPhone.
-4. Evaluate Apple Foundation Models as an on-device LLM backend for `SwiftAgent`.
+4. Build the CPU-capable modules for iOS **with MLX excluded**, to show the CPU path stands on its own.
+5. Evaluate Apple Foundation Models as an on-device LLM backend for `SwiftAgent`.
+
+**Decisions this phase must make** (not defer to Phase 2):
+
+- **Product layout.** Whether a separate MLX-free core product is needed, based on the measured MLX app size. If yes, define which modules and types belong to it.
+- **MLX on iOS / visionOS: go or no-go.** If no-go, 4.0 still ships on iOS and visionOS with the CPU paths only, and MLX stays macOS-only.
+- **Foundation Models** as a `SwiftAgent` backend: adopt, defer or drop.
+
+**Output:** `Documentation/Design/4.0-Spike.md` with the measurements, the compile-error list and these decisions.
 
 #### Phase 2 — Platform Enablement
 
@@ -678,6 +692,8 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
    - `SwiftML`: `LinearRegression`, `LogisticRegression`, `LinearSVC`, `Losses`.
    - `SwiftCluster`: `KMeans`, `PCA`, `TSNE`, `RandomizedSVD`.
    - `SwiftLLM` core, `SwiftPreprocessing` `HardwareRouter`, `SwiftVision` `CLIPProjector`, `SwiftWorkflow`.
+
+   The CPU path is the baseline, not a fallback added after MLX works: each module above must build and pass its tests with MLX excluded.
 3. **Memory and thermal awareness in `HardwareRouter`**: `os_proc_available_memory()` and `ProcessInfo.thermalState`.
 4. Mark truly macOS-only APIs with `@available(iOS, unavailable)` / `@available(visionOS, unavailable)`.
 5. Remove the 7 now-redundant `#available(macOS 14/15)` checks.
@@ -703,6 +719,21 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 1. **Camera ingestion**: `CVPixelBuffer` input for `YOLOv8Detector`.
 2. **Resumable training**: resume from a checkpoint with optimizer state, epoch counter, scheduler position and EMA. Per-epoch, best and periodic checkpoints already shipped in 3.15.0 (`G-064`); see audit A-016.
 3. **Core ML export** as the main deployment path.
+4. **YOLO training throughput and memory** (`SwiftVision/YOLO`). Halving activation memory matters on iPhone as much as speed on a Mac. Today's training step:
+   - runs every convolution, activation and gradient in `Float32`;
+   - runs `valueAndGrad` without `compile()`, and pads targets to each batch's own box maximum (`YOLODetectionBatch.targets()`), so array shapes change from batch to batch;
+   - decodes, letterboxes, builds mosaics and applies affine, HSV and flip transforms in per-pixel Swift loops over `[Float]` (`YOLODetectionAugmentation.swift`);
+   - prefetches one batch and reads the losses with `.item(Float.self)` every batch, which waits for the GPU (`YOLODetectionTraining.swift`).
+
+   Planned changes, each measured on its own:
+   1. **Mixed precision**: `bfloat16` forward and backward; master weights, optimizer state, EMA, BatchNorm statistics and the loss stay `Float32`. Opt-in at first; the default is chosen from the measurements, including on M1 / M2, which have no native `bfloat16`.
+   2. **Compiled training step**: `compile()` with BatchNorm running statistics as explicit state, and the target box count padded to fixed buckets (16, 32, 64, 128) so shapes stay stable.
+   3. **Augmentation**: decode to `UInt8` and use `vImage` warps, or move normalization, HSV and flip onto the GPU for the whole batch.
+   4. **Pipeline**: a prefetch queue of several batches, `asyncEval`, and losses kept on the GPU and read only when progress is reported.
+
+   **Acceptance:** a recorded `Float32` baseline (images per second, peak memory) on a named Mac before any change; mAP after fine-tuning within the tolerance of that baseline; seeded determinism tests still pass. The release notes report measured speedups only. The same changes apply to classification training. These changes are additive, so they may ship in a 3.x minor release if they are ready before 4.0.
+
+**Not in 4.0:** **AutoML hyperparameter search** (typed search spaces, preprocessing search). It gets its own design and does not block the platform release. Phase 3 should leave room for it, for example by making `AutoMLStrategy` extensible, so it can arrive in a 4.x minor release.
 
 #### Phase 5 — Quality
 
@@ -719,9 +750,11 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 
 #### ⚠️ Risks
 
-- **MLX binary size** — may require a separate non-MLX core product.
+- **MLX binary size** — may require a separate non-MLX core product; decided in Phase 1.
 - **MLX on the iOS simulator** — GPU paths may be limited or unavailable there.
+- **MLX on iOS / visionOS at all** — if the spike says no-go, iOS and visionOS ship CPU-only; the release does not wait for MLX.
 - **LLMs on iPhone** — only small quantized models are realistic.
+- **Minimum OS 26** — an accepted trade-off: it simplifies the code but excludes devices and users that cannot update. Clients that need older systems stay on 3.x.
 
 ---
 

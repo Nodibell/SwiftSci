@@ -4,6 +4,8 @@
 Uses Megvii's own YOLOX code (Apache-2.0):
 
   schedule      yolox_warm_cos_lr for every iteration of a short run.
+  resize        F.interpolate(bilinear, align_corners=False) of a batch, as multiscale
+                training resizes it.
   steps         Two training iterations of the committed random-weight model on the X6
                 batch: the loss in training mode, SGD from Exp.get_optimizer (Nesterov,
                 three parameter groups) with fixed learning rates, and ModelEMA(0.9998)
@@ -90,6 +92,14 @@ def main() -> int:
         if value.dtype.is_floating_point and key.startswith(RECORDED):
             out[f"steps.ema.{key}"] = value.detach().contiguous()
     print(f"steps: losses {losses}, groups {[len(g['params']) for g in optimizer.param_groups]}")
+
+    # Multiscale resizing (yolox_base.Exp.preprocess): bilinear, align_corners=False.
+    generator = torch.Generator().manual_seed(11)
+    batch = torch.rand((2, 3, 64, 96), generator=generator) * 255
+    out["resize.input"] = batch.permute(0, 2, 3, 1).contiguous()
+    for h, w in ((48, 64), (96, 128), (32, 160)):
+        resized = torch.nn.functional.interpolate(batch, size=(h, w), mode="bilinear", align_corners=False)
+        out[f"resize.{h}x{w}"] = resized.permute(0, 2, 3, 1).contiguous()
 
     save_file(out, str(args.fixtures / "yolox-optimization.safetensors"),
               metadata={"schedule": repr(SCHEDULE), "rates": repr(STEP_RATES)})

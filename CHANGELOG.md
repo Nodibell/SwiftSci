@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`YOLOXTrainer` (YOLOX plan, X7b)**: trains or fine-tunes a `YOLOXModel` on a YOLO-format dataset with YOLOX's recipe.
+  - Each iteration follows YOLOX's trainer: an augmented batch, a new multiscale input size every 10 iterations, `YOLOXLoss`, an SGD step at the scheduled rate and an update of the weight average. For the last `noAugmentationEpochs` epochs Mosaic and MixUp stop and the L1 loss starts, at the same epoch as in YOLOX.
+  - `YOLOXTrainingConfiguration(size:)` takes YOLOX's settings for each model size, such as input 416 and no MixUp for Nano and Tiny.
+  - The averaged weights are evaluated on the validation samples every `evaluationInterval` epochs, and every epoch once augmentation stops. `trainedModel(best:)` and `detector(best:)` return the last or the best weights. `requestStop()` ends training after the current iteration.
+  - `YOLOXModel.loadPretrainedWeights(_:)` starts from COCO weights and skips class predictions of another size. `saveWeights(to:)` writes SafeTensors in the official state-dict layout.
+  - Augmentation runs on the CPU one batch ahead of the GPU.
+  - `YOLOXOptimizer` and `YOLOXModelEMA` now update each parameter with one compiled kernel.
+  - Fine-tuned from COCO weights on 2,000 car images (Nano, 10 epochs at 224 px, batch 16), it reaches the same accuracy as PyTorch YOLOX with the same recipe: mAP50 0.556 against 0.552 and mAP50:95 0.331 against 0.335, scored by the same evaluator. It is about 4 times slower per step than PyTorch on MPS (0.49 s against 0.13 s on an M4 Pro). `scripts/yolox/finetune_reference.py` and the opt-in `SWIFTSCI_YOLOX_FINETUNE` test repeat the comparison.
 - **YOLOX optimization and augmentation (YOLOX plan, X7a)**: the parts of YOLOX's training recipe around the loss.
   - `YOLOXLearningRateSchedule` is YOLOX's `yoloxwarmcos` schedule: a quadratic warm-up, a cosine decay, and a constant minimum for the final epochs. `baseRate(batchSize:)` gives YOLOX's `0.01 × batch / 64`.
   - `YOLOXOptimizer` is SGD with Nesterov momentum and YOLOX's three parameter groups: weight decay applies to convolution weights only, not to BatchNorm weights or biases.

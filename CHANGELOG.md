@@ -4,6 +4,18 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [4.0.0] - Unreleased
+
+Integration branch `release/4.0.0`. Every 4.0 change lands here through its own pull request; this section collects their entries, and `release/4.0.0` merges into `main` when 4.0.0 is tagged. Breaking changes are listed under **Breaking** and in the 3.x → 4.0 migration guide.
+
+### Breaking
+
+### Added
+
+### Changed
+
+### Fixed
+
 ## [3.16.2] - 2026-12-04
 
 ### Changed behavior

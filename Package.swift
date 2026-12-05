@@ -361,8 +361,22 @@ let package = Package(
         // whose YOLO code is AGPL-3.0 (see NOTICE): an app can use detection without linking it.
         .target(
             name: "SwiftDetection",
-            dependencies: [],
+            dependencies: [
+                "SwiftSafeTensors",
+                .product(name: "MLX",   package: "mlx-swift",
+                         condition: .when(platforms: [.macOS])),
+                .product(name: "MLXNN", package: "mlx-swift",
+                         condition: .when(platforms: [.macOS])),
+            ],
             path: "Sources/SwiftDetection",
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+        .testTarget(
+            name: "SwiftDetectionTests",
+            dependencies: ["SwiftDetection", "SwiftSafeTensors"],
+            path: "Tests/SwiftDetectionTests",
+            resources: [.copy("Fixtures")],
             cSettings: globalCSettings,
             swiftSettings: globalSwiftSettings
         ),

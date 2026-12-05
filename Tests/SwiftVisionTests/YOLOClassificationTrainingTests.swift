@@ -193,6 +193,13 @@ struct YOLOClassificationFolderTests {
         #expect(text?.contains("YOLO detection split") == true)
     }
 
+    @Test("A missing directory reports the read error, not 'no class subdirectories' (A-037)")
+    func missingDirectory() {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-a037-\(UUID().uuidString)")
+        let text = message { _ = try YOLOClassificationDataset(directory: root) }
+        #expect(text?.hasPrefix("Cannot read \(root.path)") == true)
+    }
+
     @Test("Class folders without images are named in the error")
     func emptyClassFolders() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("yolo-g068-\(UUID().uuidString)")

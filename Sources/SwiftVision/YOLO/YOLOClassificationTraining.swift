@@ -41,12 +41,18 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
     ///
     /// Class names are the subdirectory names sorted alphabetically; files are sorted by path. Every class
     /// subdirectory must contain at least one image (searched recursively), as torchvision's `ImageFolder` requires.
-    /// - Throws: `VisionError.invalidInput` if the directory has no class subdirectories, if a class subdirectory has
+    /// - Throws: `VisionError.invalidInput` if the directory cannot be read (the message carries the file-system
+    ///   reason), has no class subdirectories, if a class subdirectory has
     ///   no images, or if the directory is a YOLO detection split (`images/` and `labels/`) rather than an image folder.
     public init(directory: URL) throws {
         let fm = FileManager.default
-        let entries = (try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
-                                                   options: [.skipsHiddenFiles])) ?? []
+        let entries: [URL]
+        do {
+            entries = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
+                                                 options: [.skipsHiddenFiles])
+        } catch {
+            throw VisionError.invalidInput("Cannot read \(directory.path): \(error.localizedDescription)")
+        }
         let classDirs = entries.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
         guard !classDirs.isEmpty else {

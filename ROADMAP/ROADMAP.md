@@ -660,7 +660,7 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 6. **Platform compromises.** The 28 whole-file `#if os(macOS)` guards, `#available` checks, and macOS-only behavior without a CPU fallback. This feeds Phase 2.
 7. **Deprecations and leftovers.** 3.x deprecated parameters, duplicated code paths, `TODO` / `FIXME` markers, and test-only workarounds such as long timeouts or skipped tests.
 
-**Output:** `Documentation/Audit/4.0.0.md`. Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
+**Output:** [`Documentation/Audit/4.0.0.md`](../Documentation/Audit/4.0.0.md) — 🟡 drafted (3 P0, 18 P1, 18 P2). Each finding records severity, evidence (file and line, test, or release), and a decision: fix in 4.0 (breaking or not), document honestly, or keep with a reason. Phase 3 is finalized from it.
 
 **Input:** [Parallelism audit](../Documentation/Audit/PARALLELISM_AUDIT.md). It covers every estimator's fit and predict paths and compute backends, and proposes a worker-scaling benchmark. Its findings feed items 2, 3 and 6.
 
@@ -694,7 +694,7 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 #### Phase 4 — Mobile Features
 
 1. **Camera ingestion**: `CVPixelBuffer` input for `YOLOv8Detector`.
-2. **Resumable training** with per-epoch checkpoints.
+2. **Resumable training**: resume from a checkpoint with optimizer state, epoch counter, scheduler position and EMA. Per-epoch, best and periodic checkpoints already shipped in 3.15.0 (`G-064`); see audit A-016.
 3. **Core ML export** as the main deployment path.
 
 #### Phase 5 — Quality

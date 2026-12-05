@@ -8,6 +8,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **YOLOX optimization and augmentation (YOLOX plan, X7a)**: the parts of YOLOX's training recipe around the loss.
+  - `YOLOXLearningRateSchedule` is YOLOX's `yoloxwarmcos` schedule: a quadratic warm-up, a cosine decay, and a constant minimum for the final epochs. `baseRate(batchSize:)` gives YOLOX's `0.01 × batch / 64`.
+  - `YOLOXOptimizer` is SGD with Nesterov momentum and YOLOX's three parameter groups: weight decay applies to convolution weights only, not to BatchNorm weights or biases.
+  - `YOLOXModelEMA` keeps YOLOX's moving average of the weights and BatchNorm statistics; its decay ramps up over the first few thousand updates.
+  - `YOLOXModel.initializeBiases(prior:)` sets the class and objectness biases for training from scratch.
+  - The YOLOX network's BatchNorm now updates its running variance like PyTorch, with the unbiased batch variance. MLX's `BatchNorm` uses the biased one, which drifts from PyTorch in training. Inference is unchanged.
+  - Data augmentation follows YOLOX: Mosaic, random affine, MixUp, HSV jitter, horizontal flip and the letterbox `TrainTransform`, with the same random draws in the same order. It is internal for now; the trainer in X7b uses it.
+  - Checked against PyTorch YOLOX and OpenCV 5.1:
+    - the schedule matches for every iteration;
+    - two optimizer steps match on the weights, BatchNorm statistics and moving average;
+    - replayed with YOLOX's own random draws, every augmented box matches;
+    - warping matches OpenCV to a grey level, and HSV conversion matches exactly.
 - **YOLOX training loss (YOLOX plan, X6)**: `YOLOXLoss` computes YOLOX's training objective for a `YOLOXModel` in training mode, for use inside `valueAndGrad`. Labels are assigned with SimOTA: anchors within 1.5 strides of an object centre are candidates, the cost combines class score and IoU, and each object takes as many of the cheapest anchors as its top-10 IoUs sum to. The loss adds the IoU loss (×5), objectness and classification cross-entropy and, optionally, the L1 loss on raw box offsets; each part is divided by the number of foreground anchors. `YOLOXTarget` describes one ground-truth box in input pixels, and `YOLOXLossOutput` returns each part. On a fixed batch the assignment, every loss term and the parameter gradients match PyTorch YOLOX (fixtures from `scripts/yolox/make_training_fixtures.py`). Augmentation, the learning-rate schedule and a training loop follow in X7.
 - **`YOLOXDetector` (YOLOX plan, X5)**: object detection with YOLOX in `SwiftDetection`, usable without SwiftVision and its AGPL-3.0 code.
   - `YOLOXDetector(size:weightsURL:)` loads converted official weights. `detect(imageURL:)`, `detect(image:)` and the batched `detect(images:)` return `BoundingBox` values in image pixels, clipped to the image.

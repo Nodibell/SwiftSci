@@ -32,10 +32,57 @@ enum YOLOXActivation: Sendable {
     }
 }
 
+/// `nn.BatchNorm2d` with PyTorch's training semantics, for NHWC tensors.
+///
+/// MLX's `BatchNorm` updates `running_var` with the biased batch variance; PyTorch, and
+/// therefore every YOLOX checkpoint, uses the unbiased one (`n / (n − 1)` larger, with
+/// `n = batch × height × width`). Normalization itself uses the biased variance in both.
+final class YOLOXBatchNorm: Module, UnaryLayer {
+    let eps: Float
+    let momentum: Float
+    let weight: MLXArray
+    let bias: MLXArray
+    @ParameterInfo(key: "running_mean") var runningMean: MLXArray
+    @ParameterInfo(key: "running_var") var runningVar: MLXArray
+
+    init(featureCount: Int, eps: Float, momentum: Float) {
+        self.eps = eps
+        self.momentum = momentum
+        weight = MLXArray.ones([featureCount])
+        bias = MLXArray.zeros([featureCount])
+        _runningMean.wrappedValue = MLXArray.zeros([featureCount])
+        _runningVar.wrappedValue = MLXArray.ones([featureCount])
+        super.init()
+        freeze(recursive: false, keys: ["running_mean", "running_var"])
+    }
+
+    override func unfreeze(recursive: Bool = true, keys: [String]? = nil, strict: Bool = false) throws {
+        try super.unfreeze(recursive: recursive, keys: keys, strict: strict)
+        freeze(recursive: false, keys: ["running_mean", "running_var"])
+    }
+
+    func callAsFunction(_ x: MLXArray) -> MLXArray {
+        let axes = Array(0..<(x.ndim - 1))
+        var mean = runningMean
+        var variance = runningVar
+        if training {
+            mean = x.mean(axes: axes)
+            variance = x.variance(axes: axes)
+            let n = x.size / x.dim(-1)
+            let unbiased = n > 1 ? variance * Float(n) / Float(n - 1) : variance
+            let m = momentum
+            // In place, as MLXNN's BatchNorm does: the Module caches its arrays.
+            runningMean._updateInternal((1 - m) * stopGradient(runningMean) + m * stopGradient(mean))
+            runningVar._updateInternal((1 - m) * stopGradient(runningVar) + m * stopGradient(unbiased))
+        }
+        return (x - mean) * rsqrt(variance + eps) * weight + bias
+    }
+}
+
 /// `BaseConv`: Conv2d, then BatchNorm, then the activation. Padding keeps the size ("same").
 final class BaseConv: YOLOXLayer {
     let conv: Conv2d
-    let bn: BatchNorm
+    let bn: YOLOXBatchNorm
     let activation: YOLOXActivation
 
     init(_ inChannels: Int, _ outChannels: Int, kernelSize: Int, stride: Int,
@@ -44,7 +91,7 @@ final class BaseConv: YOLOXLayer {
                       kernelSize: IntOrPair(kernelSize), stride: IntOrPair(stride),
                       padding: IntOrPair((kernelSize - 1) / 2), groups: groups, bias: bias)
         // yolox_base.Exp.get_model sets eps 1e-3 and momentum 0.03 on every BatchNorm2d.
-        bn = BatchNorm(featureCount: outChannels, eps: 1e-3, momentum: 0.03)
+        bn = YOLOXBatchNorm(featureCount: outChannels, eps: 1e-3, momentum: 0.03)
         self.activation = activation
     }
 

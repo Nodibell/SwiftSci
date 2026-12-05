@@ -47,6 +47,16 @@ YOLOAnnotationParser, DetectionMetrics), NeuralObjectDetector with the
 Apple Vision engine, and every other module. SwiftDetection does not
 depend on SwiftVision, so an app can use it without linking the YOLO code.
 
+YOLOX: Apache-2.0
+-----------------
+
+scripts/yolox/ converts the official YOLOX checkpoints
+(https://github.com/Megvii-BaseDetection/YOLOX, Copyright (c) Megvii Inc.,
+Apache-2.0) to SafeTensors. Converted weights keep the Apache-2.0 license
+and record their source in their metadata. SwiftSci's YOLOX port will carry
+the same attribution in each ported file.
+
+
 SwiftSci does not bundle or download any Ultralytics weights.
 Pretrained Ultralytics weights are licensed separately by Ultralytics.
 

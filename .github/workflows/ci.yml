@@ -178,6 +178,7 @@ jobs:
             --target SwiftLLM \
             --target SwiftExplain \
             --target SwiftVisualization \
+            --target SwiftSafeTensors \
             --target SwiftDetection \
             --target SwiftVision \
             --target SwiftDatabase \

@@ -666,6 +666,8 @@ Before any 4.0 code changes, audit the whole codebase for compromises: places wh
 
 #### Phase 1 — Spike
 
+**Status:** 🟡 [spike report](../Documentation/Design/4.0-Spike.md) drafted. Measured: compile survey on iOS, visionOS and both simulators; MLX on the iOS simulator (does not start); app size; Foundation Models on macOS. Not measured: peak memory and a GPU smoke test on a physical iPhone.
+
 1. Build for `generic/platform=iOS` and the iOS / visionOS simulators; record every compile error.
 2. Check that MLX builds and runs on the iOS simulator.
 3. Measure the app size added by MLX and peak memory on a physical iPhone.

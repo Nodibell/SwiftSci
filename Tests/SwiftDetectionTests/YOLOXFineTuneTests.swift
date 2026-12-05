@@ -37,6 +37,8 @@ struct YOLOXFineTuneTests {
         var seed: UInt64?
         var output: String?
         var evaluate: [String]?
+        /// Writes each evaluated model's detections on this many validation images to `<weights>.detections.json`.
+        var detections: Int?
     }
 
     private static var spec: Spec? {
@@ -107,6 +109,15 @@ struct YOLOXFineTuneTests {
                                        weightsURL: URL(fileURLWithPath: path))
             let detector = try YOLOXDetector(model: model, classNames: spec.classes, inputWidth: configuration.inputSize,
                                              inputHeight: configuration.inputSize)
+            if let count = spec.detections {
+                let rows: [[String: Any]] = try validation.prefix(count).map { sample in
+                    let boxes = try detector.detect(imageURL: sample.imageURL)
+                    return ["image": sample.imageURL.path,
+                            "boxes": boxes.map { [$0.xMin, $0.yMin, $0.xMax, $0.yMax, $0.confidence] }]
+                }
+                try JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted])
+                    .write(to: URL(fileURLWithPath: path + ".detections.json"))
+            }
             let metrics = try detector.evaluate(samples: validation, batchSize: 16)
             print(String(format: "EVAL %@: mAP50 %.4f mAP50:95 %.4f precision %.4f recall %.4f",
                          URL(fileURLWithPath: path).lastPathComponent, metrics.map50, metrics.map50_95,

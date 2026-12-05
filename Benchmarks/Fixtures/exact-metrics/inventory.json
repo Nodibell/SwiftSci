@@ -1,0 +1,45 @@
+{
+  "source": {
+    "name": "SwiftSci multiclass one-vs-rest metric exact rational fixtures",
+    "path": "source-spec.json",
+    "sha256": "e66e6d12d455904368a0bdf5f35cae2a361f0fca152e66ba8ffa9f1839883027",
+    "bytes": 725,
+    "kind": "synthetic rational specification",
+    "generator": "build_exact_metric_fixtures.py"
+  },
+  "reference_basis": "exact-rational-v1",
+  "fixtures": [
+    {
+      "name": "ovr-metrics-noncontiguous-absent",
+      "operation": "multiclass-ovr-metrics",
+      "input": "inputs/ovr-metrics-noncontiguous-absent.json",
+      "reference": "references/ovr-metrics-noncontiguous-absent.json",
+      "rows": 10,
+      "output_values": 63,
+      "inputIdentity": {
+        "sha256": "af1e7116620f6fc3ce0b25ae2f91f5d8f0d70624aaea951d367240a8759f6444",
+        "bytes": 827
+      },
+      "referenceIdentity": {
+        "sha256": "d99b4908d72056e0f2c1b5b66567370232de4af046a135ea58d04c10304f6e57",
+        "bytes": 5242
+      }
+    },
+    {
+      "name": "ovr-metrics-contiguous-default",
+      "operation": "multiclass-ovr-metrics",
+      "input": "inputs/ovr-metrics-contiguous-default.json",
+      "reference": "references/ovr-metrics-contiguous-default.json",
+      "rows": 8,
+      "output_values": 84,
+      "inputIdentity": {
+        "sha256": "637c5996fb5e0687f4fd0812536c38f7f70ad8bbfb5584185d04c1f805a6db48",
+        "bytes": 572
+      },
+      "referenceIdentity": {
+        "sha256": "627c300e6bc0c126f68fcb6f6e001bb12c6d003e252450427902eefb4886bc00",
+        "bytes": 6104
+      }
+    }
+  ]
+}

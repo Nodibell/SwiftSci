@@ -66,7 +66,7 @@ Output validation happens inside each worker. It has no separate pipeline folder
 | Family | Entry points & guides | Scope |
 | --- | --- | --- |
 | Unified CLI facade | [bench.py](Tools/bench.py), [suite_cli.py](Tools/suite_cli.py), [pyproject.toml](pyproject.toml) | Single entry point (`list`, `doctor`, `build`, `run`, `accept`, `scientific`, `compare-engines`, `controls`, `trial`, `release-gate`) and unified `uv` environment |
-| Standardized contracts, conformance & sweeps | [bench.py](Tools/bench.py), [acceptance.py](Tools/acceptance.py), [comparison_suite.py](Tools/comparison_suite.py), [sweeps.py](Tools/sweeps.py) | `28` profiles (`cpu`, `apple`, `sweep`), `206` datasets, `65` workload contracts against pandas/NumPy, Polars, DuckDB, and [Python MLX](MLX-COMPARISONS.md) |
+| Standardized contracts, conformance & sweeps | [bench.py](Tools/bench.py), [acceptance.py](Tools/acceptance.py), [comparison_suite.py](Tools/comparison_suite.py), [sweeps.py](Tools/sweeps.py) | `31` profiles (`cpu`, `apple`, `sweep`), `219` datasets, `68` workload contracts against pandas/NumPy, Polars, DuckDB, and [Python MLX](MLX-COMPARISONS.md) |
 | Scientific accuracy-gated validation | [scientific_validation_suite.py](Tools/scientific_validation_suite.py), [scientific_reference_worker.py](Python/scientific_reference_worker.py) | `39` scientific workloads + `3` rolling-origin time-series backtests (Holt-Winters, ARIMA/SARIMA/AutoARIMA, ML, PCA/KMeans, TreeSHAP, Stats, SwiftLLM KV-cache ablation) |
 | Pretrained Llama, GGUF & `llama.cpp` diagnostics | [pretrained guide](Fixtures/pretrained/README.md), [generation](Fixtures/pretrained/GENERATION.md), [llama.cpp](Fixtures/pretrained/LLAMA-CPP.md), [check_pretrained_inspection.py](Tests/check_pretrained_inspection.py) | Synthetic CPU preflight controls plus opt-in Llama 3.2 1B BF16 inspection, MLX-LM generation/precision sweeps, and GGUF / `llama.cpp` comparison |
 | Core ML & memory-budget trial harnesses | [CoreMLInference](CoreMLInference/README.md), [BoundedInference](BoundedInference/README.md), [FusedPreprocessingTrial](FusedPreprocessingTrial/README.md), [MixedWorkloads](MixedWorkloads/README.md), [PersistentModelTrial](PersistentModelTrial/README.md) | Isolated `CoreMLPredictor`, matrix pool, `CoreMLBatchPipeline` concurrency/backpressure, fused imputation/scaling/packing, and shared `MemoryBudget` trials |
@@ -285,7 +285,7 @@ The `tabular-smoke` and `tabular-migration` profiles select the 19 supported mig
 
 ## Profiles and supported operations
 
-All `28` standardized profiles declared under [Specs/profiles/](Specs/profiles/) and [Specs/acceptance.json](Specs/acceptance.json):
+All `31` standardized profiles declared under [Specs/profiles/](Specs/profiles/) and [Specs/acceptance.json](Specs/acceptance.json):
 
 | Profile | Tier | Cases | Warmups / samples | Processes | Scope |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -317,6 +317,9 @@ All `28` standardized profiles declared under [Specs/profiles/](Specs/profiles/)
 | `neural-shaped-conformance` | `apple` | 12 | 1 / 3 | 1 | Wider decoder and longer context conformance on CPU and Metal GPU |
 | `scientific-workflow` | `cpu` | 4 | 0 / 2 | 1 | End-to-end CSV read, filter, join, matrix, OLS workflows |
 | `persisted-workflow` | `cpu` | 6 | 0 / 2 | 1 | Training-only preprocessing, native reload, Core ML export in fresh process |
+| `metric-conformance` | `cpu` | 2 | 0 / 1 | 1 | Multiclass one-vs-rest ROC-AUC, average precision and ROC curves against exact rationals |
+| `persisted-classification` | `cpu` | 3 | 0 / 2 | 1 | `[Imputer, StandardScaler]` + decision tree: fit, `PipelineArtifact` and Core ML in a fresh process |
+| `persisted-estimators` | `cpu` | 8 | 0 / 1 | 1 | Bit-identical fresh-process reload of eight 3.16 estimators |
 
 The first three profiles each contain 11 table workloads and three NIST checks. All four adapters support CSV read, numeric filtering, stable sorting, grouped sum, matrix export, target-vector export, standard scaling, min-max scaling, mean, sample variance and sample standard deviation. The `pandas` adapter uses pandas for dataframe work and NumPy for numerical work.
 
@@ -459,6 +462,10 @@ This completes the declared testing infrastructure scope, not certification of e
 ## Public workflow conformance
 
 The `scientific-workflow` profile checks four complete CSV-to-numerical-result cases with declared column types, duplicate join keys, and reordered inputs. The `persisted-workflow` profile checks training-only preprocessing and prediction, native regressor reload, and composite Core ML pipeline export in fresh processes. Read the [workflow contracts](Fixtures/workflows/README.md) for the distinction between fitted-state validation and persistence, diagnostic timing limits, and retained failure evidence. Both profiles run in the CPU acceptance tier. CI also challenges passing workers with corrupt answers and malformed inputs via [check_public_workflow_workers.py](Tests/check_public_workflow_workers.py).
+
+The `metric-conformance` profile checks `multiclassROCAUC`, `multiclassAveragePrecision` and `multiclassROCCurve` on a contiguous case and on non-contiguous labels with one absent class. References are exact `Fraction` values; ROC-AUC is cross-checked against the Mann-Whitney pair count. SwiftSci's macro and weighted averages skip classes with no positives. scikit-learn instead returns `nan` for macro ROC-AUC and counts the absent class as 0 in macro average precision, so the two disagree on that case by design. Read the [metric contracts](Fixtures/exact-metrics/README.md) for the output encoding.
+
+The `persisted-classification` profile fits `ClassificationPipeline([Imputer(.mean), StandardScaler()], DecisionTreeClassifier)` on data with missing values, then predicts directly, after a `PipelineArtifact` reload, and through `writeCoreML` in a fresh process. The reference is an exact rational CART that refuses inputs with near-tied splits, tied leaves or query values near a threshold. The `persisted-estimators` profile saves `LinearSVC`, both histogram gradient boosting estimators, `CalibratedClassifier`, `MLPClassifier`, `OneVsRestClassifier`, `NaiveBayes` and `ComplementNaiveBayes`, reloads each in a fresh process and requires bit-identical outputs. Read the [classification workflow](Fixtures/classification-workflows/README.md) and [estimator persistence](Fixtures/estimator-persistence/README.md) contracts.
 
 ## Scientific validation suite
 

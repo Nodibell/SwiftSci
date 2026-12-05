@@ -229,7 +229,8 @@ public enum CoreMLExporter {
             inputNames: featureNames,
             outputName: outputName,
             treesNodes: [state.nodes],
-            classLabels: classLabels
+            classLabels: classLabels,
+            leafProbabilities: true
         )
     }
 
@@ -851,7 +852,8 @@ public enum CoreMLExporter {
                 probabilitiesName: probabilitiesName,
                 treesNodes: [nodes],
                 numericClasses: resolvedNumeric,
-                classLabels: resolvedLabels
+                classLabels: resolvedLabels,
+                leafProbabilities: true
             )
 
         case let rf as RandomForestClassifier:

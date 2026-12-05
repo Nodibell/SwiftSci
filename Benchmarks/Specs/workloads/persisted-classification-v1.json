@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "persisted-classification-v1",
+  "operation": "persisted-classification",
+  "scope": "full-pipeline",
+  "output": "Complete ordered numeric outputs defined in Benchmarks/Fixtures/classification-workflows/README.md",
+  "atol": 1e-10,
+  "rtol": 1e-10,
+  "semantics": "Fit public ClassificationPipeline(transformers: [Imputer(mean), StandardScaler], estimator: DecisionTreeClassifier(gini)) on training rows with missing values only. Validate imputation statistics, scaler state, sorted classes, training and held-out labels, held-out probabilities and unchanged fitted state. Fit route ends here. Artifact route saves a versioned PipelineArtifact, then a fresh process loads ClassificationPipeline.load(from:) and predicts raw held-out rows including missing values. Core ML route writes the whole pipeline with writeCoreML, then a fresh CPU-only process compiles it and predicts labels and class probabilities. NumPy comparator implements mean imputation, population scaling and Gini tree growth and reloads NPZ state in a fresh process, not Swift or Core ML formats. Includes export, compilation, process startup and reload; timings and parent-only RSS are diagnostic."
+}

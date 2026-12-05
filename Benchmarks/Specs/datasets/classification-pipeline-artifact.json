@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "classification-pipeline-artifact",
+  "kind": "numerical-fixture-v1",
+  "rows": 12,
+  "sha256": "bf5b01e3bb6b501d221a1ade55cf25ccfd865bb2a947d4993bba6b52e0796125",
+  "size_bytes": 1340,
+  "source": "repository:Benchmarks/Fixtures/classification-workflows/source-spec.json",
+  "license": "Repository license; original synthetic fixture",
+  "generator_version": 1,
+  "fixture": "Benchmarks/Fixtures/classification-workflows/inputs/classification-pipeline-artifact.json",
+  "source_fixture": "Benchmarks/Fixtures/classification-workflows/source-spec.json",
+  "source_sha256": "ca5323e57dd05338cf07b1e837a7ed60d674f7c2c2d68849e33408d9aed4897c",
+  "source_size_bytes": 783,
+  "reference_fixture": "Benchmarks/Fixtures/classification-workflows/references/classification-pipeline-artifact.json",
+  "reference_sha256": "b577a7ac94497669015eb8b5b3d38f13698f72dddf325dda50350c2a30072685",
+  "reference_size_bytes": 2327,
+  "reference_basis": "classification-workflow-reference-v1",
+  "operation": "persisted-classification",
+  "tolerances": {
+    "atol": 1e-10,
+    "rtol": 1e-10
+  }
+}

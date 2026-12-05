@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "id": "persisted-mlp-classifier",
+  "kind": "numerical-fixture-v1",
+  "rows": 36,
+  "sha256": "5213b14b0ea4d741fe1780e679a3885330253e318e66d1a35464b525f84a4b7a",
+  "size_bytes": 2177,
+  "source": "repository:Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "license": "Repository license; original synthetic fixture",
+  "generator_version": 1,
+  "fixture": "Benchmarks/Fixtures/estimator-persistence/inputs/persisted-mlp-classifier.json",
+  "source_fixture": "Benchmarks/Fixtures/estimator-persistence/source-spec.json",
+  "source_sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+  "source_size_bytes": 405,
+  "reference_fixture": "Benchmarks/Fixtures/estimator-persistence/references/persisted-mlp-classifier.json",
+  "reference_sha256": "59a5da1c8f52714654ed8197e1825b74bc018f1706685938a70d0b48e891f552",
+  "reference_size_bytes": 1197,
+  "reference_basis": "persistence-identity-v1",
+  "operation": "persisted-estimator",
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

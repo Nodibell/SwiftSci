@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "id": "multiclass-ovr-metrics-v1",
+  "operation": "multiclass-ovr-metrics",
+  "scope": "operation",
+  "output": "finite little-endian float64 sequence; order and dimensions pinned in reference",
+  "atol": 1e-12,
+  "rtol": 1e-12,
+  "semantics": "Multiclass one-vs-rest ROC and precision-recall metrics over a fixed probability matrix. Output column labels, ROC-AUC with macro, weighted and micro averaging, average precision with the same averages, per-class ROC-AUC and average precision as (defined flag, value) pairs where an undefined score is (0, 0), then for each requested class the one-vs-rest ROC curve point count, false-positive rates, true-positive rates and every threshold after the leading +infinity. Macro and weighted averages skip classes whose score is undefined. Swift calls Metrics.rocAUC/averagePrecision(yTrue:probabilities:classes:average:), rocAUCPerClass, averagePrecisionPerClass and rocCurve(yTrue:probabilities:classIndex:classes:). Python implements the one-vs-rest binarization, distinct-threshold curves, trapezoidal AUC and step-wise average precision with NumPy, not scikit-learn. Independent expected values use exact Fraction arithmetic. Small diagnostic only, no model-quality claim."
+}

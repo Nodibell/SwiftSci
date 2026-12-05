@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "name": "persisted-hist-gradient-boosting-regressor",
+  "operation": "persisted-estimator",
+  "estimator": "hist-gradient-boosting-regressor",
+  "source": {
+    "name": "SwiftSci fresh-process estimator persistence fixtures",
+    "path": "source-spec.json",
+    "sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+    "bytes": 405,
+    "kind": "synthetic integer-formula specification",
+    "generator": "build_estimator_persistence_fixtures.py"
+  },
+  "inputIdentity": {
+    "sha256": "dfba59b8a062f91474a075fb00f231edb7f471420b263c2bb4b2da28ff767739",
+    "bytes": 2288
+  },
+  "model": {
+    "observations": 36,
+    "queryObservations": 8,
+    "features": 3,
+    "task": "regression",
+    "targets": "continuous"
+  },
+  "outputOrder": [
+    "queryRows",
+    "outputWidth",
+    "predictionBitMismatches",
+    "probabilityBitMismatches",
+    "success"
+  ],
+  "independentReference": {
+    "method": "Persistence identity: the oracle is the in-process output before save(to:); a new process loads the file and must reproduce every Float64 bit pattern",
+    "values": [
+      8,
+      1,
+      0,
+      0,
+      1
+    ]
+  },
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "name": "SwiftSci fresh-process estimator persistence fixtures",
+  "train_rows": 36,
+  "query_rows": 8,
+  "estimators": [
+    "linear-svc",
+    "hist-gradient-boosting-classifier",
+    "hist-gradient-boosting-regressor",
+    "calibrated-classifier",
+    "mlp-classifier",
+    "one-vs-rest-classifier",
+    "naive-bayes-classifier",
+    "complement-naive-bayes-classifier"
+  ]
+}

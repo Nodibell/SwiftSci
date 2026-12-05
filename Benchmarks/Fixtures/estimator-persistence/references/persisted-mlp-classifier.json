@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "name": "persisted-mlp-classifier",
+  "operation": "persisted-estimator",
+  "estimator": "mlp-classifier",
+  "source": {
+    "name": "SwiftSci fresh-process estimator persistence fixtures",
+    "path": "source-spec.json",
+    "sha256": "8ce772d2b010c7ae32bb00579fe4593aad12f9f9e2613b53521511c98687a17e",
+    "bytes": 405,
+    "kind": "synthetic integer-formula specification",
+    "generator": "build_estimator_persistence_fixtures.py"
+  },
+  "inputIdentity": {
+    "sha256": "5213b14b0ea4d741fe1780e679a3885330253e318e66d1a35464b525f84a4b7a",
+    "bytes": 2177
+  },
+  "model": {
+    "observations": 36,
+    "queryObservations": 8,
+    "features": 3,
+    "task": "classification",
+    "targets": "multiclass"
+  },
+  "outputOrder": [
+    "queryRows",
+    "outputWidth",
+    "predictionBitMismatches",
+    "probabilityBitMismatches",
+    "success"
+  ],
+  "independentReference": {
+    "method": "Persistence identity: the oracle is the in-process output before save(to:); a new process loads the file and must reproduce every Float64 bit pattern",
+    "values": [
+      8,
+      3,
+      0,
+      0,
+      1
+    ]
+  },
+  "tolerances": {
+    "atol": 0,
+    "rtol": 0
+  }
+}

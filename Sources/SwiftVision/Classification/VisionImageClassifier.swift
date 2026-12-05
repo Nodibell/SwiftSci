@@ -30,9 +30,7 @@ import ImageIO
 public struct VisionImageClassifier: Sendable {
 
     /// Set of standard supported image file extensions.
-    public static let supportedExtensions: Set<String> = [
-        "jpg", "jpeg", "png", "heic", "bmp", "tiff", "tif", "webp", "gif"
-    ]
+    public static let supportedExtensions: Set<String> = ImageDataset.supportedFileExtensions
 
     /// Initializes a new VisionImageClassifier instance.
     public init() {}

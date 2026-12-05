@@ -27,6 +27,7 @@ let package = Package(
         .library(name: "SwiftLLM",           targets: ["SwiftLLM"]),
         .library(name: "SwiftExplain",       targets: ["SwiftExplain"]),
         .library(name: "SwiftVisualization", targets: ["SwiftVisualization"]),
+        .library(name: "SwiftDetection",     targets: ["SwiftDetection"]),
         .library(name: "SwiftVision",        targets: ["SwiftVision"]),
         .library(name: "SwiftDatabase",      targets: ["SwiftDatabase"]),
         .library(name: "SwiftAgent",         targets: ["SwiftAgent"]),
@@ -334,11 +335,22 @@ let package = Package(
         ),
 
         // ── SwiftVision ──────────────────────────────────────────────────
+        // ── SwiftDetection ───────────────────────────────────────────────
+        // MIT, with Apache-2.0 attribution for YOLOX-derived files. Must not depend on SwiftVision,
+        // whose YOLO code is AGPL-3.0 (see NOTICE): an app can use detection without linking it.
+        .target(
+            name: "SwiftDetection",
+            dependencies: [],
+            path: "Sources/SwiftDetection",
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
         .target(
             name: "SwiftVision",
             dependencies: [
                 "SwiftDataFrame",
                 "SwiftML",
+                "SwiftDetection",
             ],
             path: "Sources/SwiftVision",
             resources: [
@@ -349,7 +361,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SwiftVisionTests",
-            dependencies: ["SwiftVision"],
+            dependencies: ["SwiftVision", "SwiftDetection"],
             path: "Tests/SwiftVisionTests",
             cSettings: globalCSettings,
             swiftSettings: globalSwiftSettings

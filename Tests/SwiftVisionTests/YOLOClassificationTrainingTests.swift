@@ -72,10 +72,10 @@ struct YOLOClassificationTrainingTests {
 
     @Test("Fused checkpoint keys name the classifier's ConvBlock module paths")
     func fusedBlockPaths() {
-        let model = YOLOv8ClassificationModel(scale: .classification(.n), numClasses: 2)
+        let model = YOLOClassificationModel(scale: .classification(.n), numClasses: 2)
         let current = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
         let raw = ["b2.bottleneckList.0.cv1.conv.bias": MLXArray.zeros([16]), "head.conv.conv.bias": MLXArray.zeros([1280])]
-        let fused = YOLOv8Classifier.fusedBlocks(raw, current: current)
+        let fused = YOLOClassifier.fusedBlocks(raw, current: current)
         let convBlocks = Set(model.namedModules().compactMap { $0.1 is ConvBlock ? $0.0 : nil })
         #expect(fused == ["b2.bottleneckList.0.cv1", "head.conv"])
         #expect(fused.isSubset(of: convBlocks))
@@ -129,7 +129,7 @@ struct YOLOClassificationTrainingTests {
 
         // Task-local random state: the global MLX state is shared with tests running in parallel.
         let classifier = withRandomState(MLXRandom.RandomState(seed: 0)) {
-            YOLOv8Classifier(scale: .classification(.n), classLabels: train.classNames, imageSize: 32)
+            YOLOClassifier(scale: .classification(.n), classLabels: train.classNames, imageSize: 32)
         }
         // From scratch, BatchNorm running statistics (momentum 0.03) need ~100 steps to settle.
         var configuration = YOLOClassificationTrainingConfiguration(epochs: 16, batchSize: 4, workers: 4)
@@ -151,7 +151,7 @@ struct YOLOClassificationTrainingTests {
 
         let file = root.appendingPathComponent("weights.safetensors")
         try await classifier.saveWeights(to: file)
-        let reloaded = YOLOv8Classifier(scale: .classification(.n), numClasses: 2, imageSize: 32)
+        let reloaded = YOLOClassifier(scale: .classification(.n), numClasses: 2, imageSize: 32)
         try await reloaded.loadWeights(contentsOf: file)
         #expect(await reloaded.classLabels == ["blue", "red"])
         let image = try ImageDataset.load(from: val.samples[0].url)
@@ -159,10 +159,10 @@ struct YOLOClassificationTrainingTests {
         #expect(zip(p1, p2).allSatisfy { abs($0 - $1) < 1e-6 })
 
         // Transfer to a three-class head keeps every backbone tensor and re-initializes only the linear layer.
-        let three = YOLOv8Classifier(scale: .classification(.n), classLabels: ["a", "b", "c"], imageSize: 32)
+        let three = YOLOClassifier(scale: .classification(.n), classLabels: ["a", "b", "c"], imageSize: 32)
         let transfer = try await three.loadPretrainedWeights(contentsOf: file)
         #expect(transfer.reinitialized == ["head.linear.bias", "head.linear.weight"])
-        let wrongSize = YOLOv8Classifier(scale: .classification(.s), numClasses: 2, imageSize: 32)
+        let wrongSize = YOLOClassifier(scale: .classification(.s), numClasses: 2, imageSize: 32)
         await #expect(throws: VisionError.self) { try await wrongSize.loadPretrainedWeights(contentsOf: file) }
         await #expect(throws: VisionError.self) { try await three.train(on: train) }
     }
@@ -336,7 +336,7 @@ struct YOLOTrainingProgressTests {
             }
         }
         let dataset = try YOLOClassificationDataset(directory: root)
-        let classifier = YOLOv8Classifier(scale: .classification(.n), classLabels: dataset.classNames, imageSize: 32)
+        let classifier = YOLOClassifier(scale: .classification(.n), classLabels: dataset.classNames, imageSize: 32)
         let configuration = YOLOClassificationTrainingConfiguration(epochs: 2, batchSize: 8, workers: 2,
                                                                     mlxCacheLimit: 64 << 20)
         let updates = LockedBatchProgress()

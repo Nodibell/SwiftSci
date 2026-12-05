@@ -8,7 +8,7 @@ GPU-accelerated real-time object detection inference using YOLOv8 architectures 
 
 ### 1. Preprocessing Images with Letterbox
 
-`YOLOPreprocessor` resizes input images to the model's input resolution (`640 × 640` by default; a detector uses its ``YOLOv8Detector/imageSize``) while strictly preserving original aspect ratios using symmetric `(114, 114, 114)` gray padding:
+`YOLOPreprocessor` resizes input images to the model's input resolution (`640 × 640` by default; a detector uses its ``YOLODetector/imageSize``) while strictly preserving original aspect ratios using symmetric `(114, 114, 114)` gray padding:
 
 ```swift
 import SwiftVision
@@ -24,7 +24,7 @@ let inputTensor = preprocessor.preprocess(image: image)   // [1, 640, 640, 3], l
 Parse binary `.onnx` model files directly into MLX weight dictionaries:
 
 ```swift
-let detector = YOLOv8Detector()
+let detector = YOLODetector()
 // Converts ONNX kernels to MLX layout and throws if any component is missing or mis-shaped
 try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
 ```
@@ -34,7 +34,7 @@ try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
 Execute GPU-accelerated forward pass inference, Distribution Focal Loss (DFL) decoding, and Non-Maximum Suppression (NMS):
 
 <!-- docc-snippet-setup
-let detector = YOLOv8Detector(confidenceThreshold: 0.25, iouThreshold: 0.45)
+let detector = YOLODetector(confidenceThreshold: 0.25, iouThreshold: 0.45)
 -->
 ```swift
 let detections = try await detector.detect(imageURL: URL(fileURLWithPath: "sample.jpg"))

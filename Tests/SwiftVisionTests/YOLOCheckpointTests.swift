@@ -13,8 +13,8 @@ struct YOLOCheckpointTests {
 
     @Test("Model size is inferred from the first convolution for every size and both layouts")
     func sizeInference() throws {
-        for size in YOLOv8Size.allCases {
-            let width = YOLOv8Scale.detection(size).channels(64)
+        for size in YOLOSize.allCases {
+            let width = YOLOScale.detection(size).channels(64)
             let ultralytics = try YOLOCheckpointInfo.describe(
                 shapes: ["model.0.conv.weight": [width, 3, 3, 3], "model.22.cv3.0.2.bias": [5]],
                 metadata: ["task": "detect", "imgsz": "[320, 320]", "names": "{0: 'a', 1: 'b', 2: 'c', 3: 'd', 4: 'e'}"])
@@ -37,7 +37,7 @@ struct YOLOCheckpointTests {
     @Test("A saved detector reopens with its size, class names and input size, and identical outputs")
     func detectorRoundTrip() async throws {
         MLXRandom.seed(11)
-        let detector = YOLOv8Detector(scale: .detection(.s), classLabels: ["car", "bus"], imageSize: 96)
+        let detector = YOLODetector(scale: .detection(.s), classLabels: ["car", "bus"], imageSize: 96)
         #expect(await detector.imageSize == 96)
         let file = temporaryFile("det.safetensors")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -45,13 +45,13 @@ struct YOLOCheckpointTests {
         #expect(try YOLOCheckpointInfo.read(contentsOf: file)
                 == YOLOCheckpointInfo(task: .detect, size: .s, classLabels: ["car", "bus"], imageSize: 96))
 
-        let reopened = try await YOLOv8Detector.load(contentsOf: file, confidenceThreshold: 0)
+        let reopened = try await YOLODetector.load(contentsOf: file, confidenceThreshold: 0)
         #expect(reopened.scale == .detection(.s))
         #expect(await reopened.classLabels == ["car", "bus"])
         #expect(await reopened.imageSize == 96)
         let image = ImageDataset(width: 120, height: 80, channels: 3,
                                  data: (0..<(120 * 80 * 3)).map { Double($0 % 251) / 251 })
-        let a = try await YOLOv8Detector(scale: .detection(.s), confidenceThreshold: 0, classLabels: ["car", "bus"],
+        let a = try await YOLODetector(scale: .detection(.s), confidenceThreshold: 0, classLabels: ["car", "bus"],
                                          imageSize: 96).withWeights(from: file).detect(image: image)
         let b = try await reopened.detect(image: image)
         #expect(a == b)
@@ -62,26 +62,26 @@ struct YOLOCheckpointTests {
         try await reopened.exportONNX(to: onnx)   // defaults to the detector's 96 px
         #expect(try YOLOCheckpointInfo.read(contentsOf: onnx)
                 == YOLOCheckpointInfo(task: .detect, size: .s, classLabels: ["car", "bus"], imageSize: 96))
-        await #expect(throws: VisionError.self) { _ = try await YOLOv8Classifier.load(contentsOf: file) }
+        await #expect(throws: VisionError.self) { _ = try await YOLOClassifier.load(contentsOf: file) }
     }
 
     @Test("A saved classifier reopens with its size, class names and input size")
     func classifierRoundTrip() async throws {
-        let classifier = YOLOv8Classifier(scale: .classification(.m), classLabels: ["cat", "dog", "fox"], imageSize: 64)
+        let classifier = YOLOClassifier(scale: .classification(.m), classLabels: ["cat", "dog", "fox"], imageSize: 64)
         let file = temporaryFile("cls.safetensors")
         defer { try? FileManager.default.removeItem(at: file) }
         try await classifier.saveWeights(to: file)
-        let reopened = try await YOLOv8Classifier.load(contentsOf: file)
+        let reopened = try await YOLOClassifier.load(contentsOf: file)
         #expect(reopened.scale == .classification(.m))
         #expect(reopened.preprocessor.size == 64)
         #expect(await reopened.classLabels == ["cat", "dog", "fox"])
-        await #expect(throws: VisionError.self) { _ = try await YOLOv8Detector.load(contentsOf: file) }
+        await #expect(throws: VisionError.self) { _ = try await YOLODetector.load(contentsOf: file) }
     }
 
     @Test("Converted Ultralytics SafeTensors and classifier ONNX exports describe and reopen correctly")
     func ultralyticsAndONNXClassifier() async throws {
         MLXRandom.seed(21)
-        let original = YOLOv8Classifier(scale: .classification(.s), classLabels: ["cat", "dog"], imageSize: 64)
+        let original = YOLOClassifier(scale: .classification(.s), classLabels: ["cat", "dog"], imageSize: 64)
         let image = ImageDataset(width: 70, height: 50, channels: 3, data: (0..<(70 * 50 * 3)).map { Double($0 % 89) / 89 })
         let expected = try await original.probabilities(image: image)
 
@@ -103,9 +103,9 @@ struct YOLOCheckpointTests {
         try MLX.save(arrays: converted, metadata: ["names": "{0: 'cat', 1: 'dog'}"], url: ultralytics)
         #expect(try YOLOCheckpointInfo.read(contentsOf: ultralytics)
                 == YOLOCheckpointInfo(task: .classify, size: .s, classLabels: ["cat", "dog"], imageSize: nil))
-        let reopened = try await YOLOv8Classifier.load(contentsOf: ultralytics)
+        let reopened = try await YOLOClassifier.load(contentsOf: ultralytics)
         #expect(reopened.preprocessor.size == 224)   // no recorded size: the classification default
-        let sameSize = YOLOv8Classifier(scale: .classification(.s), classLabels: ["cat", "dog"], imageSize: 64)
+        let sameSize = YOLOClassifier(scale: .classification(.s), classLabels: ["cat", "dog"], imageSize: 64)
         try await sameSize.loadWeights(contentsOf: ultralytics)
         let got = try await sameSize.probabilities(image: image)
         #expect(zip(expected, got).allSatisfy { abs($0 - $1) < 1e-6 })
@@ -115,7 +115,7 @@ struct YOLOCheckpointTests {
         try await original.exportONNX(to: onnx)
         #expect(try YOLOCheckpointInfo.read(contentsOf: onnx)
                 == YOLOCheckpointInfo(task: .classify, size: .s, classLabels: ["cat", "dog"], imageSize: 64))
-        let fromONNX = try await YOLOv8Classifier.load(contentsOf: onnx)
+        let fromONNX = try await YOLOClassifier.load(contentsOf: onnx)
         let onnxProbabilities = try await fromONNX.probabilities(image: image)
         #expect(zip(expected, onnxProbabilities).allSatisfy { abs($0 - $1) < 1e-4 })
     }
@@ -139,9 +139,9 @@ struct YOLOCheckpointTests {
 
     @Test("Inference sizes round up to a multiple of 32")
     func sizeRounding() async {
-        #expect(await YOLOv8Detector(scale: .detection(.n), imageSize: 100).imageSize == 128)
-        #expect(await YOLOv8Detector(scale: .detection(.n), imageSize: 0).imageSize == 32)
-        #expect(await YOLOv8Detector().imageSize == 640)
+        #expect(await YOLODetector(scale: .detection(.n), imageSize: 100).imageSize == 128)
+        #expect(await YOLODetector(scale: .detection(.n), imageSize: 0).imageSize == 32)
+        #expect(await YOLODetector().imageSize == 640)
     }
 }
 
@@ -165,7 +165,7 @@ struct YOLOTrainingCheckpointTests {
         return try YOLOClassificationDataset(directory: root)
     }
 
-    private func probe(_ classifier: YOLOv8Classifier) async throws -> [Double] {
+    private func probe(_ classifier: YOLOClassifier) async throws -> [Double] {
         try await classifier.probabilities(image: ImageDataset(width: 20, height: 20, channels: 3,
                                                                data: (0..<1200).map { Double($0 % 97) / 97 }))
     }
@@ -176,7 +176,7 @@ struct YOLOTrainingCheckpointTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let data = try classificationSet(root.appendingPathComponent("data"), count: 4)
         let checkpoints = root.appendingPathComponent("weights")
-        let classifier = YOLOv8Classifier(scale: .classification(.n), classLabels: data.classNames, imageSize: 32)
+        let classifier = YOLOClassifier(scale: .classification(.n), classLabels: data.classNames, imageSize: 32)
         var configuration = YOLOClassificationTrainingConfiguration(epochs: 3, batchSize: 4, workers: 2,
                                                                     checkpointDirectory: checkpoints, checkpointPeriod: 2)
         configuration.optimization.warmupEpochs = 0
@@ -186,7 +186,7 @@ struct YOLOTrainingCheckpointTests {
         #expect(report.bestCheckpoint == checkpoints.appendingPathComponent("best.safetensors"))
         #expect(report.epochs.map { $0.checkpoint?.lastPathComponent } == [nil, "epoch_2.safetensors", nil])
         #expect(report.epochs.filter(\.isBest).last?.epoch == report.selectedEpoch)
-        let reopened = try await YOLOv8Classifier.load(contentsOf: try #require(report.bestCheckpoint))
+        let reopened = try await YOLOClassifier.load(contentsOf: try #require(report.bestCheckpoint))
         let a = try await probe(classifier), b = try await probe(reopened)
         #expect(zip(a, b).allSatisfy { abs($0 - $1) < 1e-6 })
         #expect(try YOLOCheckpointInfo.read(contentsOf: try #require(report.lastCheckpoint)).classLabels == ["background", "car"])
@@ -199,7 +199,7 @@ struct YOLOTrainingCheckpointTests {
         let data = try classificationSet(root.appendingPathComponent("data"), count: 4)
         let checkpoints = root.appendingPathComponent("weights")
 
-        let afterEpoch = YOLOv8Classifier(scale: .classification(.n), classLabels: data.classNames, imageSize: 32)
+        let afterEpoch = YOLOClassifier(scale: .classification(.n), classLabels: data.classNames, imageSize: 32)
         let configuration = YOLOClassificationTrainingConfiguration(epochs: 5, batchSize: 4, workers: 2,
                                                                     checkpointDirectory: checkpoints)
         await #expect(throws: CancellationError.self) {
@@ -207,11 +207,11 @@ struct YOLOTrainingCheckpointTests {
                 withUnsafeCurrentTask { $0?.cancel() }
             })
         }
-        let best = try await YOLOv8Classifier.load(contentsOf: checkpoints.appendingPathComponent("best.safetensors"))
+        let best = try await YOLOClassifier.load(contentsOf: checkpoints.appendingPathComponent("best.safetensors"))
         let kept = try await probe(afterEpoch), saved = try await probe(best)
         #expect(zip(kept, saved).allSatisfy { abs($0 - $1) < 1e-6 })
 
-        let early = YOLOv8Classifier(scale: .classification(.n), classLabels: data.classNames, imageSize: 32)
+        let early = YOLOClassifier(scale: .classification(.n), classLabels: data.classNames, imageSize: 32)
         let before = try await probe(early)
         await #expect(throws: CancellationError.self) {
             _ = try await early.train(on: data, configuration: YOLOClassificationTrainingConfiguration(epochs: 3, batchSize: 2,
@@ -229,7 +229,7 @@ struct YOLOTrainingCheckpointTests {
         let dataRoot = root.appendingPathComponent("data")
         let data = try classificationSet(dataRoot, count: 4)
         let checkpoints = root.appendingPathComponent("weights")
-        let classifier = YOLOv8Classifier(scale: .classification(.n), classLabels: data.classNames, imageSize: 32)
+        let classifier = YOLOClassifier(scale: .classification(.n), classLabels: data.classNames, imageSize: 32)
         let configuration = YOLOClassificationTrainingConfiguration(epochs: 4, batchSize: 4, workers: 2,
                                                                     checkpointDirectory: checkpoints)
         let images = data.samples.map(\.url)
@@ -239,7 +239,7 @@ struct YOLOTrainingCheckpointTests {
                 for url in images { try? Data("not an image".utf8).write(to: url) }
             })
         }
-        let best = try await YOLOv8Classifier.load(contentsOf: checkpoints.appendingPathComponent("best.safetensors"))
+        let best = try await YOLOClassifier.load(contentsOf: checkpoints.appendingPathComponent("best.safetensors"))
         let kept = try await probe(classifier), saved = try await probe(best)
         #expect(zip(kept, saved).allSatisfy { abs($0 - $1) < 1e-6 })
     }
@@ -262,20 +262,20 @@ struct YOLOTrainingCheckpointTests {
         let samples = try YOLOAnnotationParser.parseDatasetSamples(imagesDirectory: images, labelsDirectory: labels,
                                                                    classLabels: ["box"])
         let checkpoints = root.appendingPathComponent("weights")
-        let detector = YOLOv8Detector(scale: .detection(.n), classLabels: ["box"])
+        let detector = YOLODetector(scale: .detection(.n), classLabels: ["box"])
         let report = try await detector.train(on: samples, validation: samples, configuration: YOLODetectionTrainingConfiguration(
             epochs: 2, batchSize: 4, imageSize: 64, workers: 2, checkpointDirectory: checkpoints, checkpointPeriod: 1))
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: checkpoints.path))
                 == ["last.safetensors", "best.safetensors", "epoch_1.safetensors", "epoch_2.safetensors"])
-        let reopened = try await YOLOv8Detector.load(contentsOf: try #require(report.bestCheckpoint))
+        let reopened = try await YOLODetector.load(contentsOf: try #require(report.bestCheckpoint))
         #expect(await reopened.imageSize == 64)
         #expect(await reopened.classLabels == ["box"])
     }
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
     /// Loads weights and returns the detector, for concise tests.
-    func withWeights(from url: URL) throws -> YOLOv8Detector {
+    func withWeights(from url: URL) throws -> YOLODetector {
         try loadWeights(contentsOf: url)
         return self
     }
@@ -285,11 +285,11 @@ extension YOLOv8Detector {
 struct YOLOModelNameTests {
     @Test("Scales, models and checkpoint descriptions report Ultralytics-style names")
     func names() {
-        #expect(YOLOv8Scale.detection(.n).displayName == "YOLOv8n")
-        #expect(YOLOv8Scale.detection(.s, architecture: .yolo11).displayName == "YOLO11s")
-        #expect(YOLOv8Scale.classification(.x, architecture: .yolo11).displayName == "YOLO11x")
-        #expect(YOLOv8Detector(scale: .detection(.n, architecture: .yolo11)).modelName == "YOLO11n")
-        #expect(YOLOv8Classifier(scale: .classification(.m), numClasses: 2, imageSize: 32).modelName == "YOLOv8m-cls")
+        #expect(YOLOScale.detection(.n).displayName == "YOLOv8n")
+        #expect(YOLOScale.detection(.s, architecture: .yolo11).displayName == "YOLO11s")
+        #expect(YOLOScale.classification(.x, architecture: .yolo11).displayName == "YOLO11x")
+        #expect(YOLODetector(scale: .detection(.n, architecture: .yolo11)).modelName == "YOLO11n")
+        #expect(YOLOClassifier(scale: .classification(.m), numClasses: 2, imageSize: 32).modelName == "YOLOv8m-cls")
         let detect = YOLOCheckpointInfo(task: .detect, size: .l, classLabels: [], imageSize: nil, architecture: .yolo11)
         let classify = YOLOCheckpointInfo(task: .classify, size: .s, classLabels: [], imageSize: nil)
         #expect(detect.modelName == "YOLO11l")

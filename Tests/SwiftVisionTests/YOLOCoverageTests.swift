@@ -101,9 +101,9 @@ struct YOLOCoverageTests {
         #expect(head.numClasses == 80)
     }
 
-    @Test("YOLOv8Detector loadWeights end-to-end delegation")
+    @Test("YOLODetector loadWeights end-to-end delegation")
     func testDetectorLoadWeights() async {
-        let detector = YOLOv8Detector()
+        let detector = YOLODetector()
         var weightMap = [String: MLXArray]()
         weightMap["model.0.conv.weight"] = MLXArray.zeros([16, 3, 3, 3])
         let loader = YOLOWeightLoader(weights: weightMap)

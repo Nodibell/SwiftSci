@@ -131,7 +131,7 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 ## What’s new in v3.16.1
 
 - **YOLO classification folders are checked (`SwiftVision`, `G-068`)**: `YOLOClassificationDataset(directory:)` throws for a YOLO detection split (`images/` and `labels/`) and for class folders without images, where it previously trained on classes such as `images` and `labels`. `YOLOClassificationDataset(croppingDetectionSamples:into:)` crops a detection split's labeled boxes into a classification dataset.
-- **Public model names (`G-069`)**: `YOLOv8Scale.displayName` (`YOLO11s`) and `modelName` on detectors, classifiers and `YOLOCheckpointInfo` (`YOLO11s-cls`).
+- **Public model names (`G-069`)**: `YOLOScale.displayName` (`YOLO11s`) and `modelName` on detectors, classifiers and `YOLOCheckpointInfo` (`YOLO11s-cls`).
 
 ## What’s new in v3.16.0
 

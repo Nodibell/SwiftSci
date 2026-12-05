@@ -42,7 +42,7 @@ struct DetectorContractTests {
 
     @Test("Validated loading reports every component without tensors")
     func missingComponents() async throws {
-        let detector = YOLOv8Detector(classLabels: ["car"])
+        let detector = YOLODetector(classLabels: ["car"])
         await #expect(throws: VisionError.self) {
             try await detector.loadWeights(validating: YOLOWeightLoader(weights: [:]))
         }
@@ -59,7 +59,7 @@ struct DetectorContractTests {
 
     @Test("Validated loading rejects shape mismatches, e.g. an 80-class head on a 1-class detector")
     func shapeMismatch() async throws {
-        let detector = YOLOv8Detector(classLabels: ["car"])
+        let detector = YOLODetector(classLabels: ["car"])
         do {
             try await detector.loadWeights(validating: YOLOWeightLoader(weights: mlxLayoutWeights(headClasses: 80)))
             Issue.record("expected shape mismatch")
@@ -103,7 +103,7 @@ struct DetectorContractTests {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("g055-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        let detector = YOLOv8Detector(classLabels: ["car"])
+        let detector = YOLODetector(classLabels: ["car"])
 
         let good = dir.appendingPathComponent("yolov8n.onnx")
         try onnx([
@@ -135,7 +135,7 @@ struct DetectorContractTests {
             "b0.bn.weight": MLXArray.zeros([2]), "b0.bn.bias": MLXArray.zeros([2]),
             "b0.bn.running_mean": MLXArray.zeros([2]), "b0.bn.running_var": MLXArray.zeros([2]),
         ]
-        let folded = YOLOv8Detector.foldingFusedConvBias(
+        let folded = YOLODetector.foldingFusedConvBias(
             ["b0.conv.weight": MLXArray.ones([2, 3, 3, 3]), "b0.conv.bias": MLXArray([0.5, -1.5] as [Float])],
             into: current)
         #expect(folded["b0.conv.bias"] == nil)
@@ -183,8 +183,8 @@ struct DetectorContractTests {
         fusedConv("model.19", [:], into: &weights, module: nParams, destination: "conv_p5")
         let loader = YOLOWeightLoader(weights: weights)
 
-        let mappedBackbone = YOLOv8Detector.foldingFusedConvBias(backbone.weightParameters(from: loader, prefix: "model"), into: bParams)
-        let mappedNeck = YOLOv8Detector.foldingFusedConvBias(neck.weightParameters(from: loader, prefix: "model"), into: nParams)
+        let mappedBackbone = YOLODetector.foldingFusedConvBias(backbone.weightParameters(from: loader, prefix: "model"), into: bParams)
+        let mappedNeck = YOLODetector.foldingFusedConvBias(neck.weightParameters(from: loader, prefix: "model"), into: nParams)
         #expect(Set(mappedBackbone.keys) == Set(bParams.keys), "unloaded: \(Set(bParams.keys).subtracting(mappedBackbone.keys).sorted().prefix(5))")
         #expect(Set(mappedNeck.keys) == Set(nParams.keys), "unloaded: \(Set(nParams.keys).subtracting(mappedNeck.keys).sorted().prefix(5))")
     }

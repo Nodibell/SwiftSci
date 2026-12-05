@@ -26,8 +26,8 @@ struct YOLOExportTests {
     @Test("Classifier export reloads with the same probabilities and class names", arguments: YOLOArchitecture.allCases)
     func classifierRoundTrip(architecture: YOLOArchitecture) async throws {
         MLXRandom.seed(4)
-        let scale = YOLOv8Scale.classification(.n, architecture: architecture)
-        let classifier = YOLOv8Classifier(scale: scale, classLabels: ["cat", "dog's", "fox"], imageSize: 64)
+        let scale = YOLOScale.classification(.n, architecture: architecture)
+        let classifier = YOLOClassifier(scale: scale, classLabels: ["cat", "dog's", "fox"], imageSize: 64)
         await classifier.withModel { randomizeBatchNorm($0) }
         let file = temporaryFile("cls.onnx")
         defer { try? FileManager.default.removeItem(at: file) }
@@ -36,7 +36,7 @@ struct YOLOExportTests {
         #expect(metadata["task"] == "classify" && metadata["imgsz"] == "[64, 64]")
 
         #expect(metadata["architecture"] == architecture.rawValue)
-        let reloaded = YOLOv8Classifier(scale: scale, numClasses: 3, imageSize: 64)
+        let reloaded = YOLOClassifier(scale: scale, numClasses: 3, imageSize: 64)
         try await reloaded.loadWeights(contentsOf: file)
         #expect(await reloaded.classLabels == ["cat", "dog's", "fox"])
         let image = ImageDataset(width: 80, height: 60, channels: 3, data: (0..<(80 * 60 * 3)).map { Double($0 % 97) / 97 })
@@ -47,13 +47,13 @@ struct YOLOExportTests {
     @Test("Detector export reloads with the same raw outputs", arguments: YOLOArchitecture.allCases)
     func detectorRoundTrip(architecture: YOLOArchitecture) async throws {
         MLXRandom.seed(5)
-        let scale = YOLOv8Scale.detection(.n, architecture: architecture)
-        let detector = YOLOv8Detector(scale: scale, classLabels: ["a", "b"])
+        let scale = YOLOScale.detection(.n, architecture: architecture)
+        let detector = YOLODetector(scale: scale, classLabels: ["a", "b"])
         await detector.withNetwork { randomizeBatchNorm($0) }
         let file = temporaryFile("det.onnx")
         defer { try? FileManager.default.removeItem(at: file) }
         try await detector.exportONNX(to: file, imageSize: 64)
-        let reloaded = try await YOLOv8Detector.load(contentsOf: file)
+        let reloaded = try await YOLODetector.load(contentsOf: file)
         #expect(reloaded.scale == scale)
         let a = await detector.rawForTesting(seed: 9), b = await reloaded.rawForTesting(seed: 9)
         #expect(zip(a.0, b.0).map { abs($0 - $1) }.max()! < 1e-3)
@@ -62,16 +62,16 @@ struct YOLOExportTests {
 
     @Test("Writer rejects image sizes that are not multiples of 32")
     func invalidSize() async {
-        let detector = YOLOv8Detector()
+        let detector = YOLODetector()
         await #expect(throws: VisionError.self) { try await detector.exportONNX(to: temporaryFile("x.onnx"), imageSize: 100) }
     }
 }
 
-extension YOLOv8Classifier {
-    func withModel(_ body: (YOLOv8ClassificationModel) -> Void) { body(model) }
+extension YOLOClassifier {
+    func withModel(_ body: (YOLOClassificationModel) -> Void) { body(model) }
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
     func withNetwork(_ body: (YOLODetectionNetwork) -> Void) { body(network) }
     func rawForTesting(seed: UInt64) -> ([Float], [Float]) {
         setTraining(false)

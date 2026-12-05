@@ -4,8 +4,8 @@ Fine-tune or train YOLOv8 classifiers and detectors natively on MLX, with the Ul
 
 ## Overview
 
-``YOLOv8Classifier/train(on:validation:configuration:progress:batchProgress:)`` and
-``YOLOv8Detector/train(on:validation:configuration:progress:batchProgress:)`` run the whole training loop in Swift on the GPU:
+``YOLOClassifier/train(on:validation:configuration:progress:batchProgress:)`` and
+``YOLODetector/train(on:validation:configuration:progress:batchProgress:)`` run the whole training loop in Swift on the GPU:
 no Python, PyTorch or Ultralytics installation is needed. Both follow the Ultralytics 8.4 recipe, so the same
 settings give comparable results:
 
@@ -69,7 +69,7 @@ let root = URL(fileURLWithPath: "flowers")
 let train = try YOLOClassificationDataset(directory: root.appendingPathComponent("train"))
 let val = try YOLOClassificationDataset(directory: root.appendingPathComponent("val"))
 
-let classifier = YOLOv8Classifier(scale: .classification(.n), classLabels: train.classNames)
+let classifier = YOLOClassifier(scale: .classification(.n), classLabels: train.classNames)
 try await classifier.loadPretrainedWeights(contentsOf: URL(fileURLWithPath: "yolov8n-cls.safetensors"))
 
 let report = try await classifier.train(on: train, validation: val,
@@ -96,7 +96,7 @@ func samples(_ split: String) throws -> [YOLODatasetSample] {
                                                  classLabels: ["car"])
 }
 
-let detector = YOLOv8Detector(scale: .detection(.n), classLabels: ["car"])
+let detector = YOLODetector(scale: .detection(.n), classLabels: ["car"])
 try await detector.loadPretrainedWeights(contentsOf: URL(fileURLWithPath: "yolov8n.safetensors"))
 
 var configuration = YOLODetectionTrainingConfiguration(epochs: 50, batchSize: 16, imageSize: 640)
@@ -108,21 +108,21 @@ let report = try await detector.train(on: try samples("train"), validation: try 
 try await detector.saveWeights(to: URL(fileURLWithPath: "cars.safetensors"))
 
 // Later: reopen from the file alone (size, class names and input size are read from it) and detect.
-let trained = try await YOLOv8Detector.load(contentsOf: URL(fileURLWithPath: "cars.safetensors"))
+let trained = try await YOLODetector.load(contentsOf: URL(fileURLWithPath: "cars.safetensors"))
 let boxes = try await trained.detect(imageURL: URL(fileURLWithPath: "street.jpg"))
 ```
 
 YOLO11 trains the same way: create the detector with `.detection(.n, architecture: .yolo11)` and start from a YOLO11
 checkpoint (`yolo11n.onnx`, or `yolo11n.pt` converted with `Benchmarks/Python/yolo_checkpoint_to_safetensors.py`).
 
-After training, the detector detects at the training ``YOLOv8Detector/imageSize`` and `saveWeights(to:)` records it.
+After training, the detector detects at the training ``YOLODetector/imageSize`` and `saveWeights(to:)` records it.
 ``YOLOCheckpointInfo/read(contentsOf:)`` reports a checkpoint's task, architecture, size, class names and input size without
 building a model, for ONNX exports, SwiftSci SafeTensors and converted Ultralytics state dicts alike;
-``YOLOv8Classifier/load(contentsOf:)`` reopens classifiers the same way.
+``YOLOClassifier/load(contentsOf:)`` reopens classifiers the same way.
 
-``YOLOv8Detector/evaluate(on:imageSize:batchSize:confidenceThreshold:iouThreshold:maxDetections:workers:mlxCacheLimit:)`` reports
+``YOLODetector/evaluate(on:imageSize:batchSize:confidenceThreshold:iouThreshold:maxDetections:workers:mlxCacheLimit:)`` reports
 mAP@50, mAP@50:95, precision and recall with the Ultralytics validation settings, and
-``YOLOv8Classifier/evaluate(on:batchSize:workers:mlxCacheLimit:)`` reports loss and top-1/top-5 accuracy.
+``YOLOClassifier/evaluate(on:batchSize:workers:mlxCacheLimit:)`` reports loss and top-1/top-5 accuracy.
 
 ## Progress and memory
 
@@ -135,7 +135,7 @@ bound it with ``YOLODetectionTrainingConfiguration/mlxCacheLimit`` (1 GiB by def
 restore the previous limit and clear the cache when they return.
 
 <!-- docc-snippet-setup
-let detector = YOLOv8Detector(classLabels: ["car"])
+let detector = YOLODetector(classLabels: ["car"])
 let train: [YOLODatasetSample] = []
 -->
 ```swift
@@ -153,7 +153,7 @@ let report = try await detector.train(on: train, configuration: configuration, p
 
 Set `checkpointDirectory` to keep the run on disk, as Ultralytics does: `last.safetensors` after every epoch,
 `best.safetensors` whenever validation improves, and `epoch_<N>.safetensors` every `checkpointPeriod` epochs. Each holds
-the evaluated (EMA) weights and reopens with ``YOLOv8Detector/load(contentsOf:confidenceThreshold:iouThreshold:)``, so any
+the evaluated (EMA) weights and reopens with ``YOLODetector/load(contentsOf:confidenceThreshold:iouThreshold:)``, so any
 saved epoch can be compared or deployed. If the training task is cancelled, the detector or classifier keeps the best
 epoch completed so far (its starting weights if none finished) and `train` throws `CancellationError`.
 
@@ -162,14 +162,14 @@ let train: [YOLODatasetSample] = []
 let val: [YOLODatasetSample] = []
 -->
 ```swift
-let detector = YOLOv8Detector(scale: .detection(.n), classLabels: ["car"])
+let detector = YOLODetector(scale: .detection(.n), classLabels: ["car"])
 var configuration = YOLODetectionTrainingConfiguration(epochs: 50)
 configuration.checkpointDirectory = URL(fileURLWithPath: "runs/cars")
 configuration.checkpointPeriod = 10                  // also epoch_10, epoch_20, …
 let training = Task { try await detector.train(on: train, validation: val, configuration: configuration) }
 // training.cancel() stops early; `detector` then holds the best epoch so far.
 let report = try await training.value
-let epoch20 = try await YOLOv8Detector.load(contentsOf: URL(fileURLWithPath: "runs/cars/epoch_20.safetensors"))
+let epoch20 = try await YOLODetector.load(contentsOf: URL(fileURLWithPath: "runs/cars/epoch_20.safetensors"))
 print(report.bestCheckpoint?.path ?? "-", epoch20.scale)
 ```
 
@@ -196,17 +196,17 @@ let metrics = try await detector.evaluate(samples: val, targetClasses: ["car"])
 Trained (or loaded) models export without Python. BatchNorm is fused into the convolutions and class names are
 stored as metadata.
 
-- ``YOLOv8Detector/exportONNX(to:imageSize:)`` and ``YOLOv8Classifier/exportONNX(to:)`` write ONNX (opset 13) in
+- ``YOLODetector/exportONNX(to:imageSize:)`` and ``YOLOClassifier/exportONNX(to:)`` write ONNX (opset 13) in
   the Ultralytics layout — input `images` `[1, 3, S, S]`, output `output0` — that runs in onnxruntime, loads in
   Ultralytics, and reloads with `loadWeights(contentsOf:)`. Exporting Ultralytics' own `yolov8n` and `yolov8n-cls`
   reproduces their ONNX exports exactly under onnxruntime.
-- ``YOLOv8Detector/exportCoreML(to:imageSize:)`` and ``YOLOv8Classifier/exportCoreML(to:)`` write a Core ML model
+- ``YOLODetector/exportCoreML(to:imageSize:)`` and ``YOLOClassifier/exportCoreML(to:)`` write a Core ML model
   (iOS 13 / macOS 10.15 and later) with an RGB `image` input and the same `output0` tensor, for `MLModel` or a Vision
   `VNCoreMLRequest`. Detector outputs are `[1, 4 + classes, anchors]` (pixel `xywh` and class scores) and need NMS.
 
 <!-- docc-snippet-setup
-let detector = YOLOv8Detector(classLabels: ["car"])
-let classifier = YOLOv8Classifier(classLabels: ["cat", "dog"])
+let detector = YOLODetector(classLabels: ["car"])
+let classifier = YOLOClassifier(classLabels: ["cat", "dog"])
 -->
 ```swift
 try await detector.exportONNX(to: URL(fileURLWithPath: "cars.onnx"))

@@ -196,7 +196,7 @@ struct YOLOGraphEmitter {
     }
 
     /// Classifier graph: output `[1, nc]` softmax probabilities.
-    func classifier(_ model: YOLOv8ClassificationModel, input: String, imageSize: Int) -> String {
+    func classifier(_ model: YOLOClassificationModel, input: String, imageSize: Int) -> String {
         var (_, _, x8) = backbone((model.b0, model.b1, model.b2, model.b3, model.b4, model.b5, model.b6, model.b7, model.b8), input)
         if let b9 = model.b9 { x8 = c2psa(b9, x8, height: imageSize / 32, width: imageSize / 32, name: "9") }
         let h = model.headIndex
@@ -228,7 +228,7 @@ extension BatchNorm {
 }
 
 /// Ultralytics-style metadata so exported models carry class names and input size.
-func yoloExportMetadata(names: [String], imageSize: Int, task: String, scale: YOLOv8Scale) -> [String: String] {
+func yoloExportMetadata(names: [String], imageSize: Int, task: String, scale: YOLOScale) -> [String: String] {
     let literal = "{" + names.enumerated().map { "\($0.offset): '\($0.element.replacingOccurrences(of: "'", with: "\\'"))'" }
         .joined(separator: ", ") + "}"
     return ["names": literal, "imgsz": "[\(imageSize), \(imageSize)]", "stride": "32", "task": task, "batch": "1",
@@ -236,7 +236,7 @@ func yoloExportMetadata(names: [String], imageSize: Int, task: String, scale: YO
             "architecture": scale.architecture.rawValue, "size": scale.size.rawValue]
 }
 
-extension YOLOv8Detector {
+extension YOLODetector {
     /// Exports the detector as ONNX (opset 13) in the Ultralytics layout: input `images` `[1, 3, S, S]` (RGB in
     /// `[0, 1]`, letterboxed), output `output0` `[1, 4 + classes, anchors]` with pixel `xywh` boxes and class scores.
     /// BatchNorm is fused into the convolutions, and class names are stored as `names` metadata, so the file loads in
@@ -260,7 +260,7 @@ extension YOLOv8Detector {
     }
 }
 
-extension YOLOv8Classifier {
+extension YOLOClassifier {
     /// Exports the classifier as ONNX (opset 13) in the Ultralytics layout: input `images` `[1, 3, S, S]` (RGB in
     /// `[0, 1]`, resized and center-cropped), output `output0` `[1, classes]` softmax probabilities, with `names`
     /// metadata. The file loads in onnxruntime, Ultralytics and ``loadWeights(contentsOf:)``.

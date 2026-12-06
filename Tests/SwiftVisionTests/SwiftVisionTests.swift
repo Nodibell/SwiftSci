@@ -21,16 +21,15 @@ struct SwiftVisionTests {
     }
 
     @Test("Test BoundingBox IoU and NMS")
-    func testBoundingBoxIoU() async {
+    func testBoundingBoxIoU() {
         let box1 = BoundingBox(xMin: 0, yMin: 0, xMax: 10, yMax: 10, confidence: 0.9, classLabel: "cat")
         let box2 = BoundingBox(xMin: 5, yMin: 0, xMax: 15, yMax: 10, confidence: 0.8, classLabel: "cat")
 
         let iou = box1.iou(with: box2)
         #expect(iou > 0.0)
 
-        let detector = YOLODetector()
-        let nms = await detector.nonMaximumSuppression(boxes: [box1, box2])
-        #expect(!nms.isEmpty)
+        let nms = NonMaximumSuppression.apply([box1, box2], iouThreshold: 0.45)
+        #expect(nms.count == 2) // IoU 1/3 is below the 0.45 threshold, so both boxes stay
     }
 
     @Test("Test UNetSegmentation Model predict forward pass and error handling")
@@ -49,20 +48,4 @@ struct SwiftVisionTests {
         }
     }
 
-    @Test("Test YOLODetector detect forward pass and error handling")
-    func testYOLODetectorDetect() async throws {
-        let img = ImageDataset(width: 32, height: 32, channels: 3, data: Array(repeating: 0.5, count: 32 * 32 * 3))
-        // Untrained weights start from the Ultralytics class prior (~0.0001), so only a zero threshold yields boxes.
-        let detector = YOLODetector(confidenceThreshold: 0, iouThreshold: 0.45)
-        let boxes = try await detector.detect(image: img)
-
-        #expect(!boxes.isEmpty)
-        #expect(boxes.allSatisfy { $0.confidence < 0.25 })
-        #expect(try await YOLODetector(confidenceThreshold: 0.25).detect(image: img).isEmpty)
-
-        let invalidImg = ImageDataset(width: 0, height: 0, channels: 3, data: [])
-        await #expect(throws: VisionError.self) {
-            _ = try await detector.detect(image: invalidImg)
-        }
-    }
 }

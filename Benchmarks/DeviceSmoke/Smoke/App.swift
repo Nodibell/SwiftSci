@@ -6,6 +6,7 @@ import Foundation
 import MLX
 import SwiftML
 import SwiftVision
+import SwiftYOLO
 
 func footprintPeakMB() -> Double {
     var info = task_vm_info_data_t()

@@ -53,6 +53,11 @@ pull request together with its migration-guide entry.
 - **One model lifecycle.** `fit` is `async throws` everywhere. `SwiftML`, `SwiftForecast` and `SwiftCluster` models
   get `save(to:)` / `load(from:)` through shared `Fittable` / `Persistable` protocols. Calls to a synchronous `fit`
   gain `try await`.
+- **YOLOv8 and YOLO11 move to `SwiftYOLO`.** The Ultralytics port is AGPL-3.0, so it gets its own module and
+  `SwiftVision` becomes MIT. Add the `SwiftYOLO` product and `import SwiftYOLO` to keep using `YOLODetector`,
+  `YOLOClassifier` and the other YOLO types. `NeuralObjectDetector`'s `.yolo(detector)` engine becomes
+  `.model(detector)`; `NeuralObjectDetector(yoloDetector:)` keeps working once `SwiftYOLO` is imported. For a
+  detector without the AGPL, use `YOLOXDetector` in `SwiftVision`.
 - **One enum shape on every platform.** `TrainedVisionClassifier` no longer has a case that exists only on macOS.
 - **File access.** Readers and writers use security-scoped access for sandboxed apps.
 

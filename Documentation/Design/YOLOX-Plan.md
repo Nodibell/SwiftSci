@@ -29,9 +29,9 @@ YOLOv8/YOLO11 stay in SwiftSci, labelled AGPL-3.0.
 
 ## A clean boundary
 
-An app that imports `SwiftVision` links the AGPL YOLO code. In 4.0 that code leaves:
+Until 4.0, an app that imports `SwiftVision` links the AGPL YOLO code. In 4.0 that code leaves:
 
-- **YOLOv8/11** move into a separate AGPL-3.0 product, and `SwiftVision` becomes MIT throughout (YOLOX-derived files carry Apache-2.0 attribution).
+- **YOLOv8/11** move into the separate AGPL-3.0 module `SwiftYOLO`, and `SwiftVision` becomes MIT throughout (YOLOX-derived files carry Apache-2.0 attribution).
 - **YOLOX** lives in `SwiftVision` (`Sources/SwiftVision/YOLOX/`), next to SwiftSci's own MIT detection code: `BoundingBox`, `YOLOAnnotationParser` and dataset sampling.
 - **Written from scratch for YOLOX:** NMS, letterboxing and the Core ML / ONNX writers. Every file in `Sources/SwiftVision/YOLO/` is marked AGPL, small utilities included, so nothing is copied from there.
 

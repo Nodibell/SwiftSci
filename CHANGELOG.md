@@ -10,6 +10,7 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Breaking
 
+- **YOLOv8 and YOLO11 move to the new `SwiftYOLO` module**: the Ultralytics port is licensed under the GNU AGPL-3.0, so it leaves `SwiftVision`, which is now MIT throughout (its YOLOX files: Apache-2.0). An app that imports only `SwiftVision` no longer links AGPL code. To keep using `YOLODetector`, `YOLOClassifier`, their training, checkpoints, ONNX and Core ML export, `YOLOPreprocessor`, `ONNXWeightReader` and `YOLOSegHead`, add the `SwiftYOLO` product and `import SwiftYOLO`. `NonMaximumSuppression.filter(boxes:iouThreshold:scoreThreshold:)`, `BoundingBox.area` and `BoundingBox.intersectionOverUnion(with:)` also move to `SwiftYOLO`; in `SwiftVision` use `NonMaximumSuppression.apply(_:iouThreshold:classAware:)` and `BoundingBox.iou(with:)`. `NeuralObjectDetector.Engine.yolo(_:)` becomes `.model(_:)`, which takes any `ObjectDetectionModel` (`YOLOXDetector` conforms, and `YOLODetector` does in `SwiftYOLO`); `NeuralObjectDetector(yoloDetector:)` and `NeuralObjectDetector.trainYOLO(...)` are in `SwiftYOLO`, and `NeuralObjectDetector(yoloxDetector:)` is new.
 - **Minimum OS is macOS 26, iOS 26 and visionOS 26 (Phase 2-A)**: `Package.swift` declared macOS 14 only. Apps that support older systems stay on SwiftSci 3.x. Version-specific caveats in the documentation (Float16 Core ML on macOS 15, `MLComputePlan` on macOS 14.4) are removed, because the minimum now covers them.
 
 ### Added

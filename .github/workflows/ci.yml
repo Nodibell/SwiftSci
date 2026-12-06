@@ -161,6 +161,7 @@ jobs:
             --skip SwiftOptimizeTests \
             --skip SwiftLLMTests \
             --skip 'SwiftVisionTests\.(?!LetterboxAndNMSTests|YOLOXAugmentationTests)' \
+            --skip SwiftYOLOTests \
             --skip SwiftWorkflowTests
 
           # Two-Tier Testing Policy:
@@ -174,7 +175,7 @@ jobs:
           # do not provide the Metal GPU environment required by MLX:
           # - SwiftPreprocessingTests, SwiftMLTests, SwiftClusterTests,
           #   SwiftExplainTests, SwiftOptimizeTests, SwiftLLMTests,
-          #   SwiftWorkflowTests, and SwiftVisionTests except its CPU suites
+          #   SwiftWorkflowTests, SwiftYOLOTests, and SwiftVisionTests except its CPU suites
           #   (LetterboxAndNMSTests, YOLOXAugmentationTests), which run here.
 
       - name: Export coverage
@@ -232,6 +233,7 @@ jobs:
             --target SwiftVisualization \
             --target SwiftSafeTensors \
             --target SwiftVision \
+            --target SwiftYOLO \
             --target SwiftDatabase \
             --target SwiftAgent \
             --target SwiftWorkflow

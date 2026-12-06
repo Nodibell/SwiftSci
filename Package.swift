@@ -32,6 +32,7 @@ let package = Package(
         .library(name: "SwiftVisualization", targets: ["SwiftVisualization"]),
         .library(name: "SwiftSafeTensors",   targets: ["SwiftSafeTensors"]),
         .library(name: "SwiftVision",        targets: ["SwiftVision"]),
+        .library(name: "SwiftYOLO",          targets: ["SwiftYOLO"]),
         .library(name: "SwiftDatabase",      targets: ["SwiftDatabase"]),
         .library(name: "SwiftAgent",         targets: ["SwiftAgent"]),
         .library(name: "SwiftWorkflow",      targets: ["SwiftWorkflow"]),
@@ -390,6 +391,32 @@ let package = Package(
             swiftSettings: globalSwiftSettings
         ),
 
+        // ── SwiftYOLO ────────────────────────────────────────────────────
+        // YOLOv8 and YOLO11: a Swift/MLX port of Ultralytics YOLO, licensed under the GNU AGPL-3.0
+        // (see NOTICE). Kept out of SwiftVision, which is MIT (YOLOX: Apache-2.0).
+        .target(
+            name: "SwiftYOLO",
+            dependencies: [
+                "SwiftVision",
+                "SwiftML",
+                .product(name: "MLX",   package: "mlx-swift", condition: mlxCondition),
+                .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition),
+            ],
+            path: "Sources/SwiftYOLO",
+            resources: [
+                .process("SwiftYOLO.docc")
+            ],
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+        .testTarget(
+            name: "SwiftYOLOTests",
+            dependencies: ["SwiftYOLO", "SwiftVision"],
+            path: "Tests/SwiftYOLOTests",
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+
         // ── SwiftDatabase ────────────────────────────────────────────────
         .target(
             name: "SwiftDatabase",
@@ -476,7 +503,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "SwiftSciBenchmarkWorker",
-            dependencies: ["SwiftSciBenchmarkSupport", "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftOptimize", "SwiftNLP", "SwiftDatabase", "SwiftAgent", "SwiftVision", "SwiftML", "SwiftCluster", "SwiftForecast", "SwiftExplain", "SwiftLLM", "SwiftWorkflow",
+            dependencies: ["SwiftSciBenchmarkSupport", "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftOptimize", "SwiftNLP", "SwiftDatabase", "SwiftAgent", "SwiftVision", "SwiftYOLO", "SwiftML", "SwiftCluster", "SwiftForecast", "SwiftExplain", "SwiftLLM", "SwiftWorkflow",
                 .product(name: "MLX", package: "mlx-swift", condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition)],
             path: "Benchmarks/Worker",

@@ -50,11 +50,23 @@ depend on SwiftVision, so an app can use it without linking the YOLO code.
 YOLOX: Apache-2.0
 -----------------
 
-scripts/yolox/ converts the official YOLOX checkpoints
-(https://github.com/Megvii-BaseDetection/YOLOX, Copyright (c) Megvii Inc.,
-Apache-2.0) to SafeTensors. Converted weights keep the Apache-2.0 license
-and record their source in their metadata. SwiftSci's YOLOX port will carry
-the same attribution in each ported file.
+SwiftSci's YOLOX detector is a Swift/MLX port of YOLOX
+(https://github.com/Megvii-BaseDetection/YOLOX, Copyright (c) Megvii Inc.),
+licensed under the Apache License 2.0 (see LICENSE-APACHE-2.0). It was
+ported from YOLOX commit 6ddff4824372906469a7fae2dc3206c7aa4bbaee; no
+Ultralytics code was used.
+
+Files covered (Apache-2.0; each names its YOLOX source file and says what
+was changed):
+
+  Sources/SwiftDetection/YOLOX/                every file
+
+scripts/yolox/ converts the official YOLOX checkpoints to SafeTensors and
+runs Megvii's own YOLOX code to produce parity fixtures. Converted weights
+keep the Apache-2.0 license and record their source in their metadata.
+
+Apache-2.0 allows commercial use in closed-source apps. Keep this notice
+and the license text with your app's other licenses.
 
 
 SwiftSci does not bundle or download any Ultralytics weights.

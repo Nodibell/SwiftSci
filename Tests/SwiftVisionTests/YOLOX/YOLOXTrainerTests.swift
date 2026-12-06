@@ -6,7 +6,7 @@ import MLX
 import MLXNN
 import Testing
 import SwiftSafeTensors
-@testable import SwiftDetection
+@testable import SwiftVision
 
 /// `YOLOXTrainer`: the dataset, multiscale resizing, weight files and a short training run.
 @Suite("YOLOX trainer", .serialized)

@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 import SwiftSafeTensors
-@testable import SwiftDetection
+@testable import SwiftVision
 
 @Suite("YOLOXDetector", .serialized)
 struct YOLOXDetectorTests {

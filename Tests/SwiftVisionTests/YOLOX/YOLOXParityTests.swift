@@ -3,7 +3,7 @@ import Foundation
 import MLX
 import Testing
 import SwiftSafeTensors
-@testable import SwiftDetection
+@testable import SwiftVision
 
 /// Compares the Swift/MLX port with Megvii's PyTorch YOLOX, using fixtures written by
 /// `scripts/yolox/make_parity_fixtures.py`.

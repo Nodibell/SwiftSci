@@ -36,7 +36,7 @@ extension BoundingBox {
 }
 
 /// Pure Swift high-performance Non-Maximum Suppression (NMS) for filtering overlapping bounding boxes.
-public enum NonMaximumSuppression: Sendable {
+extension NonMaximumSuppression {
 
     /// Filters overlapping bounding boxes using Non-Maximum Suppression.
     ///

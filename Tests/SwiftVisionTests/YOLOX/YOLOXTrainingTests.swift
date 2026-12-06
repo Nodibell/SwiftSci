@@ -4,7 +4,7 @@ import MLX
 import MLXNN
 import Testing
 import SwiftSafeTensors
-@testable import SwiftDetection
+@testable import SwiftVision
 
 /// Compares SimOTA and the YOLOX losses with Megvii's PyTorch training head, using
 /// `scripts/yolox/make_training_fixtures.py`.

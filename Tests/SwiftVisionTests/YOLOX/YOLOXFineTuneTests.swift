@@ -2,7 +2,7 @@
 import Foundation
 import Testing
 import SwiftSafeTensors
-@testable import SwiftDetection
+@testable import SwiftVision
 
 /// Opt-in fine-tuning runs for comparing ``YOLOXTrainer`` with PyTorch YOLOX
 /// (`scripts/yolox/finetune_reference.py`). Set `SWIFTSCI_YOLOX_FINETUNE` to a JSON spec:

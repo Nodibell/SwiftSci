@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate YOLOX parity fixtures for SwiftDetectionTests.
+"""Generate YOLOX parity fixtures for SwiftVisionTests.
 
 Runs Megvii's own YOLOX code (Apache-2.0) in PyTorch and records inputs, the
 intermediate feature maps and the outputs, so the Swift port can be compared

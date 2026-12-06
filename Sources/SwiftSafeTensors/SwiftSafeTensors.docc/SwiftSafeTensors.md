@@ -26,7 +26,7 @@ let stem = try file.tensors["backbone.backbone.stem.conv.conv.weight"]?.floats()
 ```
 
 SwiftLLM's `SafeTensorsParser` reads checkpoints with this module and converts the
-tensors to `MLXArray`. SwiftDetection's YOLOX detector loads its weights with it.
+tensors to `MLXArray`. SwiftVision's YOLOX detector loads its weights with it.
 
 ### YOLOX weights
 

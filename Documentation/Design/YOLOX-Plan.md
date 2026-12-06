@@ -1,6 +1,6 @@
 # YOLOX in SwiftSci: a permissively licensed detector
 
-Status: approved 2026-12-05. Target: SwiftSci 3.18.0 on `main` (additive).
+Status: approved 2026-12-05. Target: SwiftSci 4.0.0 (changed 2026-12-06: there is no 3.18 release).
 
 ## Why
 
@@ -23,21 +23,17 @@ YOLOv8/YOLO11 stay in SwiftSci, labelled AGPL-3.0.
 
 | # | Question | Decision |
 | --- | --- | --- |
-| Y1 | Where it ships | 3.18.0 on `main`. Additive, so it reaches users before 4.0. |
+| Y1 | Where it ships | 4.0.0. X1–X7 were merged into `main` and synced into `release/4.0.0`; no 3.x release carries them. |
 | Y2 | Weights | Converted `.safetensors` files published as GitHub release assets (Apache-2.0 allows redistribution with attribution), plus the conversion script so anyone can reproduce them from the official `.pth` files. |
 | Y3 | Reference runs | YOLOX and PyTorch installed locally in an isolated environment to generate parity fixtures. Fixtures are committed; the environment is not. |
 
 ## A clean boundary
 
-An app that imports `SwiftVision` links the AGPL YOLO code. YOLOX therefore lives in a new target that does not depend on `SwiftVision`:
+An app that imports `SwiftVision` links the AGPL YOLO code. In 4.0 that code leaves:
 
-- **`SwiftDetection`** (MIT; YOLOX-derived files carry Apache-2.0 attribution) contains:
-  - YOLOX;
-  - SwiftSci's own MIT code moved from `SwiftVision`: `BoundingBox`, `YOLOAnnotationParser` and dataset sampling.
-
-  `SwiftVision` re-exports it, so existing code keeps compiling.
-- **Written from scratch for `SwiftDetection`:** NMS, letterboxing and the Core ML / ONNX writers. Every file in `Sources/SwiftVision/YOLO/` is marked AGPL, small utilities included, so nothing is copied from there.
-- **In 4.0**, YOLOv8/11 move into a separate AGPL product, and `SwiftVision` becomes MIT throughout.
+- **YOLOv8/11** move into a separate AGPL-3.0 product, and `SwiftVision` becomes MIT throughout (YOLOX-derived files carry Apache-2.0 attribution).
+- **YOLOX** lives in `SwiftVision` (`Sources/SwiftVision/YOLOX/`), next to SwiftSci's own MIT detection code: `BoundingBox`, `YOLOAnnotationParser` and dataset sampling.
+- **Written from scratch for YOLOX:** NMS, letterboxing and the Core ML / ONNX writers. Every file in `Sources/SwiftVision/YOLO/` is marked AGPL, small utilities included, so nothing is copied from there.
 
 Rules for the port:
 
@@ -50,14 +46,14 @@ Rules for the port:
 | # | PR | Verification |
 | --- | --- | --- |
 | X1 | This plan | — |
-| X2 | `SwiftDetection` target: move `BoundingBox`, `YOLOAnnotationParser`, dataset sampling; new NMS and letterbox; `SwiftVision` re-exports | Behaviour unchanged; existing tests pass |
+| X2 | Detection groundwork: `BoundingBox`, `YOLOAnnotationParser` and dataset sampling separated from the AGPL YOLO files; new NMS and letterbox | Behaviour unchanged; existing tests pass |
 | X3 | Weights: shared SafeTensors reader (moved from `SwiftLLM`, MIT), `.pth` → `.safetensors` conversion script, weights as release assets | Round trip of every tensor |
 | X4 | Architecture: CSPDarknet (Focus, CSP, SPP; depthwise for Nano), PAFPN, decoupled head | Outputs match PyTorch YOLOX within `1e-3` on fixtures |
 | X5 | `YOLOXDetector`: decoding, `detect`, a `.yolox` engine in `NeuralObjectDetector`, mAP evaluation | COCO mAP close to the table above |
 | X6 | Training: SimOTA assignment; IoU, objectness BCE, class BCE and late-epoch L1 losses | Assignment and losses match YOLOX within `1e-4` on a fixed batch |
 | X7 | Augmentation and schedule: Mosaic, MixUp, random affine, HSV, flip, no strong augmentation in the last 15 epochs; SGD, warmup, cosine, EMA | Fine-tuning on a car and a facial-expression dataset compared with the same runs in PyTorch YOLOX |
 | X8 | Core ML and ONNX export, written fresh | Exported models match `YOLOXDetector` |
-| X9 | DocC, Cookbook recipes, a `YOLODetector` → `YOLOXDetector` migration guide; release 3.18.0 | Docs gate |
+| X9 | DocC, Cookbook recipes, a `YOLODetector` → `YOLOXDetector` migration guide; part of 4.0.0 | Docs gate |
 
 ## Afterwards
 

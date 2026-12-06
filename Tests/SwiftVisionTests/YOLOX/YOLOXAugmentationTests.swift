@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import SwiftSafeTensors
-@testable import SwiftDetection
+@testable import SwiftVision
 
 /// Compares the training augmentation with Megvii's YOLOX and OpenCV, using
 /// `scripts/yolox/make_augmentation_fixtures.py`. The full pipeline is replayed with

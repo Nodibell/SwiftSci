@@ -71,7 +71,7 @@ import SwiftSafeTensors
 /// Object detection with YOLOX: letterboxing, the network, thresholds and NMS.
 ///
 /// YOLOX is licensed under Apache-2.0, so this detector can be used in closed-source apps
-/// (keep the YOLOX notice; see `NOTICE`). It does not depend on SwiftVision.
+/// (keep the YOLOX notice; see `NOTICE`). It does not use the AGPL-3.0 YOLOv8/11 code.
 ///
 /// ```swift
 /// let detector = try YOLOXDetector(size: .s, weightsURL: URL(fileURLWithPath: "yolox_s.safetensors"))

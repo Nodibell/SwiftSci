@@ -2,7 +2,7 @@ import Foundation
 
 /// Greedy non-maximum suppression: keeps the highest-scoring box and drops every box that
 /// overlaps a kept one by more than an IoU threshold.
-public enum NonMaximumSuppression {
+public enum NonMaximumSuppression: Sendable {
 
     /// Selects boxes to keep.
     ///

@@ -10,6 +10,7 @@ import Foundation
 import MLX
 import MLXNN
 import SwiftVision
+import SwiftPreprocessing
 
 /// Optimizer used by YOLO training.
 public enum YOLOOptimizerKind: String, Sendable, Codable, CaseIterable {
@@ -327,6 +328,8 @@ final class YOLOMLXCacheGovernor: @unchecked Sendable {
         var get: @Sendable () -> Int
         var set: @Sendable (Int) -> Void
         var clear: @Sendable () -> Void
+        /// The device conditions that cap every applied limit (see ``ComputeConditions/cappedBufferCacheLimit(_:)``).
+        var conditions: @Sendable () -> ComputeConditions = { ComputeConditions.current() }
     }
 
     static let shared = YOLOMLXCacheGovernor(store: Store(
@@ -360,10 +363,11 @@ final class YOLOMLXCacheGovernor: @unchecked Sendable {
         }
     }
 
-    /// Applies the smallest requested limit, or the original limit when no active scope requests one.
+    /// Applies the smallest requested limit, or the original limit when no active scope requests one, capped on iOS and
+    /// visionOS at a quarter of available memory.
     private func apply() {
         let requested = active.values.compactMap { $0 }
-        store.set(requested.min() ?? original)
+        store.set(store.conditions().cappedBufferCacheLimit(requested.min() ?? original))
     }
 }
 

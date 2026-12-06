@@ -53,6 +53,14 @@ public struct ComputeConditions: Sendable, Equatable {
         availableMemory.map { max(0, $0) / 4 }
     }
 
+    /// `limit`, lowered to ``recommendedBufferCacheLimit`` when that is smaller. Trainers apply this to their
+    /// configured cache limit, so on iOS and visionOS the cache never takes more than a quarter of available memory.
+    /// - Parameter limit: The requested MLX buffer-cache limit in bytes.
+    /// - Returns: The limit to apply.
+    public func cappedBufferCacheLimit(_ limit: Int) -> Int {
+        recommendedBufferCacheLimit.map { min(limit, $0) } ?? limit
+    }
+
     /// The cache limit to set given the `current` one: the recommended limit when it is lower,
     /// otherwise `nil` (leave the current limit alone).
     /// - Parameter current: The current MLX buffer-cache limit in bytes.

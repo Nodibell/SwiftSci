@@ -5,6 +5,7 @@ import ImageIO
 import MLX
 import MLXNN
 import Testing
+import SwiftPreprocessing
 import SwiftSafeTensors
 @testable import SwiftVision
 
@@ -175,6 +176,37 @@ struct YOLOXTrainerTests {
         let stopping = try YOLOXTrainer(model: model, classNames: ["square", "bar"], configuration: configuration)
         let stopped = try stopping.train(on: samples, progress: { if $0.iteration == 2 { stopping.requestStop() } })
         #expect(stopped.stopped && stopped.iterations == 2)
+    }
+
+    @Test("The buffer cache limit is capped at a quarter of available memory and lowered as it shrinks")
+    func cacheLimitFollowsAvailableMemory() throws {
+        let (root, samples) = try Self.makeDataset(count: 4, seed: 3)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let model = YOLOXModel(configuration: .init(depth: 0.33, width: 0.0625, numClasses: 2))
+        var configuration = YOLOXTrainingConfiguration(size: .nano)
+        configuration.inputSize = 64
+        configuration.multiscaleRange = nil
+        configuration.batchSize = 2
+        configuration.epochs = 2
+        configuration.warmupEpochs = 1
+        configuration.noAugmentationEpochs = 0
+        configuration.evaluationInterval = 0
+        let trainer = try YOLOXTrainer(model: model, classNames: ["square", "bar"], configuration: configuration)
+        final class Available: @unchecked Sendable { let lock = NSLock(); var bytes = 400 << 20 }
+        let available = Available()
+        trainer.conditionsProvider = {
+            ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false,
+                              availableMemory: available.lock.withLock { available.bytes })
+        }
+        let before = Memory.cacheLimit
+        var limits: [Int] = []
+        _ = try trainer.train(on: samples) { progress in
+            limits.append(Memory.cacheLimit)
+            if progress.iteration == 2 { available.lock.withLock { available.bytes = 200 << 20 } }
+        }
+        #expect(limits.first == 100 << 20, "4 GiB configured, capped at a quarter of 400 MiB")
+        #expect(limits.last == 50 << 20, "lowered once available memory halves")
+        #expect(Memory.cacheLimit == before)
     }
 }
 #endif

@@ -5,6 +5,7 @@ import MLXNN
 import Testing
 @testable import SwiftVision
 @testable import SwiftYOLO
+import SwiftPreprocessing
 
 @Suite("YOLO classification training")
 struct YOLOClassificationTrainingTests {
@@ -375,6 +376,25 @@ struct YOLOTrainingProgressTests {
         c.end()
         #expect(fake.value == 5_000)
         #expect(fake.clears == 3)
+    }
+
+    @Test("Cache scopes are capped at a quarter of available memory where the system reports it")
+    func cacheScopeCappedByConditions() {
+        final class FakeLimit: @unchecked Sendable { let lock = NSLock(); var value = 8_000 }
+        let fake = FakeLimit()
+        let governor = YOLOMLXCacheGovernor(store: .init(
+            get: { fake.lock.withLock { fake.value } },
+            set: { v in fake.lock.withLock { fake.value = v } },
+            clear: {},
+            conditions: { ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false, availableMemory: 4_000) }))
+        let a = YOLOMLXCacheScope(limit: 9_000, governor: governor)   // above the cap
+        #expect(fake.value == 1_000)
+        let b = YOLOMLXCacheScope(limit: 500, governor: governor)     // below the cap: kept
+        #expect(fake.value == 500)
+        b.end()
+        #expect(fake.value == 1_000)
+        a.end()                                                       // restores the original, uncapped
+        #expect(fake.value == 8_000)
     }
 }
 

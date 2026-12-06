@@ -13,7 +13,7 @@ import ImageIO
 /// Classifier head backend configuration for ``TrainedVisionClassifier``.
 ///
 /// Each backend pairs Apple Vision's `VNGenerateImageFeaturePrintRequest` (768-D ScenePrint v2
-/// embedding on macOS 14+) with a supervised `SwiftML` estimator that supports Core ML
+/// embedding) with a supervised `SwiftML` estimator that supports Core ML
 /// `PipelineClassifier` export.
 public enum VisionClassifierBackend: Sendable, Equatable {
     /// Multi-class One-Vs-Rest logistic regression ensemble.
@@ -89,8 +89,8 @@ public struct VisionClassificationPrediction: Sendable, Equatable {
 /// supervised `SwiftML` classifiers and native Core ML `PipelineClassifier` export.
 ///
 /// ``TrainedVisionClassifier`` extracts native-resolution `VNGenerateImageFeaturePrintRequest`
-/// embeddings (`768`-dimensional ScenePrint v2 on macOS 14+) and trains the configured
-/// ``VisionClassifierBackend``. On macOS, fitted models can be exported directly as a
+/// embeddings (`768`-dimensional ScenePrint v2) and trains the configured
+/// ``VisionClassifierBackend``. Fitted models can be exported directly as a
 /// standalone Core ML `.mlmodel` `PipelineClassifier` combining `VisionFeaturePrint.Scene`
 /// and the fitted classifier head.
 public actor TrainedVisionClassifier {
@@ -550,9 +550,7 @@ public actor TrainedVisionClassifier {
     private static func extractFeaturePrint(imageURL: URL) throws -> [Double] {
         #if canImport(Vision)
         let request = VNGenerateImageFeaturePrintRequest()
-        if #available(macOS 14.0, *) {
-            request.revision = VNGenerateImageFeaturePrintRequestRevision2
-        }
+        request.revision = VNGenerateImageFeaturePrintRequestRevision2
         let handler = VNImageRequestHandler(url: imageURL, options: [:])
         do {
             try handler.perform([request])
@@ -583,9 +581,7 @@ public actor TrainedVisionClassifier {
         }
         #if canImport(Vision)
         let request = VNGenerateImageFeaturePrintRequest()
-        if #available(macOS 14.0, *) {
-            request.revision = VNGenerateImageFeaturePrintRequestRevision2
-        }
+        request.revision = VNGenerateImageFeaturePrintRequestRevision2
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         do {
             try handler.perform([request])

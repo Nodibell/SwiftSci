@@ -44,21 +44,19 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["sqft"])
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["bedrooms"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["price"])
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["sqft"])
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["bedrooms"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["price"])
 
-            // Numerical prediction test
-            let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["sqft": 100.0, "bedrooms": 2.0])
-            let prediction = try model.prediction(from: inputProvider)
-            let predictedPrice = prediction.featureValue(for: "price")?.doubleValue ?? 0.0
-            let expectedPrice = 250.0 * 100.0 + 15000.0 * 2.0 + 50000.0 // 105000.0
-            XCTAssertEqual(predictedPrice, expectedPrice, accuracy: 1e-3)
-        }
+        // Numerical prediction test
+        let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["sqft": 100.0, "bedrooms": 2.0])
+        let prediction = try model.prediction(from: inputProvider)
+        let predictedPrice = prediction.featureValue(for: "price")?.doubleValue ?? 0.0
+        let expectedPrice = 250.0 * 100.0 + 15000.0 * 2.0 + 50000.0 // 105000.0
+        XCTAssertEqual(predictedPrice, expectedPrice, accuracy: 1e-3)
         #endif
     }
 
@@ -82,19 +80,17 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["f1"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["label"])
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["f1"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["label"])
 
-            // Predict sample
-            let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["f1": 2.0, "f2": 1.0])
-            let prediction = try model.prediction(from: inputProvider)
-            let predictedLabel = prediction.featureValue(for: "label")?.int64Value
-            XCTAssertNotNil(predictedLabel)
-        }
+        // Predict sample
+        let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["f1": 2.0, "f2": 1.0])
+        let prediction = try model.prediction(from: inputProvider)
+        let predictedLabel = prediction.featureValue(for: "label")?.int64Value
+        XCTAssertNotNil(predictedLabel)
         #endif
     }
 
@@ -121,13 +117,11 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feature_0"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["label"])
-        }
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feature_0"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["label"])
         #endif
     }
 
@@ -147,18 +141,16 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["x"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["target"])
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["x"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["target"])
 
-            let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["x": 10.0])
-            let prediction = try model.prediction(from: inputProvider)
-            let predictedTarget = prediction.featureValue(for: "target")?.doubleValue
-            XCTAssertEqual(predictedTarget, 42.0)
-        }
+        let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["x": 10.0])
+        let prediction = try model.prediction(from: inputProvider)
+        let predictedTarget = prediction.featureValue(for: "target")?.doubleValue
+        XCTAssertEqual(predictedTarget, 42.0)
         #endif
     }
 
@@ -181,13 +173,11 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feat"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["class"])
-        }
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feat"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["class"])
         #endif
     }
 
@@ -208,19 +198,17 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feat"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["prediction"])
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feat"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["prediction"])
 
-            let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["feat": 5.0])
-            let prediction = try model.prediction(from: inputProvider)
-            let predictedVal = prediction.featureValue(for: "prediction")?.doubleValue ?? 0.0
-            // Average of 10.0 and 20.0 = 15.0
-            XCTAssertEqual(predictedVal, 15.0, accuracy: 1e-3)
-        }
+        let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["feat": 5.0])
+        let prediction = try model.prediction(from: inputProvider)
+        let predictedVal = prediction.featureValue(for: "prediction")?.doubleValue ?? 0.0
+        // Average of 10.0 and 20.0 = 15.0
+        XCTAssertEqual(predictedVal, 15.0, accuracy: 1e-3)
         #endif
     }
 
@@ -330,20 +318,18 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feature"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["scaled_feature"])
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feature"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["scaled_feature"])
 
-            // Numerical prediction test
-            let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["feature": 20.0])
-            let prediction = try model.prediction(from: inputProvider)
-            let scaledVal = prediction.featureValue(for: "scaled_feature")?.doubleValue ?? 0.0
-            // (20.0 - 10.0) * 0.5 = 5.0
-            XCTAssertEqual(scaledVal, 5.0, accuracy: 1e-3)
-        }
+        // Numerical prediction test
+        let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["feature": 20.0])
+        let prediction = try model.prediction(from: inputProvider)
+        let scaledVal = prediction.featureValue(for: "scaled_feature")?.doubleValue ?? 0.0
+        // (20.0 - 10.0) * 0.5 = 5.0
+        XCTAssertEqual(scaledVal, 5.0, accuracy: 1e-3)
         #endif
     }
 
@@ -369,23 +355,21 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["features"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["prob"])
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["features"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["prob"])
 
-            let arr = try MLMultiArray(shape: [2], dataType: .double)
-            arr[0] = 1.0
-            arr[1] = 2.0
-            let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["features": arr])
-            let prediction = try model.prediction(from: inputProvider)
-            let probArray = prediction.featureValue(for: "prob")?.multiArrayValue
-            XCTAssertNotNil(probArray)
-            let prob = probArray?[0].doubleValue
-            XCTAssertNotNil(prob)
-        }
+        let arr = try MLMultiArray(shape: [2], dataType: .double)
+        arr[0] = 1.0
+        arr[1] = 2.0
+        let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["features": arr])
+        let prediction = try model.prediction(from: inputProvider)
+        let probArray = prediction.featureValue(for: "prob")?.multiArrayValue
+        XCTAssertNotNil(probArray)
+        let prob = probArray?[0].doubleValue
+        XCTAssertNotNil(prob)
         #endif
     }
 
@@ -408,24 +392,22 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["features"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["y"])
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["features"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["y"])
 
-            let arr = try MLMultiArray(shape: [2], dataType: .double)
-            arr[0] = 2.0
-            arr[1] = 3.0
-            let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["features": arr])
-            let prediction = try model.prediction(from: inputProvider)
-            let yArray = prediction.featureValue(for: "y")?.multiArrayValue
-            XCTAssertNotNil(yArray)
-            let yVal = yArray?[0].doubleValue ?? 0.0
-            // 2.0 * 2.0 + 3.0 * 3.0 + 1.0 = 4 + 9 + 1 = 14.0
-            XCTAssertEqual(yVal, 14.0, accuracy: 1e-2)
-        }
+        let arr = try MLMultiArray(shape: [2], dataType: .double)
+        arr[0] = 2.0
+        arr[1] = 3.0
+        let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["features": arr])
+        let prediction = try model.prediction(from: inputProvider)
+        let yArray = prediction.featureValue(for: "y")?.multiArrayValue
+        XCTAssertNotNil(yArray)
+        let yVal = yArray?[0].doubleValue ?? 0.0
+        // 2.0 * 2.0 + 3.0 * 3.0 + 1.0 = 4 + 9 + 1 = 14.0
+        XCTAssertEqual(yVal, 14.0, accuracy: 1e-2)
         #endif
     }
     #endif
@@ -450,19 +432,17 @@ final class CoreMLExporterBinaryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: tempURL) }
         try data.write(to: tempURL)
 
-        if #available(macOS 14.0, *) {
-            let compiledURL = try MLModel.compileModel(at: tempURL)
-            defer { try? FileManager.default.removeItem(at: compiledURL) }
-            let model = try MLModel(contentsOf: compiledURL)
-            XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feat"])
-            XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["prediction"])
+        let compiledURL = try MLModel.compileModel(at: tempURL)
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let model = try MLModel(contentsOf: compiledURL)
+        XCTAssertNotNil(model.modelDescription.inputDescriptionsByName["feat"])
+        XCTAssertNotNil(model.modelDescription.outputDescriptionsByName["prediction"])
 
-            let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["feat": 5.0])
-            let prediction = try model.prediction(from: inputProvider)
-            let predictedVal = prediction.featureValue(for: "prediction")?.doubleValue ?? 0.0
-            // initialPrediction (10.0) + lr * leaf0 (0.5 * 5.0 = 2.5) + lr * leaf1 (0.5 * 3.0 = 1.5) = 14.0
-            XCTAssertEqual(predictedVal, 14.0, accuracy: 1e-3)
-        }
+        let inputProvider = try MLDictionaryFeatureProvider(dictionary: ["feat": 5.0])
+        let prediction = try model.prediction(from: inputProvider)
+        let predictedVal = prediction.featureValue(for: "prediction")?.doubleValue ?? 0.0
+        // initialPrediction (10.0) + lr * leaf0 (0.5 * 5.0 = 2.5) + lr * leaf1 (0.5 * 3.0 = 1.5) = 14.0
+        XCTAssertEqual(predictedVal, 14.0, accuracy: 1e-3)
         #endif
     }
 

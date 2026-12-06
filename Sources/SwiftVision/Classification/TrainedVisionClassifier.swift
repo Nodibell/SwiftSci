@@ -145,7 +145,7 @@ public actor TrainedVisionClassifier {
     /// via `VNGenerateImageFeaturePrintRequest` so embeddings align with Core ML `VisionFeaturePrint.Scene` v2.
     ///
     /// - Parameter folderURL: Root dataset folder URL.
-    /// - Throws: ``VisionError/invalidInput(_:)`` if the folder does not exist or a split layout lacks `train`,
+    /// - Throws: `VisionError/invalidInput(_:)` if the folder does not exist or a split layout lacks `train`,
     ///   ``SwiftMLError/emptyInput`` if no training images are found,
     ///   or ``SwiftMLError/invalidParameter(_:)`` if fewer than 2 classes are present.
     public func fit(folderURL: URL) async throws {
@@ -161,7 +161,7 @@ public actor TrainedVisionClassifier {
     /// - Throws: ``SwiftMLError/emptyInput`` if `imageURLs` is empty,
     ///   ``SwiftMLError/dimensionMismatch(expected:got:)`` if `imageURLs.count != labels.count`,
     ///   ``SwiftMLError/invalidParameter(_:)`` if fewer than 2 unique classes are supplied or hyperparameters are invalid,
-    ///   or ``VisionError/invalidInput(_:)`` if any image cannot be processed.
+    ///   or `VisionError/invalidInput(_:)` if any image cannot be processed.
     public func fit(imageURLs: [URL], labels: [String]) async throws {
         guard !imageURLs.isEmpty else {
             throw SwiftMLError.emptyInput
@@ -190,7 +190,7 @@ public actor TrainedVisionClassifier {
     /// - Throws: ``SwiftMLError/emptyInput`` if `images` is empty,
     ///   ``SwiftMLError/dimensionMismatch(expected:got:)`` if `images.count != labels.count`,
     ///   ``SwiftMLError/invalidParameter(_:)`` if fewer than 2 unique classes are supplied or hyperparameters are invalid,
-    ///   or ``VisionError/invalidInput(_:)`` if feature extraction fails.
+    ///   or `VisionError/invalidInput(_:)` if feature extraction fails.
     public func fit(images: [CGImage], labels: [String]) async throws {
         guard !images.isEmpty else {
             throw SwiftMLError.emptyInput
@@ -217,7 +217,7 @@ public actor TrainedVisionClassifier {
     ///
     /// - Parameter imageURL: Local image file URL.
     /// - Throws: ``SwiftMLError/modelNotFitted`` if the classifier has not been trained,
-    ///   or ``VisionError/invalidInput(_:)`` if feature extraction fails.
+    ///   or `VisionError/invalidInput(_:)` if feature extraction fails.
     /// - Returns: Predicted class label string.
     public func predict(imageURL: URL) async throws -> String {
         let prediction = try await predictProbability(imageURL: imageURL)
@@ -229,7 +229,7 @@ public actor TrainedVisionClassifier {
     /// - Parameter imageURL: Local image file URL.
     /// - Throws: ``SwiftMLError/modelNotFitted`` if the classifier has not been trained,
     ///   ``SwiftMLError/dimensionMismatch(expected:got:)`` if the extracted feature vector size mismatches the fitted model,
-    ///   or ``VisionError/invalidInput(_:)`` if feature extraction fails.
+    ///   or `VisionError/invalidInput(_:)` if feature extraction fails.
     /// - Returns: A ``VisionClassificationPrediction`` containing top label, confidence, and per-class probabilities.
     public func predictProbability(imageURL: URL) async throws -> VisionClassificationPrediction {
         guard fittedEstimator != nil, !classes.isEmpty else {
@@ -244,7 +244,7 @@ public actor TrainedVisionClassifier {
     ///
     /// - Parameter image: Input `CGImage`.
     /// - Throws: ``SwiftMLError/modelNotFitted`` if the classifier has not been trained,
-    ///   or ``VisionError/invalidInput(_:)`` if feature extraction fails.
+    ///   or `VisionError/invalidInput(_:)` if feature extraction fails.
     /// - Returns: Predicted class label string.
     public func predict(image: CGImage) async throws -> String {
         let prediction = try await predictProbability(image: image)
@@ -256,7 +256,7 @@ public actor TrainedVisionClassifier {
     /// - Parameter image: Input `CGImage`.
     /// - Throws: ``SwiftMLError/modelNotFitted`` if the classifier has not been trained,
     ///   ``SwiftMLError/dimensionMismatch(expected:got:)`` if the extracted feature vector size mismatches the fitted model,
-    ///   or ``VisionError/invalidInput(_:)`` if feature extraction fails.
+    ///   or `VisionError/invalidInput(_:)` if feature extraction fails.
     /// - Returns: A ``VisionClassificationPrediction`` containing top label, confidence, and per-class probabilities.
     public func predictProbability(image: CGImage) async throws -> VisionClassificationPrediction {
         guard fittedEstimator != nil, !classes.isEmpty else {

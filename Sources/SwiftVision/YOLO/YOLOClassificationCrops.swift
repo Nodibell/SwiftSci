@@ -28,7 +28,7 @@ extension YOLOClassificationDataset {
     ///
     /// - Parameters:
     ///   - samples: Detection samples, e.g. from
-    ///     ``YOLOAnnotationParser/parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)``.
+    ///     `YOLOAnnotationParser/parseDatasetSamples(imagesDirectory:labelsDirectory:classLabels:maxImages:seed:)`.
     ///   - outputDirectory: Folder that receives one subfolder per class; created when missing.
     ///   - classNames: Classes in label order. Boxes of other classes are skipped, and listed classes without boxes
     ///     stay in the dataset with no samples, so a training and a validation split can share label indices.

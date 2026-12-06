@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -113,3 +114,4 @@ struct YOLOCoverageTests {
         #expect(true)
     }
 }
+#endif // canImport(MLX)

@@ -1,4 +1,4 @@
-#if os(macOS)
+#if canImport(MLX)
 import MLX
 import MLXNN
 

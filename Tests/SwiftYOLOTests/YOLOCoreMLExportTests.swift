@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if canImport(CoreML) && canImport(CoreGraphics)
 import CoreML
 import Foundation
@@ -95,3 +96,4 @@ extension YOLODetector {
     }
 }
 #endif
+#endif // canImport(MLX)

@@ -1,6 +1,7 @@
-#if os(macOS)
 import Foundation
+#if canImport(MLX)
 import MLX
+#endif
 
 /// The parsing state for tracking JSON grammar progression during LLM token generation.
 public enum JSONGrammarState: Sendable, Equatable {
@@ -168,6 +169,21 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
         }
     }
 
+    /// Masks logits by penalizing tokens that violate current JSON grammar, without MLX.
+    ///
+    /// - Parameters:
+    ///   - logits: Logits of shape `[vocabSize]`.
+    ///   - vocab: Mapping from token ID to token string.
+    /// - Returns: The logits with invalid token positions set to `-1e9`.
+    public func maskLogits(_ logits: [Float], vocab: [Int: String]) -> [Float] {
+        var masked = logits
+        for (tokenId, text) in vocab where tokenId >= 0 && tokenId < masked.count && !isValidToken(text) {
+            masked[tokenId] = -1e9
+        }
+        return masked
+    }
+
+    #if canImport(MLX)
     /// Masks logits by penalizing tokens that violate current JSON grammar.
     ///
     /// - Parameters:
@@ -184,5 +200,5 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
         let maskArray = MLXArray(mask)
         return MLX.where(maskArray .== Float(1.0), logits, MLX.full(logits.shape, values: Float(-1e9)))
     }
+    #endif
 }
-#endif

@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -147,3 +148,4 @@ extension YOLODetector {
         return network.raw(MLXRandom.uniform(0 ..< 1, [1, side, side, 3])).1.asArray(Float.self)
     }
 }
+#endif // canImport(MLX)

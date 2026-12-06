@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -114,3 +115,4 @@ struct YOLOScaleAndClassifierTests {
         #expect(abs(try await matching.probabilities(image: image).reduce(0, +) - 1) < 1e-5)
     }
 }
+#endif // canImport(MLX)

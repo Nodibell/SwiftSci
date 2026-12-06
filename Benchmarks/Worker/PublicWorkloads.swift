@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import Foundation
 import SwiftDataFrame
 import SwiftPreprocessing
@@ -66,3 +68,4 @@ extension Worker {
     return rows.sorted { $0.prefix(keys.count).lexicographicallyPrecedes($1.prefix(keys.count)) }.flatMap { $0 }
   }
 }
+#endif // canImport(MLX)

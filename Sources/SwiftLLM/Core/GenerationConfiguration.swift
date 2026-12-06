@@ -59,11 +59,7 @@ public struct GenerationConfiguration: Sendable, Equatable {
     /// - Throws: ``LLMModelLoadingError/invalidConfig(_:)`` when the payload is not a JSON object.
     public init(huggingFaceGenerationConfigJSON data: Data) throws {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            #if os(macOS)
             throw LLMModelLoadingError.invalidConfig("generation_config.json is not a JSON object")
-            #else
-            throw CocoaError(.coderReadCorrupt)
-            #endif
         }
 
         func number(_ key: String) -> Double? {

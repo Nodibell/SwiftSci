@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import CoreML
 import Foundation
 import SwiftDataFrame
@@ -75,3 +77,4 @@ func runPersistentPool(_ request: StressRequest, fixture: CoreMLQualificationFix
         beforePoolRSS: before, poolPredictions: result.poolPredictions,
         poolOutputBackingIdentityMatches: result.poolOutputBackingIdentityMatches)
 }
+#endif // canImport(MLX)

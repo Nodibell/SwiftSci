@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import SwiftDataFrame
 import Testing
 import Darwin
@@ -81,3 +82,4 @@ struct ScopedGPUReadTests {
     }
 
 }
+#endif // canImport(MLX)

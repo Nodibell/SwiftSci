@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import CoreML
 import CryptoKit
 import Foundation
@@ -325,3 +327,4 @@ func stressCoreML(request url: URL, output: URL) async -> Int32 {
         return 1
     }
 }
+#endif // canImport(MLX)

@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -81,3 +82,4 @@ extension YOLODetector {
         return (d.asArray(Float.self), l.asArray(Float.self))
     }
 }
+#endif // canImport(MLX)

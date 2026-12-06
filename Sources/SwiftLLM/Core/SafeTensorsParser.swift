@@ -1,4 +1,4 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
 import SwiftSafeTensors
@@ -62,4 +62,4 @@ public enum SafeTensorsParser {
         return tensors
     }
 }
-#endif // os(macOS)
+#endif // canImport(MLX)

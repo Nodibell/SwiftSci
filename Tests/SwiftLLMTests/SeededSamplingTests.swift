@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import MLX
 import MLXNN
@@ -103,3 +104,4 @@ struct SeededSamplingTests {
     }
 }
 #endif
+#endif // canImport(MLX)

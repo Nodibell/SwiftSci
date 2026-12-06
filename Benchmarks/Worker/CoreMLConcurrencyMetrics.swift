@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import CryptoKit
 import Foundation
 import SwiftDataFrame
@@ -44,3 +46,4 @@ func coreMLResultHash(_ values: PreparedNumericBatch) throws -> String {
     }
     return digest.finalize().map { String(format: "%02x", $0) }.joined()
 }
+#endif // canImport(MLX)

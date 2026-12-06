@@ -1,37 +1,9 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
 
-/// Wavelength-dependent frequency scaling used by Llama 3.1 and 3.2 checkpoints.
-public struct Llama3RoPEScaling: Sendable, Equatable {
-    /// Divisor for the lowest rotary frequencies.
-    public let factor: Float
-    /// Divisor of the original context length at the low-frequency wavelength boundary.
-    public let lowFrequencyFactor: Float
-    /// Divisor of the original context length at the high-frequency wavelength boundary.
-    public let highFrequencyFactor: Float
-    /// Context length before wavelength scaling.
-    public let originalContextLength: Int
-
-    /// Creates the three-band scaling configuration from checkpoint metadata.
-    public init(
-        factor: Float,
-        lowFrequencyFactor: Float = 1,
-        highFrequencyFactor: Float = 4,
-        originalContextLength: Int = 8192
-    ) {
-        precondition(factor.isFinite && factor >= 1, "factor must be finite and at least one")
-        precondition(lowFrequencyFactor.isFinite && lowFrequencyFactor > 0 &&
-                     highFrequencyFactor.isFinite && highFrequencyFactor > lowFrequencyFactor,
-                     "frequency factors must be finite, positive, and increasing")
-        precondition(originalContextLength > 0, "originalContextLength must be positive")
-        self.factor = factor
-        self.lowFrequencyFactor = lowFrequencyFactor
-        self.highFrequencyFactor = highFrequencyFactor
-        self.originalContextLength = originalContextLength
-    }
-
+extension Llama3RoPEScaling {
     func frequencyDenominators(dimensions: Int, base: Float) -> MLXArray {
         // Cache CPU-derived constants so GPU power rounding cannot shift long-position phases.
         Device.withDefaultDevice(.cpu) {

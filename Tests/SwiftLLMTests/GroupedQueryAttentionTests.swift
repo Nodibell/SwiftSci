@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import Testing
 import MLX
@@ -192,3 +193,4 @@ struct GroupedQueryAttentionTests {
     }
 
 }
+#endif // canImport(MLX)

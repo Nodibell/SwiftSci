@@ -32,6 +32,7 @@ struct SwiftVisionTests {
         #expect(nms.count == 2) // IoU 1/3 is below the 0.45 threshold, so both boxes stay
     }
 
+    #if canImport(MLX)
     @Test("Test UNetSegmentation Model predict forward pass and error handling")
     func testUNetModelPredict() async throws {
         let img = ImageDataset(width: 8, height: 8, channels: 1, data: Array(repeating: 0.8, count: 64))
@@ -47,5 +48,6 @@ struct SwiftVisionTests {
             _ = try await unet.predict(image: invalidImg)
         }
     }
+    #endif
 
 }

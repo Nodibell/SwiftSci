@@ -4,6 +4,8 @@
 // Unlike the rest of SwiftSci (MIT), this file is licensed under the GNU AGPL-3.0.
 // See NOTICE and LICENSE-AGPL-3.0.
 
+// SwiftYOLO runs on MLX; without it the module is empty.
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -475,3 +477,4 @@ struct YOLO11Stages {
         )
     }
 }
+#endif // canImport(MLX)

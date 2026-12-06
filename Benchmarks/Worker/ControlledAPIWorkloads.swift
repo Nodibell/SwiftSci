@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import Foundation
 import SwiftCluster
 import SwiftForecast
@@ -171,3 +173,4 @@ extension Worker {
     return .values(output)
   }
 }
+#endif // canImport(MLX)

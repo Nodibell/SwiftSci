@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -390,3 +391,4 @@ final class LockedReports: @unchecked Sendable {
     func add(_ r: YOLOClassificationEpochReport) { lock.withLock { items.append(r) } }
     var values: [YOLOClassificationEpochReport] { lock.withLock { items } }
 }
+#endif // canImport(MLX)

@@ -35,7 +35,7 @@ struct GGUFHardeningTests {
         let url = try write(file(metadata: [flag, name]))
         defer { try? FileManager.default.removeItem(at: url) }
         let tensors = try GGUFParser.parse(url: url)
-        #expect(tensors["t"]?.asArray(Float.self) == [2.5])
+        #expect(tensors["t"]?.dequantizedFloats() == [2.5])
     }
 
     @Test("GGML type 8 decodes Q8_0 and type 7 is not misread as Q8_0", arguments: [UInt32(8), UInt32(7)])
@@ -50,7 +50,7 @@ struct GGUFHardeningTests {
         if type == 8 {
             let tensor = try #require(GGUFParser.parse(url: url)["output.weight"])
             #expect(tensor.scheme == .q8_0)
-            #expect(tensor.asArray(Float.self) == (0..<32).map { Float($0 - 16) * 0.5 })
+            #expect(tensor.dequantizedFloats() == (0..<32).map { Float($0 - 16) * 0.5 })
         } else {
             #expect(throws: (any Error).self) { try GGUFParser.parse(url: url) }
         }

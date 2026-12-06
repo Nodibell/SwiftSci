@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import Darwin
 import Foundation
 import MLX
@@ -967,3 +969,4 @@ private func runSwiftLLMKVCacheAblation(_ req: ScientificSuiteRequest) throws ->
       "decode_steps": Double(decodeSteps),
     ])
 }
+#endif // canImport(MLX)

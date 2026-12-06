@@ -1,6 +1,8 @@
 import Foundation
+#if canImport(MLX)
 import MLX
 import MLXNN
+#endif
 import Accelerate
 import SwiftML
 
@@ -33,6 +35,8 @@ public struct CNNFeatureExtractor: Sendable {
     }
 }
 
+// U-Net runs on MLX and exists only where MLX is linked.
+#if canImport(MLX)
 /// Deep Convolutional U-Net semantic segmentation model executing real neural network forward passes.
 public actor UNetSegmentationModel {
     /// The input channels.
@@ -98,3 +102,4 @@ public actor UNetSegmentationModel {
         return mask
     }
 }
+#endif // canImport(MLX)

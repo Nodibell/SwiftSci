@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -255,3 +256,4 @@ struct YOLOv8Tests {
         }
     }
 }
+#endif // canImport(MLX)

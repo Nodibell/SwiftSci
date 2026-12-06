@@ -14,7 +14,9 @@ public protocol ObjectDetectionModel: Sendable {
     func detect(image: ImageDataset) async throws -> [BoundingBox]
 }
 
+#if canImport(MLX)
 extension YOLOXDetector: ObjectDetectionModel {}
+#endif
 
 /// High-level object detection with Apple Vision's built-in detectors or a trained ``ObjectDetectionModel``.
 ///
@@ -52,6 +54,7 @@ public struct NeuralObjectDetector: Sendable {
         self.iouThreshold = iouThreshold
     }
 
+    #if canImport(MLX)
     /// Creates a NeuralObjectDetector that runs a YOLOX detector with its own thresholds.
     /// - Parameter yoloxDetector: The configured YOLOX detector.
     public init(yoloxDetector: YOLOXDetector) {
@@ -59,6 +62,7 @@ public struct NeuralObjectDetector: Sendable {
                   confidenceThreshold: yoloxDetector.confidenceThreshold,
                   iouThreshold: yoloxDetector.iouThreshold)
     }
+    #endif
 
     // MARK: - Live Detection
 

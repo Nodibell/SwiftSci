@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -66,3 +67,4 @@ struct SamplerTests {
         #expect(options.sampling.topP == 0.95)
     }
 }
+#endif // canImport(MLX)

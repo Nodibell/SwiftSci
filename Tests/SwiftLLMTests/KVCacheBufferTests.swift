@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -73,3 +74,4 @@ struct KVCacheBufferTests {
     }
 }
 #endif
+#endif // canImport(MLX)

@@ -1,33 +1,7 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
-
-// MARK: - Gemma 4 Configuration
-
-struct Gemma4Config: Sendable, Equatable {
-    struct RoPEParameters: Sendable, Equatable {
-        var ropeTheta: Float
-        var ropeType: String
-        var partialRotaryFactor: Float
-        var scale: Float
-    }
-
-    var layerTypes: [String]
-    var globalHeadDim: Int
-    var attentionKEqV: Bool
-    var numGlobalKVHeads: Int?
-    var numKVSharedLayers: Int
-    var useDoubleWideMLP: Bool
-    var hiddenSizePerLayerInput: Int
-    var vocabSizePerLayerInput: Int
-    var enableMoEBlock: Bool
-    var numExperts: Int
-    var topKExperts: Int
-    var moeIntermediateSize: Int
-    var slidingRoPE: RoPEParameters
-    var fullRoPE: RoPEParameters
-}
 
 // MARK: - Switch Linear & Quantized Switch Linear (MoE Experts)
 
@@ -206,45 +180,7 @@ final class Gemma4Experts: Module {
 
 // MARK: - Checkpoint Key Normalization
 
-enum CheckpointKeyNormalizer {
-    private static let ignoredPrefixes = [
-        "vision_tower.", "multi_modal_projector.", "audio_tower.",
-        "embed_audio.", "embed_vision.", "vision_embedder.",
-        "model.vision_tower.", "model.multi_modal_projector.", "model.audio_tower.",
-        "model.embed_audio.", "model.embed_vision.", "model.vision_embedder."
-    ]
-
-    static func normalizeKey(_ raw: String) -> String? {
-        for prefix in ignoredPrefixes where raw.hasPrefix(prefix) {
-            return nil
-        }
-        var key = raw
-        if key.hasPrefix("model.language_model.model.") {
-            key = "model." + key.dropFirst("model.language_model.model.".count)
-        } else if key.hasPrefix("model.language_model.") {
-            key = "model." + key.dropFirst("model.language_model.".count)
-        } else if key.hasPrefix("language_model.model.") {
-            key = "model." + key.dropFirst("language_model.model.".count)
-        } else if key == "language_model.norm.weight" {
-            key = "model.norm.weight"
-        } else if key.hasPrefix("language_model.lm_head.") {
-            key = String(key.dropFirst("language_model.".count))
-        } else if key.hasPrefix("language_model.") {
-            key = "model." + key.dropFirst("language_model.".count)
-        }
-        for prefix in ignoredPrefixes where key.hasPrefix(prefix) {
-            return nil
-        }
-        if key.contains(".rotary_emb") || key.hasSuffix(".input_max") || key.hasSuffix(".input_min")
-            || key.hasSuffix(".output_max") || key.hasSuffix(".output_min") {
-            return nil
-        }
-        if key.hasPrefix("model.lm_head.") {
-            key = String(key.dropFirst("model.".count))
-        }
-        return key
-    }
-
+extension CheckpointKeyNormalizer {
     static func normalizeWeights(_ weights: [String: MLXArray]) -> [String: MLXArray] {
         var result: [String: MLXArray] = [:]
         result.reserveCapacity(weights.count)

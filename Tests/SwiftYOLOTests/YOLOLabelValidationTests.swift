@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import Testing
 @testable import SwiftVision
@@ -84,3 +85,4 @@ struct YOLOLabelValidationTests {
         #expect(YOLOAnnotationParser.parse(text: "0 0.5\n0 0.5 0.5 0.2 0.2\n").count == 1)
     }
 }
+#endif // canImport(MLX)

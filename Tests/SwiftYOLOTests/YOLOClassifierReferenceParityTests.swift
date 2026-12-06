@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import Testing
 @testable import SwiftVision
@@ -40,3 +41,4 @@ struct YOLOClassifierReferenceParityTests {
         }
     }
 }
+#endif // canImport(MLX)

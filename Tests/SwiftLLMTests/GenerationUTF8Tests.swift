@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -42,3 +43,4 @@ struct GenerationUTF8Tests {
         }
     }
 }
+#endif // canImport(MLX)

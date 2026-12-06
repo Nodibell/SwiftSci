@@ -79,12 +79,11 @@ jobs:
   # 2b. iOS and visionOS builds (4.0 Phase 2-A)
   # ─────────────────────────────────────────────────────────────
   # Builds every library and test target for the device SDKs. MLX is linked on macOS only until the on-device
-  # smoke test passes (decision D2), so these jobs build the CPU path. They are non-blocking until Phase 2-D gives
-  # every MLX-only type a CPU path; that PR removes `continue-on-error` and makes them required.
+  # smoke test passes (decision D2), so these jobs build the CPU path. Since Phase 2-D every module builds there:
+  # MLX-only types are behind `canImport(MLX)` and the rest has a CPU path.
   build-apple-platforms:
     name: Build (${{ matrix.platform }})
     runs-on: macos-26
-    continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
@@ -111,7 +110,6 @@ jobs:
   build-cpu-only:
     name: Build (macOS, MLX trait off)
     runs-on: macos-26
-    continue-on-error: true  # Required from Phase 2-D, like build-apple-platforms.
 
     steps:
       - name: Checkout repository

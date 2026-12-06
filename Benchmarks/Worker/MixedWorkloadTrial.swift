@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import CoreML
 import Foundation
 import SwiftPreprocessing
@@ -100,3 +102,4 @@ func mixedWorkloadTrial(request: URL, output: URL) async -> Int32 {
         return 0
     } catch { fputs("Mixed workload trial failed: \(error)\n", stderr); return 1 }
 }
+#endif // canImport(MLX)

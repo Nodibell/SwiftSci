@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import CoreML
 import CryptoKit
 import Foundation
@@ -314,3 +316,4 @@ private struct QualificationBinaryMatrix: Decodable {
         }
     }
 }
+#endif // canImport(MLX)

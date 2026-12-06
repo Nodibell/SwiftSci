@@ -110,7 +110,7 @@ jobs:
             --skip SwiftOptimizeTests \
             --skip SwiftLLMTests \
             --skip SwiftVisionTests \
-            --skip SwiftDetectionTests \
+            --skip 'SwiftDetectionTests\.YOLOX(Detector|FineTune|Optimization|Parity|Trainer|Training)Tests' \
             --skip SwiftWorkflowTests
 
           # Two-Tier Testing Policy:
@@ -124,7 +124,8 @@ jobs:
           # do not provide the Metal GPU environment required by MLX:
           # - SwiftPreprocessingTests, SwiftMLTests, SwiftClusterTests,
           #   SwiftExplainTests, SwiftOptimizeTests, SwiftLLMTests,
-          #   SwiftVisionTests, SwiftDetectionTests, SwiftWorkflowTests.
+          #   SwiftVisionTests, SwiftWorkflowTests, and the SwiftDetectionTests suites that
+          #   run the YOLOX network (its CPU suites, such as augmentation and NMS, run here).
 
       - name: Export coverage
         run: |

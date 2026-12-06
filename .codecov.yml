@@ -24,6 +24,16 @@ ignore:
   - "Sources/SwiftLLM/**"
   - "Sources/SwiftVision/**"
   - "Sources/SwiftWorkflow/**"
+  # SwiftDetection's YOLOX network, loss and training run on MLX only; their tests are
+  # skipped in CI. The module's CPU code (boxes, letterbox, NMS, augmentation) is measured.
+  - "Sources/SwiftDetection/YOLOX/YOLOXBackbone.swift"
+  - "Sources/SwiftDetection/YOLOX/YOLOXBlocks.swift"
+  - "Sources/SwiftDetection/YOLOX/YOLOXDetector.swift"
+  - "Sources/SwiftDetection/YOLOX/YOLOXHead.swift"
+  - "Sources/SwiftDetection/YOLOX/YOLOXLoss.swift"
+  - "Sources/SwiftDetection/YOLOX/YOLOXModel.swift"
+  - "Sources/SwiftDetection/YOLOX/YOLOXOptimization.swift"
+  - "Sources/SwiftDetection/YOLOX/YOLOXTrainer.swift"
   # Exclude test files from code coverage calculation
   - "Tests/**"
   # Exclude CLI executable and standalone benchmarks from library patch coverage

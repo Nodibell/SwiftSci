@@ -23,17 +23,58 @@ struct HardwareRouterTests {
         }
     }
 
-    @Test("HardwareRouter routes MLP correctly based on sample count", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))
+    @Test("HardwareRouter routes MLP to the CPU at every size (MLP trains with Accelerate)")
     func testMLPRouting() async {
         let router = HardwareRouter.shared
+        for name in ["MLP", "MLPClassifier", "MLPRegressor"] {
+            for n in [100, 5_000, 1_000_000] {
+                #expect(await router.resolveDevice(for: name, sampleCount: n, featureCount: 50, requestedDevice: .auto) == .cpu)
+            }
+        }
+    }
 
-        // Small sample count -> CPU
-        let smallDev = await router.resolveDevice(for: "MLPClassifier", sampleCount: 100, featureCount: 10, requestedDevice: .auto)
-        #expect(smallDev == .cpu)
+    @Test("Conditions come from the provider; current() reads the system")
+    func conditionsSnapshot() {
+        let hot = ComputeConditions(thermalState: .critical, isLowPowerModeEnabled: false, availableMemory: 2_000_000_000)
+        let router = HardwareRouter(conditionsProvider: { hot })
+        #expect(router.conditions == hot)
+        #expect(router.conditions.isConstrained)
 
-        // Large sample count -> GPU
-        let largeDev = await router.resolveDevice(for: "MLPRegressor", sampleCount: 10_000, featureCount: 50, requestedDevice: .auto)
-        #expect(largeDev == .gpu)
+        let now = ComputeConditions.current()
+        #expect(now.thermalState == ProcessInfo.processInfo.thermalState)
+        #if os(iOS) || os(visionOS)
+        #expect((now.availableMemory ?? -1) >= 0)
+        #else
+        #expect(now.availableMemory == nil)
+        #endif
+    }
+
+    @Test("isConstrained: hot or Low Power Mode")
+    func constrainedConditions() {
+        func c(_ t: ProcessInfo.ThermalState, _ lpm: Bool) -> Bool {
+            ComputeConditions(thermalState: t, isLowPowerModeEnabled: lpm, availableMemory: nil).isConstrained
+        }
+        #expect(!c(.nominal, false))
+        #expect(!c(.fair, false))
+        #expect(c(.serious, false))
+        #expect(c(.critical, false))
+        #expect(c(.nominal, true))
+    }
+
+    @Test("MLX buffer cache limit: a quarter of available memory, only ever lowered")
+    func bufferCacheLimit() {
+        let unknown = ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false, availableMemory: nil)
+        #expect(unknown.recommendedBufferCacheLimit == nil)
+        #expect(unknown.bufferCacheLimit(lowering: .max) == nil)
+
+        let known = ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false, availableMemory: 4_000)
+        #expect(known.recommendedBufferCacheLimit == 1_000)
+        #expect(known.bufferCacheLimit(lowering: 1_000_000) == 1_000)
+        #expect(known.bufferCacheLimit(lowering: 1_000) == nil)
+        #expect(known.bufferCacheLimit(lowering: 500) == nil)
+
+        let none = ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false, availableMemory: 0)
+        #expect(none.bufferCacheLimit(lowering: 10) == 0)
     }
 
     @Test("HardwareRouter routes tree algorithms always to CPU")
@@ -63,11 +104,9 @@ struct HardwareRouterTests {
         #expect(await r.resolveDevice(for: "PCA", sampleCount: 1_999, featureCount: 499, requestedDevice: .auto) == .cpu)
         #expect(await r.resolveDevice(for: "PCA", sampleCount: 2_000, featureCount: 499, requestedDevice: .auto) == .gpu)
         #expect(await r.resolveDevice(for: "PCA", sampleCount: 1_999, featureCount: 500, requestedDevice: .auto) == .gpu)
-        // Regressions: n < 1000; MLP: n < 5000
+        // Regressions: n < 1000
         #expect(await r.resolveDevice(for: "LinearRegression", sampleCount: 999, featureCount: 5, requestedDevice: .auto) == .cpu)
         #expect(await r.resolveDevice(for: "LogisticRegression", sampleCount: 1_000, featureCount: 5, requestedDevice: .auto) == .gpu)
-        #expect(await r.resolveDevice(for: "MLP", sampleCount: 4_999, featureCount: 5, requestedDevice: .auto) == .cpu)
-        #expect(await r.resolveDevice(for: "MLP", sampleCount: 5_000, featureCount: 5, requestedDevice: .auto) == .gpu)
     }
 
     @Test("HardwareRouter does not trap on invalid or overflowing dimensions", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))

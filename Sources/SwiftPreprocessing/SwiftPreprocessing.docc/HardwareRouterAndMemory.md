@@ -12,10 +12,15 @@ SwiftSci selects CPU or GPU execution using the requested device and algorithm-s
 | PCA | Fewer than 2,000 samples and fewer than 500 features |
 | LinearSVC | Fewer than 50,000 input cells |
 | LinearRegression and LogisticRegression | Fewer than 1,000 samples |
-| MLP variants | Fewer than 5,000 samples |
-| Other current algorithms | CPU |
+| MLP variants, tree models and other current algorithms | Always (MLP trains with Accelerate on the CPU) |
 
 These are heuristics, not measured guarantees that a device is faster. A route can also change numerical representation and algorithm. For example, LinearRegression uses Double inputs for its CPU solver and converts inputs to Float for GPU gradient descent. Select the device explicitly when a workflow requires a particular numerical path.
+
+## Device conditions
+
+`HardwareRouter.conditions` returns a ``ComputeConditions`` snapshot: the thermal state, whether Low Power Mode is on, and on iOS and visionOS the bytes the process can still allocate (`os_proc_available_memory()`). Routing does not depend on these yet; the size thresholds above will be tuned from on-device measurements. Use ``ComputeConditions/isConstrained`` to postpone or slow your own work when the device is hot or in Low Power Mode.
+
+When `resolveDevice` returns `.gpu` and available memory is known, it lowers MLX's buffer cache limit (`Memory.cacheLimit`) to ``ComputeConditions/recommendedBufferCacheLimit``, a quarter of available memory, if the limit is higher. A lower limit that you set stays. On macOS the system reports no such limit, so the cache limit is not changed.
 
 ## Estimated-byte admission
 
@@ -73,6 +78,7 @@ These interfaces are not interchangeable. Switching to a byte budget or MLX tick
 ### Routing and byte admission
 
 - ``HardwareRouter``
+- ``ComputeConditions``
 - ``MemoryBudget``
 - ``MemoryEstimate``
 - ``MemoryReservation``

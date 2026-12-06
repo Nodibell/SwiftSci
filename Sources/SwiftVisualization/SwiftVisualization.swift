@@ -9,7 +9,8 @@ public enum ChartExporter {
     /// - Parameters:
     ///   - df: Input DataFrame instance.
     ///   - title: Descriptive title for the generated visualization.
-    /// - Throws: `SwiftMLError` if tabular columns cannot be extracted or formatted.
+    /// - Throws: `StatsError.insufficientData` when a column pair has fewer than 2 finite paired observations,
+    ///   `StatsError.divisionByZero` for constant columns, or `SwiftMLError` if tabular columns cannot be extracted or formatted.
     /// - Returns: A complete HTML document with the chart data inlined; it loads Plotly.js from `cdn.plot.ly`, so viewing it needs network access.
     public static func plotCorrelationHeatmap(df: DataFrame, title: String = "Correlation Heatmap") throws -> String {
         let numericCols = df.columns.compactMap { $0 as? TypedColumn<Double> }
@@ -28,7 +29,10 @@ public enum ChartExporter {
                         v2.append(b)
                     }
                 }
-                let corr = v1.count >= 2 ? ((try? Stats.pearsonCorrelation(v1, v2)) ?? 0.0) : 0.0
+                guard v1.count >= 2 else {
+                    throw StatsError.insufficientData(minimum: 2, got: v1.count)
+                }
+                let corr = try Stats.pearsonCorrelation(v1, v2)
                 row.append(corr)
             }
             matrix.append(row)

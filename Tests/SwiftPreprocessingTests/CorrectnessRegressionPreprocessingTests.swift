@@ -1,5 +1,6 @@
 import Testing
 import SwiftDataFrame
+import SwiftStats
 @testable import SwiftPreprocessing
 
 struct CorrectnessRegressionPreprocessingTests {
@@ -92,6 +93,28 @@ struct CorrectnessRegressionPreprocessingTests {
         #expect(throws: PreprocessingError.dimensionMismatch(expected: 2, got: 1)) {
             try skbSup.transform([[1]])
         }
+
+        // Single-class target throws StatsError.invalidGroupCount
+        var skbOneClass = SelectKBest(k: 1)
+        #expect(throws: StatsError.invalidGroupCount(minimum: 2, got: 1)) {
+            try skbOneClass.fit(features: [[1.0, 2.0], [3.0, 4.0]], targets: [1.0, 1.0])
+        }
+        #expect(throws: PreprocessingError.containsNaN) {
+            try skbOneClass.fit(features: [[1.0, .nan], [3.0, 4.0]], targets: [0.0, 1.0])
+        }
+
+        // Zero-variance separating feature beats finite-F noisy feature; constant feature loses to both
+        var skbZeroVar = SelectKBest(k: 2)
+        try skbZeroVar.fit(
+            features: [
+                [0.0, 5.0, 1.0],
+                [0.0, 5.0, 3.0],
+                [1.0, 5.0, 10.0],
+                [1.0, 5.0, 12.0]
+            ],
+            targets: [0.0, 0.0, 1.0, 1.0]
+        )
+        #expect(try skbZeroVar.transform([[100.0, 200.0, 300.0]]) == [[100.0, 300.0]])
 
         // RecursiveFeatureElimination: unfitted guard, invalid params, importance/row mismatch, NaN, ranking & transform
         let rfeUnfitted = RecursiveFeatureElimination(nFeaturesToSelect: 1)

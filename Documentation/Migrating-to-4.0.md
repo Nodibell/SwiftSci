@@ -77,8 +77,22 @@ uncertainty bands (`lowerBound` / `upperBound`), LTTB decimation (`ChartDecimato
 `ChartRenderer` / `SpriteKitChartView` (with `Canvas` fallback on visionOS), `renderPNGData`, and offline
 `ChartExporter.renderSVG`.
 
+## No silent failures
+
+Operations that previously hid errors behind default values, empty outputs, or skipped columns now throw typed errors
+or surface explicit diagnostics:
+
+| API | 3.x behavior | 4.0 behavior |
+| --- | --- | --- |
+| `GroupedDataFrame.agg(_:)` / `transform(_:)` | Skipped missing or non-numeric columns and swallowed table errors | Both are `throws` (`SwiftMLError.columnNotFound`, `SwiftMLError.typeMismatch`, or `DataFrame` error); add `try` |
+| `ClusterLeaderboardMetrics.silhouette` | Non-optional `Double` (`0.0` fallback on errors or single clusters, producing `compositeScore == 0.5`) | `Double?`; `ClusteringMetrics.evaluateClustering` propagates `SilhouetteScore.compute` errors and sets `silhouette = nil` and `compositeScore = 0.0` when undefined |
+| `ChartExporter.plotCorrelationHeatmap` | Substituted `0.0` for `< 2` overlapping rows or constant columns | Throws `StatsError.insufficientData(minimum: 2, got:)` or propagates `Stats.pearsonCorrelation` errors (`StatsError.divisionByZero`) |
+| `DataFrame.detectLanguage` / `extractEntities` | Substituted `nil` or `""` when per-document NLP calls threw | Propagates recognizer errors with `try` |
+| `SelectKBest.fit(features:targets:)` | Fell back to raw variance on single-class targets or any ANOVA error | Throws `StatsError.invalidGroupCount` for `< 2` classes, propagates unexpected ANOVA errors, and assigns `Double.infinity` (with `ssBetween > 0`) or `0.0` (constant feature) on `StatsError.divisionByZero` |
+| `ReActAgent.stream` & `AgentStreamEvent` | Swallowed `AgentMemory` failures with `try?` | Adds `AgentStreamEvent.warning(String)` (breaks exhaustive switches); emits `.warning` on memory errors and propagates `CancellationError` when cancelled |
+
 ## Still to come
 
-Later 4.0 pull requests add their entries here: value-type encoders, extensible option types, `throws` on calls that
-hid failures, one model lifecycle and security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists
+Later 4.0 pull requests add their entries here: value-type encoders, extensible option types,
+one model lifecycle and security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists
 them in advance.

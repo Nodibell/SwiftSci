@@ -148,6 +148,9 @@ public final class AgentDialogueController {
                     messages.append(AgentDialogueMessage(role: .assistant, content: finalAnswer))
                 }
 
+            case .warning(let message):
+                messages.append(AgentDialogueMessage(role: .system, content: "Warning: \(message)"))
+
             case .error(let err):
                 isThinking = false
                 activeToolName = nil

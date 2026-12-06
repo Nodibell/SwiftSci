@@ -61,7 +61,7 @@ struct CheckedIntegerSumTests {
         #expect(result[column: "double", as: Double.self]?.values == [1])
         #expect(result[column: "float", as: Double.self]?.values == [1])
         #expect(frame.groupBy("key").sum()[column: "int32", as: Double.self] != nil)
-        #expect(frame.groupBy("key").agg(["int32": .sum])[column: "int32_sum", as: Double.self] != nil)
+        #expect(try frame.groupBy("key").agg(["int32": .sum])[column: "int32_sum", as: Double.self] != nil)
     }
 
     @Test func emptyAndMultiKeyGroups() throws {

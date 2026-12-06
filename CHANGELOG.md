@@ -10,6 +10,14 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Breaking
 
+- **No silent failures (`A-031`, `A-032`, `A-034`, `A-036`, Phase 3, item 3)**: operations that previously skipped invalid columns or swallowed failures now throw or surface diagnostics.
+  - **`GroupedDataFrame.agg(_:)` and `transform(_:)` throw (`A-031`, `A-032`)**: missing columns throw `SwiftMLError.columnNotFound`, non-numeric columns throw `SwiftMLError.typeMismatch`, and result-table construction errors propagate. (`sum()`, `mean()`, `count()`, `min()`, and `max()` stay non-throwing.)
+  - **`ClusterLeaderboardMetrics.silhouette` is now `Double?` (`A-034`)**: `ClusteringMetrics.evaluateClustering(features:labels:)` propagates errors from `SilhouetteScore.compute` and returns `silhouette: nil` and `compositeScore: 0.0` when `n <= 1`, fewer than 2 non-noise clusters exist, or every non-noise cluster is a singleton.
+  - **Removed silent fallbacks (`A-036`)**:
+    - `ChartExporter.plotCorrelationHeatmap(df:title:)` throws `StatsError.insufficientData(minimum: 2, got:)` when fewer than 2 finite paired observations exist and propagates `Stats.pearsonCorrelation` errors (including `StatsError.divisionByZero` on constant columns).
+    - `DataFrame.detectLanguage(column:targetColumn:)` and `extractEntities(fromColumn:targetColumn:)` propagate recognizer errors instead of falling back to `nil` or `""`.
+    - `SelectKBest.fit(features:targets:)` requires at least 2 target classes (`StatsError.invalidGroupCount`), propagates unexpected `Stats.oneWayANOVA` errors, and handles zero within-group variance (`StatsError.divisionByZero`) by ranking `ssBetween > 0` as `+infinity` (tie-broken by `ssBetween`) and `ssBetween == 0` as `0.0`.
+    - `AgentStreamEvent` adds `case warning(String)` (breaking exhaustive `switch` statements); `ReActAgent.stream` emits `.warning` on non-cancellation `AgentMemory` failures while rethrowing `CancellationError` when `Task.isCancelled`, and `AgentDialogueController` appends `.system` warnings.
 - **`ChartType` gains six new cases (`SwiftVisualization`, Phase 3, item 6)**: adding `.area`, `.boxPlot`, `.radar`, `.donut`, `.cartesian`, and `.polar` breaks exhaustive `switch` statements over `ChartType`.
 - **Typed errors instead of crashes and resource-limit errors (Phase 3, item 2)**: preconditions reachable by public input now throw typed errors, and overflow and backend-limit guards report a dedicated `SwiftMLError` case.
   - **New throwing initializers**:

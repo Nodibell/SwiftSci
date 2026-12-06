@@ -35,7 +35,7 @@ struct BoundedCompositeGroupingTests {
         #expect(result[column: "b", as: String.self]?.values == representatives.map { second[$0].map { String($0) } })
         #expect(result[column: "value", as: Double.self]?.values == sums.map(Optional.init))
         #expect(grouped.count()[column: "value", as: Int64.self]?.values == counts.map(Optional.init))
-        #expect(grouped.transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == expectedGroups.map { Optional(sums[$0]) })
+        #expect(try grouped.transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == expectedGroups.map { Optional(sums[$0]) })
     }
 
     @Test func denseDomainsPreserveOrderAndNullIdentityAcrossIntegerWidths() throws {

@@ -16,8 +16,8 @@ struct CompensatedGroupingTests {
         let group = frame.groupBy("key")
         #expect(group.sum()[column: "value", as: Double.self]?.values == [2])
         #expect(group.mean()[column: "value", as: Double.self]?.values == [0.5])
-        #expect(group.agg(["value": .sum])[column: "value_sum", as: Double.self]?.values == [2])
-        #expect(group.transform(["value": .mean])[column: "value_group_mean", as: Double.self]?.values == [0.5, 0.5, 0.5, 0.5])
+        #expect(try group.agg(["value": .sum])[column: "value_sum", as: Double.self]?.values == [2])
+        #expect(try group.transform(["value": .mean])[column: "value_group_mean", as: Double.self]?.values == [0.5, 0.5, 0.5, 0.5])
     }
 
     @Test func floatValuesAndMissingValues() throws {

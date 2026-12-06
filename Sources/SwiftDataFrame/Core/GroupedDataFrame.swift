@@ -167,32 +167,48 @@ public struct GroupedDataFrame: Sendable {
     /// Apply multiple aggregations per column.
     /// - Parameters:
     ///   - aggregations: Dictionary mapping column names to aggregation functions.
+    /// - Throws: `SwiftMLError.columnNotFound` if a requested column does not exist,
+    ///   `SwiftMLError.typeMismatch` if a requested column is non-numeric, or a `DataFrame` error
+    ///   if assembling the result columns fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
-    public func agg(_ aggregations: [String: Aggregation]) -> DataFrame {
+    public func agg(_ aggregations: [String: Aggregation]) throws -> DataFrame {
         let groups = buildGroups()
         var resultColumns = groupKeyColumns(groups)
 
         // Aggregated columns
         for (colName, agg) in aggregations {
-            guard let col = dataFrame[column: colName], col.dtype.isNumeric else { continue }
+            guard let col = dataFrame[column: colName] else {
+                throw SwiftMLError.columnNotFound(colName)
+            }
+            guard col.dtype.isNumeric else {
+                throw SwiftMLError.typeMismatch(column: colName, expected: "numeric", got: "\(col.dtype)")
+            }
             let aggValues = aggregateNumeric(col: col, groups: groups, agg: agg)
             resultColumns.append(TypedColumn<Double>(name: "\(colName)_\(aggLabel(agg))",
                                                       values: aggValues))
         }
 
-        return (try? DataFrame(columns: resultColumns)) ?? DataFrame.empty
+        return resultColumns.isEmpty ? DataFrame.empty : try DataFrame(columns: resultColumns)
     }
 
     /// Applies aggregations per group and expands the aggregated values back to match the original DataFrame row count.
     /// - Parameters:
     ///   - aggregations: Dictionary mapping column names to aggregation functions.
+    /// - Throws: `SwiftMLError.columnNotFound` if a requested column does not exist,
+    ///   `SwiftMLError.typeMismatch` if a requested column is non-numeric, or a `DataFrame` error
+    ///   if inserting an output column fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
-    public func transform(_ aggregations: [String: Aggregation]) -> DataFrame {
+    public func transform(_ aggregations: [String: Aggregation]) throws -> DataFrame {
         let groups = buildGroups()
         var df = dataFrame
 
         for (colName, agg) in aggregations {
-            guard let col = dataFrame[column: colName], col.dtype.isNumeric else { continue }
+            guard let col = dataFrame[column: colName] else {
+                throw SwiftMLError.columnNotFound(colName)
+            }
+            guard col.dtype.isNumeric else {
+                throw SwiftMLError.typeMismatch(column: colName, expected: "numeric", got: "\(col.dtype)")
+            }
             let aggValues = aggregateNumeric(col: col, groups: groups, agg: agg)
 
             var expanded = [Double?](repeating: nil, count: dataFrame.shape.rows)
@@ -201,7 +217,7 @@ public struct GroupedDataFrame: Sendable {
             }
             let newName = "\(colName)_group_\(aggLabel(agg))"
             let newCol = TypedColumn<Double>(name: newName, values: expanded)
-            df = (try? df.withColumn(newName, column: newCol)) ?? df
+            df = try df.withColumn(newName, column: newCol)
         }
         return df
     }

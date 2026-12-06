@@ -41,11 +41,13 @@ responsibility. Like the rest of SwiftSci, it comes without any warranty
 and without liability of its authors (see LICENSE-AGPL-3.0, sections 15
 and 16).
 
-Not covered by the AGPL (SwiftSci's own MIT code): the SwiftDetection
-module (BoundingBox, ImageDataset, reading YOLO-format datasets with
-YOLOAnnotationParser, DetectionMetrics), NeuralObjectDetector with the
-Apple Vision engine, and every other module. SwiftDetection does not
-depend on SwiftVision, so an app can use it without linking the YOLO code.
+Not covered by the AGPL (SwiftSci's own MIT code): the rest of
+SwiftVision (BoundingBox, ImageDataset, reading YOLO-format datasets with
+YOLOAnnotationParser, DetectionMetrics, Letterbox, NonMaximumSuppression,
+NeuralObjectDetector with the Apple Vision engine), the YOLOX detector
+(Apache-2.0, below) and every other module. While the YOLO code is part
+of SwiftVision, an app that imports SwiftVision links it; before 4.0.0 it
+moves to a separate product.
 
 YOLOX: Apache-2.0
 -----------------
@@ -59,7 +61,7 @@ Ultralytics code was used.
 Files covered (Apache-2.0; each names its YOLOX source file and says what
 was changed):
 
-  Sources/SwiftDetection/YOLOX/                every file
+  Sources/SwiftVision/YOLOX/                   every file
 
 scripts/yolox/ converts the official YOLOX checkpoints to SafeTensors and
 runs Megvii's own YOLOX code to produce parity fixtures. Converted weights

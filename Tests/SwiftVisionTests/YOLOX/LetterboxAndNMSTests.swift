@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 import SwiftSafeTensors
-@testable import SwiftDetection
+@testable import SwiftVision
 
 @Suite("Letterbox and non-maximum suppression")
 struct LetterboxAndNMSTests {

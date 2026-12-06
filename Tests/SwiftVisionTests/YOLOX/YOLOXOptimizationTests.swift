@@ -4,7 +4,7 @@ import MLX
 import MLXNN
 import Testing
 import SwiftSafeTensors
-@testable import SwiftDetection
+@testable import SwiftVision
 
 /// Compares the learning-rate schedule, SGD, BatchNorm statistics and the weight average
 /// with Megvii's PyTorch YOLOX, using `scripts/yolox/make_optimization_fixtures.py`.

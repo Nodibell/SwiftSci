@@ -91,8 +91,7 @@ func dataset(n: Int, p: Int, seed: Int) -> (x: [[Double]], y: [Double]) {
 
 // MARK: - A. GPU vs CPU for classical models
 
-func measureA(sizes: [Int]) async {
-    let p = 32
+func measureA(sizes: [Int], p: Int = 32) async {
     let models = ["LogisticRegression", "LinearSVC", "KMeans", "PCA"]
     // Warm up Metal and each model's kernels once on a small input.
     let warm = dataset(n: 256, p: p, seed: 1)
@@ -441,8 +440,10 @@ struct LiveView: View {
                 do {
                     switch mode {
                     case "a":
+                        // a [p=<features>] [sizes…]
+                        let p = args.first { $0.hasPrefix("p=") }.flatMap { Int($0.dropFirst(2)) } ?? 32
                         let sizes = args.dropFirst().compactMap { Int($0) }
-                        await measureA(sizes: sizes.isEmpty ? [500, 1_000, 5_000, 20_000, 100_000] : sizes)
+                        await measureA(sizes: sizes.isEmpty ? [500, 1_000, 5_000, 20_000, 100_000] : sizes, p: p)
                     case "b":
                         // b <size> <batch> [cacheMB]
                         let v = args.dropFirst().compactMap { Int($0) }

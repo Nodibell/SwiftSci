@@ -25,11 +25,11 @@ public actor HardwareRouter {
 
     /// Resolves `.auto` into a concrete device using algorithm-specific heuristics.
     ///
-    /// Thresholds are starting points, not universal optima: they depend on the Apple Silicon
-    /// configuration, matrix shape, dtype and GPU dispatch overhead. Current rules:
-    /// KMeans `n*p < 500_000` → CPU; PCA `n < 2_000 && p < 500` → CPU; LinearSVC `n*p < 50_000` → CPU;
-    /// Linear/LogisticRegression `n < 1_000` → CPU; MLP variants, tree models and others → CPU
-    /// (`MLPClassifier` and `MLPRegressor` train with Accelerate on the CPU).
+    /// Each rule compares the input's cells (`sampleCount × featureCount`) with ``Thresholds/current``, measured where
+    /// the GPU starts to win on an M4 Pro Mac (macOS) and an iPhone 15 Pro (iOS, visionOS), with 32 and 128 features
+    /// (`Documentation/Design/4.0-Spike.md` §2b). Below a threshold the model runs on the CPU. MLP variants, tree models
+    /// and other algorithms always run on the CPU. The thresholds depend on the hardware, matrix shape and dtype; select
+    /// a device explicitly when a workflow needs a particular one.
     /// Non-positive dimensions resolve to `.cpu`; overflowing `n*p` is treated as very large without trapping.
     ///
     /// When the result is `.gpu` and the system reports available memory (iOS, visionOS), the MLX buffer
@@ -60,6 +60,35 @@ public actor HardwareRouter {
         #endif
     }
 
+    /// Input sizes, in cells (`sampleCount × featureCount`), from which `.auto` picks the GPU; `nil` keeps the
+    /// algorithm on the CPU at every size.
+    public struct Thresholds: Sendable, Equatable {
+        /// `LinearRegression` and `LogisticRegression`.
+        public var linearModels: Int?
+        /// `LinearSVC`.
+        public var linearSVC: Int?
+        /// `KMeans`.
+        public var kMeans: Int?
+        /// `PCA`.
+        public var pca: Int?
+
+        /// Measured on an M4 Pro Mac: the GPU wins from about 100,000 cells for the linear models, 250,000 for
+        /// `LinearSVC`, 500,000 for `KMeans` and 200,000 for `PCA`.
+        public static let macOS = Thresholds(linearModels: 100_000, linearSVC: 250_000, kMeans: 500_000, pca: 200_000)
+        /// Measured on an iPhone 15 Pro: the GPU wins earlier for the linear models (its CPU is slower), never for
+        /// `KMeans` up to 12.8 million cells, and from about 200,000 cells for `PCA`.
+        public static let iOS = Thresholds(linearModels: 50_000, linearSVC: 100_000, kMeans: nil, pca: 200_000)
+
+        /// The thresholds for this platform: ``macOS`` on macOS, ``iOS`` on iOS and visionOS.
+        public static var current: Thresholds {
+            #if os(macOS)
+            return .macOS
+            #else
+            return .iOS
+            #endif
+        }
+    }
+
     #if canImport(MLX)
     private func autoRoute(
         for algorithm: String,
@@ -79,15 +108,20 @@ public actor HardwareRouter {
         guard sampleCount > 0, featureCount > 0 else { return .cpu }
         let (product, overflow) = sampleCount.multipliedReportingOverflow(by: featureCount)
         let cells = overflow ? Int.max : product
+        let t = Thresholds.current
+        func route(_ threshold: Int?) -> ExecutionDevice {
+            guard let threshold else { return .cpu }
+            return cells < threshold ? .cpu : .gpu
+        }
         switch algorithm {
         case "KMeans":
-            return cells < 500_000 ? .cpu : .gpu
+            return route(t.kMeans)
         case "PCA":
-            return (sampleCount < 2_000 && featureCount < 500) ? .cpu : .gpu
+            return route(t.pca)
         case "LinearSVC":
-            return cells < 50_000 ? .cpu : .gpu
+            return route(t.linearSVC)
         case "LinearRegression", "LogisticRegression":
-            return sampleCount < 1_000 ? .cpu : .gpu
+            return route(t.linearModels)
         case "DBSCAN", "MLP", "MLPClassifier", "MLPRegressor", "RandomForest", "RandomForestClassifier", "RandomForestRegressor", "GBDT", "GradientBoostedTreesRegressor", "DecisionTree", "DecisionTreeClassifier", "DecisionTreeRegressor", "IsolationForest", "KNNImputer", "TFIDF", "BPETokenizer":
             return .cpu
         default:

@@ -105,7 +105,6 @@ func measureA(sizes: [Int]) async {
             for device in [ExecutionDevice.cpu, .gpu] {
                 // PCA's MLX path runs a full SVD (with the n×n U) on MLX's CPU stream; at 20,000 rows the GPU
                 // command buffer waiting on it hits iOS's GPU watchdog and MLX traps. Skip it there.
-                if model == "PCA", device == .gpu, n > 5_000 { line += " gpu=skipped(watchdog)"; continue }
                 ui { $0.phase = "A · \(model) · \(n) rows · \(device)" }
                 let repeats = n <= 5_000 ? 3 : 1
                 var times: [Double] = []

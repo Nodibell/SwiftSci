@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 @testable import SwiftVision
 @testable import SwiftYOLO
@@ -155,3 +156,4 @@ struct BoundingBoxSIMDTests {
         #expect(filtered[1].confidence == 0.80)
     }
 }
+#endif // canImport(MLX)

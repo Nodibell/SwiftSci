@@ -1,9 +1,24 @@
-#if os(macOS)
 import Foundation
+#if canImport(MLX)
 import MLX
+#endif
 #if canImport(SwiftDataFrame)
 import SwiftDataFrame
 #endif
+
+/// The quantization scheme used for compressed model weights.
+public enum QuantizationScheme: Sendable, Equatable {
+    /// 4-bit symmetric quantization with block size 32 (GGUF Q4_0).
+    case q4_0
+    /// 4-bit asymmetric quantization with scale and min offset (GGUF Q4_1).
+    case q4_1
+    /// 8-bit symmetric quantization with block size 32 (GGUF Q8_0).
+    case q8_0
+    /// 4-bit activation-aware weight quantization with configurable group size (AWQ).
+    case awq4(groupSize: Int)
+    /// 8-bit activation-aware weight quantization with configurable group size (AWQ).
+    case awq8(groupSize: Int)
+}
 
 /// Scheme-specific layout metadata for quantized tensors.
 public struct QuantizedLayoutMetadata: Sendable, Equatable {
@@ -106,6 +121,38 @@ public struct QuantizedTensor: @unchecked Sendable {
         }
     }
 
+    /// Dequantizes into dense `Float` values in row-major order, without MLX.
+    ///
+    /// Unquantized tensors are read as Float16 or Float32 from ``rawData``. AWQ tensors are not
+    /// supported here and give zeros, as ``dequantizeToFloat()`` does.
+    public func dequantizedFloats() -> [Float] {
+        guard let scheme = self.scheme else {
+            let count = min(elementCount, rawData.count / max(1, layoutMetadata.bytesPerBlock))
+            return rawData.withUnsafeBytes { raw in
+                if layoutMetadata.bytesPerBlock == 2 {
+                    return (0..<count).map {
+                        Self.halfToFloat(UInt16(littleEndian: raw.loadUnaligned(fromByteOffset: 2 * $0, as: UInt16.self)))
+                    }
+                }
+                return (0..<count).map {
+                    Float(bitPattern: UInt32(littleEndian: raw.loadUnaligned(fromByteOffset: 4 * $0, as: UInt32.self)))
+                }
+            }
+        }
+        let numBlocks = (elementCount + layoutMetadata.blockSize - 1) / layoutMetadata.blockSize
+        switch scheme {
+        case .q4_0:
+            return QuantizedTensor.dequantizeQ4_0(data: rawData, offset: 0, numBlocks: numBlocks, elementCount: elementCount)
+        case .q4_1:
+            return QuantizedTensor.dequantizeQ4_1(data: rawData, offset: 0, numBlocks: numBlocks, elementCount: elementCount)
+        case .q8_0:
+            return QuantizedTensor.dequantizeQ8_0(data: rawData, offset: 0, numBlocks: numBlocks, elementCount: elementCount)
+        case .awq4, .awq8:
+            return [Float](repeating: 0, count: elementCount)
+        }
+    }
+
+    #if canImport(MLX)
     /// Explicit opt-in dequantization into a dense MLXArray (for debugging, testing, or CPU fallback).
     public func dequantizeToFloat() -> MLXArray {
         guard let scheme = self.scheme else {
@@ -136,6 +183,7 @@ public struct QuantizedTensor: @unchecked Sendable {
     public func asArray<T: HasDType>(_ type: T.Type) -> [T] {
         dequantizeToFloat().asArray(type)
     }
+    #endif
 
     // MARK: - Dequantization Math Helpers
 
@@ -242,6 +290,7 @@ public struct QuantizedTensor: @unchecked Sendable {
     }
 }
 
+#if canImport(MLX)
 extension Dictionary where Key == String, Value == QuantizedTensor {
     /// Dequantizes all contained tensors to dense MLXArrays.
     public func dequantized() -> [String: MLXArray] {

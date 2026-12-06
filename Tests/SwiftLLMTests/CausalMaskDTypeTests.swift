@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -54,3 +55,4 @@ struct CausalMaskDTypeTests {
         }
     }
 }
+#endif // canImport(MLX)

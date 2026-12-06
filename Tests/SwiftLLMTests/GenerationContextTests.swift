@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -56,3 +57,4 @@ struct GenerationContextTests {
         #expect(try await output(prompt: "123", throwing: throwing, maxTokens: Int.max) == "A")
     }
 }
+#endif // canImport(MLX)

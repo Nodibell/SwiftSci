@@ -16,7 +16,17 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 ### Added
 
 - **`MLX` package trait (Phase 2-A, decision D1)**: GPU acceleration through mlx-swift is a default-on trait. With it off, mlx-swift is not compiled at all (`traits: []` on the package dependency, or `swift build --disable-default-traits`). MLX links on macOS only until an on-device smoke test passes (decision D2). The CPU-only build compiles once Phase 2-B – 2-D give every MLX-only type a CPU path.
-- **CI builds for iOS, visionOS and CPU-only macOS (Phase 2-A)**: they report on every pull request now and become required in Phase 2-D.
+- **Every module builds without MLX (Phase 2-D)**: on iOS 26, visionOS 26 and on macOS with the `MLX` trait off. The CI builds for these three now fail the workflow instead of only reporting.
+  - The types that run on MLX are behind `canImport(MLX)` and exist only where MLX is linked:
+    - `TransformerDecoder`, its layers and `SafeTensorsParser` in `SwiftLLM`;
+    - `UNetSegmentationModel`, `CLIPProjector` and the YOLOX network, detector, trainer and export in `SwiftVision`;
+    - all of `SwiftYOLO`.
+  - `SwiftLLM` without MLX still has `LLMConfig`, `GGUFParser`, `QuantizedTensor.dequantizedFloats()`, `ModelLoading` and `JSONGrammarDecoder`. `LLMConfig` moves out of `TransformerDecoder.swift` (A-061).
+  - `TrainedVisionClassifier`'s `.logisticRegression` backend and its Core ML pipeline export work on every platform; they were macOS-only (A-062). `PCAClassificationWorkflow` is no longer macOS-only.
+  - Without MLX, `HardwareRouter` sends every model to the CPU.
+  - `NeuralObjectDetector` runs Apple Vision's detectors and any `ObjectDetectionModel` you supply. `YOLOXDetector` conforms where MLX is linked.
+  - The benchmark worker needs the `MLX` trait; built without it, it exits with a message.
+- **CI builds for iOS, visionOS and CPU-only macOS (Phase 2-A)**: they report on every pull request; since Phase 2-D a failure fails the workflow.
 - **Migration guide from `YOLODetector` to `YOLOXDetector` (YOLOX plan, X9)**: a DocC article in `SwiftVision`. It maps creating, detecting, evaluating, fine-tuning and exporting from the AGPL detector to YOLOX, and lists what does not carry over: classification, segmentation heads and Ultralytics checkpoints. `scripts/verify_docc_snippets.py` now also links `SwiftSafeTensors`.
 - **YOLOX Core ML and ONNX export (YOLOX plan, X8)**: `YOLOXModel.exportCoreML(to:inputWidth:inputHeight:input:decode:classNames:)` writes a Core ML NeuralNetwork model (`.mlmodel`), and `YOLOXModel.exportONNX(to:inputWidth:inputHeight:decode:)` writes ONNX (IR 8, opset 13). `YOLOXDetector.exportCoreML(to:input:)` and `exportONNX(to:)` export at the detector's input size, with its class names in the Core ML metadata.
   - The writers are new code in `SwiftVision` (Apache-2.0, like the rest of YOLOX). They do not use the AGPL YOLO exporters in `SwiftYOLO`.

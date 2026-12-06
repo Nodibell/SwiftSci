@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -457,3 +458,4 @@ struct DetectionTests {
     }
 
 }
+#endif // canImport(MLX)

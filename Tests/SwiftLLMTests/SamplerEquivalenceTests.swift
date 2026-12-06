@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -104,3 +105,4 @@ struct SamplerEquivalenceTests {
     }
 }
 #endif
+#endif // canImport(MLX)

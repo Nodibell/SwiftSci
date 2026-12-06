@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -89,3 +90,4 @@ struct ChunkedPrefillTests {
     }
 
 }
+#endif // canImport(MLX)

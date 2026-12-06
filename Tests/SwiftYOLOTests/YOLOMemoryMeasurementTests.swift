@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import Testing
@@ -54,3 +55,4 @@ struct YOLOMemoryMeasurementTests {
         #expect(bounded.restored && unbounded.restored)
     }
 }
+#endif // canImport(MLX)

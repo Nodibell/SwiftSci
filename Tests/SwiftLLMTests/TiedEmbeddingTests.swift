@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import Testing
 import MLX
@@ -145,3 +146,4 @@ struct TiedEmbeddingTests {
         }
     }
 }
+#endif // canImport(MLX)

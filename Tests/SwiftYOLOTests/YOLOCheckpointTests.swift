@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -297,3 +298,4 @@ struct YOLOModelNameTests {
         #expect(classify.modelName == "YOLOv8s-cls")
     }
 }
+#endif // canImport(MLX)

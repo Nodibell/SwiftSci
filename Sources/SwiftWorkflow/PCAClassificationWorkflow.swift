@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import SwiftDataFrame
 import SwiftPreprocessing
@@ -142,4 +141,3 @@ public struct PCAClassificationWorkflow: Sendable {
         }
     }
 }
-#endif

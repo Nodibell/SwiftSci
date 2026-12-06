@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -239,3 +240,4 @@ struct YOLOHeadTests {
         #expect(allValid)
     }
 }
+#endif // canImport(MLX)

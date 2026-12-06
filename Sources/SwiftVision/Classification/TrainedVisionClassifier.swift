@@ -24,7 +24,7 @@ public enum VisionClassifierBackend: Sendable, Equatable {
     ///   - l2Penalty: Non-negative L2 regularization configuration parameter (default: `1e-4`).
     case oneVsRest(learningRate: Double = 0.1, maxIter: Int = 500, l2Penalty: Double = 1e-4)
 
-    /// Binary logistic regression classifier (macOS only; requires exactly 2 distinct classes).
+    /// Binary logistic regression classifier (requires exactly 2 distinct classes).
     ///
     /// - Parameters:
     ///   - learningRate: Gradient descent step size (default: `0.1`).
@@ -107,9 +107,7 @@ public actor TrainedVisionClassifier {
 
     private enum FittedEstimator: Sendable {
         case oneVsRest(OneVsRestClassifier)
-        #if os(macOS)
         case logisticRegression(LogisticRegression)
-        #endif
         case mlp(MLPClassifier)
         case randomForest(RandomForestClassifier)
         case decisionTree(DecisionTreeClassifier)
@@ -117,9 +115,7 @@ public actor TrainedVisionClassifier {
         var classifier: any ClassifierEstimator {
             switch self {
             case .oneVsRest(let model): return model
-            #if os(macOS)
             case .logisticRegression(let model): return model
-            #endif
             case .mlp(let model): return model
             case .randomForest(let model): return model
             case .decisionTree(let model): return model
@@ -269,7 +265,6 @@ public actor TrainedVisionClassifier {
 
     // MARK: - Core ML Pipeline Export
 
-    #if os(macOS)
     /// Exports the fitted Vision feature-print + classifier head pipeline as binary `.mlmodel` data.
     ///
     /// Uses `VisionScenePrintRevision.v1` (`299x299 -> 2048-D`) when ``featureDimension`` is `2048`
@@ -359,7 +354,6 @@ public actor TrainedVisionClassifier {
             )
         }
     }
-    #endif
 
     // MARK: - Private Training & Inference Helpers
 
@@ -427,7 +421,6 @@ public actor TrainedVisionClassifier {
                     "LogisticRegression backend requires exactly 2 classes, got \(numClasses). Use .oneVsRest for multiclass tasks."
                 )
             }
-            #if os(macOS)
             let lr = LogisticRegression(device: .auto)
             try await lr.fit(
                 features: features,
@@ -436,9 +429,6 @@ public actor TrainedVisionClassifier {
                 epochs: maxIter
             )
             return .logisticRegression(lr)
-            #else
-            throw SwiftMLError.unsupportedOperation("LogisticRegression backend is only supported on macOS.")
-            #endif
 
         case let .mlp(hiddenLayers, activation, learningRate, maxIter, batchSize):
             let mlp = MLPClassifier(

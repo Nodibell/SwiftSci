@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import Foundation
 import SwiftSciBenchmarkSupport
 import SwiftDataFrame
@@ -111,3 +113,4 @@ func writeBoundedCoreMLSource(_ raw: FusionRawFixture, rows: Int, batches: Int, 
     }
     try bytes.write(to: url)
 }
+#endif // canImport(MLX)

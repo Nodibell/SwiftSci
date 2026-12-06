@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -82,3 +83,4 @@ struct LoaderMemoryTests {
     }
 }
 #endif
+#endif // canImport(MLX)

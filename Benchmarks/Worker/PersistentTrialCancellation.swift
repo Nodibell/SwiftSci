@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import Foundation
 import SwiftPreprocessing
 import SwiftSciBenchmarkSupport
@@ -50,3 +52,4 @@ func persistentQueuedCancellation(_ q: MixedWorkloadRequest, fixture: MixedWorkl
     try await scope.verifyDrained()
     return result
 }
+#endif // canImport(MLX)

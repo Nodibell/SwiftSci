@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -77,3 +78,4 @@ struct UNetArchitectureTests {
         #expect(err2.errorDescription?.contains("bad dims") == true)
     }
 }
+#endif // canImport(MLX)

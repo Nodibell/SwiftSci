@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -51,3 +52,4 @@ struct CLIPProjectorTests {
     }
 }
 #endif
+#endif // canImport(MLX)

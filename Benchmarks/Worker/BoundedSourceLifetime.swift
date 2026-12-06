@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import Foundation
 import SwiftDataFrame
 import SwiftSciBenchmarkSupport
@@ -38,3 +40,4 @@ func boundedSourceLifetime(request: URL, output: URL) async -> Int32 {
         return 0
     } catch { fputs("Bounded source lifetime check failed: \(error)\n", stderr); return 1 }
 }
+#endif // canImport(MLX)

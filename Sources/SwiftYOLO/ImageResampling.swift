@@ -4,6 +4,8 @@
 // Unlike the rest of SwiftSci (MIT), this file is licensed under the GNU AGPL-3.0.
 // See NOTICE and LICENSE-AGPL-3.0.
 
+// SwiftYOLO runs on MLX; without it the module is empty.
+#if canImport(MLX)
 import Foundation
 import SwiftVision
 
@@ -108,3 +110,4 @@ enum ImageResampling {
         min(max((value * 255).rounded(), 0), 255) / 255
     }
 }
+#endif // canImport(MLX)

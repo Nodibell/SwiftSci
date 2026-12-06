@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -36,3 +37,4 @@ struct YOLOSegTests {
     }
 }
 #endif
+#endif // canImport(MLX)

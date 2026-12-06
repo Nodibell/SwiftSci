@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -473,3 +474,4 @@ struct GenerationConfigStopSeq3140Tests {
     }
 }
 #endif
+#endif // canImport(MLX)

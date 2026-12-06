@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -73,3 +74,4 @@ struct GenerationStopTokenTests {
         #expect(LLMConfig.llama8B.eosTokenIDs.isEmpty)
     }
 }
+#endif // canImport(MLX)

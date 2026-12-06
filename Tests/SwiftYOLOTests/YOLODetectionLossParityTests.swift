@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import Testing
@@ -56,3 +57,4 @@ struct YOLODetectionLossParityTests {
         #expect(abs(dfl - ref.dfl) <= 1e-4 * max(1, abs(ref.dfl)), "dfl \(dfl) vs \(ref.dfl)")
     }
 }
+#endif // canImport(MLX)

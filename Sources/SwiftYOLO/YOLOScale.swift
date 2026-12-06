@@ -4,6 +4,8 @@
 // Unlike the rest of SwiftSci (MIT), this file is licensed under the GNU AGPL-3.0.
 // See NOTICE and LICENSE-AGPL-3.0.
 
+// SwiftYOLO runs on MLX; without it the module is empty.
+#if canImport(MLX)
 import Foundation
 import SwiftVision
 
@@ -172,6 +174,7 @@ public struct YOLOScale: Sendable, Equatable, Hashable, Codable {
 
 // MARK: - 3.x names (removed in 4.0)
 
+#if canImport(MLX)
 /// The 3.x name of ``YOLODetector``. Removed in 4.0.
 @available(*, deprecated, renamed: "YOLODetector", message: "Renamed in 3.17.0: the detector also runs YOLO11. Removed in 4.0.")
 public typealias YOLOv8Detector = YOLODetector
@@ -191,3 +194,5 @@ public typealias YOLOv8Scale = YOLOScale
 /// The 3.x name of ``YOLOSize``. Removed in 4.0.
 @available(*, deprecated, renamed: "YOLOSize", message: "Renamed in 3.17.0: sizes cover YOLOv8 and YOLO11. Removed in 4.0.")
 public typealias YOLOv8Size = YOLOSize
+#endif
+#endif // canImport(MLX)

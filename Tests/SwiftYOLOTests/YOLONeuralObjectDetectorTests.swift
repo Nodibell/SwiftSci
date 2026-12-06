@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -56,3 +57,4 @@ struct YOLONeuralObjectDetectorTests {
         #expect(metrics.map50 > 0.0)
     }
 }
+#endif // canImport(MLX)

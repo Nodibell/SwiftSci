@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 @testable import SwiftVision
@@ -22,3 +23,4 @@ struct YOLODetectorBasicsTests {
         }
     }
 }
+#endif // canImport(MLX)

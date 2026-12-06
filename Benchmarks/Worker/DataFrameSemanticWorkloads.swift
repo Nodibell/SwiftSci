@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import CoreFoundation
 import Foundation
 import SwiftDataFrame
@@ -314,3 +316,4 @@ extension Worker {
     .values(try input.execute())
   }
 }
+#endif // canImport(MLX)

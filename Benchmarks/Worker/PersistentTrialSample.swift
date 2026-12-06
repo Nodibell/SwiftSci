@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import Foundation
 import SwiftML
 import SwiftSciBenchmarkSupport
@@ -62,3 +64,4 @@ func persistentTrialSample(_ q: MixedWorkloadRequest, fixture: MixedWorkloadFixt
         startupSeconds: results.1, retainedBytes: scope.retainedBytes,
         workBudgetBytes: scope.totalBytes - scope.retainedBytes, sample: sample)
 }
+#endif // canImport(MLX)

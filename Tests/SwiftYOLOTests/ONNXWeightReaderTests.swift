@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -61,3 +62,4 @@ struct ONNXWeightReaderTests {
         }
     }
 }
+#endif // canImport(MLX)

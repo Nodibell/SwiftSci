@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import Testing
@@ -170,3 +171,4 @@ struct DetectorContractTests {
         #expect(Set(mappedNeck.keys) == Set(nParams.keys), "unloaded: \(Set(nParams.keys).subtracting(mappedNeck.keys).sorted().prefix(5))")
     }
 }
+#endif // canImport(MLX)

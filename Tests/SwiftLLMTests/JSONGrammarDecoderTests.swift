@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -67,3 +68,4 @@ struct JSONGrammarDecoderTests {
     }
 }
 #endif
+#endif // canImport(MLX)

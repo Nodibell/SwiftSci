@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -146,3 +148,4 @@ extension Worker {
     }
   }
 }
+#endif // canImport(MLX)

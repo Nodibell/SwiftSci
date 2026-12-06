@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -275,3 +276,4 @@ struct GenerationResultTests {
         #expect(cancelled)
     }
 }
+#endif // canImport(MLX)

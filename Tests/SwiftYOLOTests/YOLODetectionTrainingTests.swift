@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -202,3 +203,4 @@ final class LockedDetectionReports: @unchecked Sendable {
 extension YOLODetector {
     var classBranchWidthForTesting: Int { head.classBranchWidth }
 }
+#endif // canImport(MLX)

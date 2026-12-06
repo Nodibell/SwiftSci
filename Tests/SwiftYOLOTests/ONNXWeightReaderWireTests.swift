@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import Testing
@@ -26,3 +27,4 @@ struct ONNXWeightReaderWireTests {
         #expect(array.asArray(Float.self).map(\.bitPattern) == expected.map(\.bitPattern))
     }
 }
+#endif // canImport(MLX)

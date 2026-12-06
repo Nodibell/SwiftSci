@@ -3,6 +3,7 @@
 ///
 /// Values are resolved lazily on access so predicates that touch only one
 /// column (the common case) do not materialize the entire row.
+// SAFETY: All stored properties (columnNames, index, columnMap) are Sendable value/immutable types.
 public struct DataFrameRow: @unchecked Sendable {
 
     /// Ordered column names for this row.
@@ -67,6 +68,7 @@ public struct DataFrameRow: @unchecked Sendable {
 }
 
 /// A zero-allocation lazy sequence for iterating over DataFrame rows.
+// SAFETY: All stored properties (count, columnNames, columnMap) are immutable Sendable values.
 public struct DataFrameRowSequence: Sequence, @unchecked Sendable {
     /// Number of rows in the sequence.
     public let count: Int

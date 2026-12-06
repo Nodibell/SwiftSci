@@ -1,17 +1,21 @@
 import Foundation
 
+// SAFETY: Read-only buffer pointer borrowed only for the synchronous duration of buildFrame.
 private struct UnsafeSendableBuffer: @unchecked Sendable {
     let pointer: UnsafeBufferPointer<UInt8>
 }
 
+// SAFETY: Mutable column pointer where forEachColumn workers write disjoint column slots before joining.
 private struct SendableColumnPointer: @unchecked Sendable {
     let pointer: UnsafeMutablePointer<any AnyColumn>
 }
 
+// SAFETY: Immutable CSVReadOptions wrapper passed read-only to buildFrame workers.
 private struct OptionsBox: @unchecked Sendable {
     let options: CSVReadOptions
 }
 
+// SAFETY: Immutable header names array passed read-only to buildFrame workers.
 private struct HeadersBox: @unchecked Sendable {
     let headers: [String]
 }

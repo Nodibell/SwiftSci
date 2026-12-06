@@ -59,6 +59,7 @@ public struct QuantizedLayoutMetadata: Sendable, Equatable {
 }
 
 /// A semantic representation of a parsed tensor preserving raw quantized layout without eager dequantization.
+// SAFETY: All stored properties (name, shape, scheme, rawData, layoutMetadata) are immutable Sendable values.
 public struct QuantizedTensor: @unchecked Sendable {
     /// Identifier name of the tensor.
     public let name: String

@@ -6,6 +6,7 @@ import MLX
 ///
 /// `PagedKVCache` organizes Key-Value tensor storage into fixed-size physical memory pages (blocks),
 /// eliminating frequent buffer re-allocations and memory fragmentation in unified memory.
+// SAFETY: Mutable page tables and sequence maps have no lock; callers must externally serialize appends and reads.
 public final class PagedKVCache: @unchecked Sendable {
     /// Number of token slots per page block.
     public let pageSize: Int

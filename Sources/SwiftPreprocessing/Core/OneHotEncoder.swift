@@ -14,7 +14,7 @@ public enum HandleUnknownStrategy: Sendable {
 /// ## Handling Unknown Categories
 /// When `handleUnknown` is configured as `.ignore`, categories not encountered during `fit`
 /// are encoded as all-zero feature vectors, preventing inference pipeline failures.
-public final class OneHotEncoder: @unchecked Sendable {
+public struct OneHotEncoder: Sendable {
     /// Strategy applied when encountering unobserved categories during transformation.
     public let handleUnknown: HandleUnknownStrategy
 
@@ -31,7 +31,7 @@ public final class OneHotEncoder: @unchecked Sendable {
     /// - Parameters:
     ///   - data: Raw input data array or matrix for transformation.
     /// - Throws: `PreprocessingError.dimensionMismatch` if rows have inconsistent column counts.
-    public func fit(_ data: [[String]]) throws {
+    public mutating func fit(_ data: [[String]]) throws {
         guard !data.isEmpty, !data[0].isEmpty else {
             self.categories = []
             return
@@ -117,7 +117,7 @@ public final class OneHotEncoder: @unchecked Sendable {
     ///   - data: Raw input data array or matrix for transformation.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
     /// - Returns: 2D numerical matrix of shape `[N, P]`.
-    public func fitTransform(_ data: [[String]]) throws -> [[Double]] {
+    public mutating func fitTransform(_ data: [[String]]) throws -> [[Double]] {
         try fit(data)
         return try transform(data)
     }

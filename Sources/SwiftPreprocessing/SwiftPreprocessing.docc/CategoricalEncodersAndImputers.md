@@ -16,7 +16,7 @@ import SwiftDataFrame
 
 // One row per observation, one column per categorical feature
 let categories: [[String]] = [["Red"], ["Green"], ["Blue"], ["Red"]]
-let encoder = OneHotEncoder()
+var encoder = OneHotEncoder()
 try encoder.fit(categories)
 
 // Categories are sorted per column: Blue, Green, Red

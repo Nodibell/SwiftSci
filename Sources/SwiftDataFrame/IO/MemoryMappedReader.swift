@@ -9,6 +9,7 @@ import Glibc
 ///
 /// `MemoryMappedReader` maps a file directly into the virtual address space using POSIX `mmap`,
 /// allowing high-throughput tabular reading and chunk partitioning without loading entire files into physical RAM.
+// SAFETY: Maps the file read-only (PROT_READ) with immutable fileDescriptor and mappedPointer freed in deinit.
 public final class MemoryMappedReader: @unchecked Sendable {
     /// The URL of the mapped file.
     public let fileURL: URL

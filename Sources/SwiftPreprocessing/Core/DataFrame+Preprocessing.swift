@@ -154,7 +154,7 @@ extension DataFrame {
             }
         }
 
-        let encoder = LabelEncoder()
+        var encoder = LabelEncoder()
         encoder.fit(rawValues)
         let labels = try encoder.transform(rawValues)
         

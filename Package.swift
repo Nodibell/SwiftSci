@@ -30,6 +30,8 @@ let package = Package(
         .library(name: "SwiftLLM",           targets: ["SwiftLLM"]),
         .library(name: "SwiftExplain",       targets: ["SwiftExplain"]),
         .library(name: "SwiftVisualization", targets: ["SwiftVisualization"]),
+        .library(name: "SwiftSafeTensors",   targets: ["SwiftSafeTensors"]),
+        .library(name: "SwiftDetection",     targets: ["SwiftDetection"]),
         .library(name: "SwiftVision",        targets: ["SwiftVision"]),
         .library(name: "SwiftDatabase",      targets: ["SwiftDatabase"]),
         .library(name: "SwiftAgent",         targets: ["SwiftAgent"]),
@@ -270,11 +272,31 @@ let package = Package(
             
         ),
 
+        // ── SwiftSafeTensors ─────────────────────────────────────────────
+        // Reads and writes the SafeTensors format in plain Swift, without MLX. Shared by
+        // SwiftLLM (checkpoints) and SwiftDetection (YOLOX weights).
+        .target(
+            name: "SwiftSafeTensors",
+            dependencies: [],
+            path: "Sources/SwiftSafeTensors",
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+        .testTarget(
+            name: "SwiftSafeTensorsTests",
+            dependencies: ["SwiftSafeTensors"],
+            path: "Tests/SwiftSafeTensorsTests",
+            resources: [.copy("Fixtures")],
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+
         // ── SwiftLLM ─────────────────────────────────────────────────────
         .target(
             name: "SwiftLLM",
             dependencies: [
                 "SwiftNLP",
+                "SwiftSafeTensors",
                 .product(name: "MLX",   package: "mlx-swift",
                          condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift",
@@ -344,11 +366,36 @@ let package = Package(
         ),
 
         // ── SwiftVision ──────────────────────────────────────────────────
+        // ── SwiftDetection ───────────────────────────────────────────────
+        // MIT, with Apache-2.0 attribution for YOLOX-derived files. Must not depend on SwiftVision,
+        // whose YOLO code is AGPL-3.0 (see NOTICE): an app can use detection without linking it.
+        .target(
+            name: "SwiftDetection",
+            dependencies: [
+                "SwiftSafeTensors",
+                .product(name: "MLX",   package: "mlx-swift",
+                         condition: mlxCondition),
+                .product(name: "MLXNN", package: "mlx-swift",
+                         condition: mlxCondition),
+            ],
+            path: "Sources/SwiftDetection",
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+        .testTarget(
+            name: "SwiftDetectionTests",
+            dependencies: ["SwiftDetection", "SwiftSafeTensors"],
+            path: "Tests/SwiftDetectionTests",
+            resources: [.copy("Fixtures")],
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
         .target(
             name: "SwiftVision",
             dependencies: [
                 "SwiftDataFrame",
                 "SwiftML",
+                "SwiftDetection",
                 .product(name: "MLX",   package: "mlx-swift", condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition),
             ],
@@ -361,7 +408,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SwiftVisionTests",
-            dependencies: ["SwiftVision"],
+            dependencies: ["SwiftVision", "SwiftDetection"],
             path: "Tests/SwiftVisionTests",
             cSettings: globalCSettings,
             swiftSettings: globalSwiftSettings

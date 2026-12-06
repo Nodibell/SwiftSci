@@ -64,6 +64,13 @@ public struct SplitImageDataset: Sendable {
 }
 
 extension ImageDataset {
+    /// Image file extensions that the folder loaders read (lowercased, without the dot).
+    public static let supportedFileExtensions: Set<String> = [
+        "jpg", "jpeg", "png", "heic", "bmp", "tiff", "tif", "webp", "gif"
+    ]
+}
+
+extension ImageDataset {
 #if canImport(CoreGraphics)
     /// Crops a `CGImage` to a normalized `[0, 1]` `BoundingBox` with optional proportional padding.
     ///
@@ -641,7 +648,7 @@ extension ImageDataset {
         var urls: [URL] = []
         while let fileURL = enumerator.nextObject() as? URL {
             let ext = fileURL.pathExtension.lowercased()
-            if VisionImageClassifier.supportedExtensions.contains(ext) {
+            if ImageDataset.supportedFileExtensions.contains(ext) {
                 urls.append(fileURL)
             }
         }

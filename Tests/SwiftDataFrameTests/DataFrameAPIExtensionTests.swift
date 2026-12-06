@@ -46,7 +46,7 @@ struct DataFrameAPIExtensionTests {
         let salaryCol = TypedColumn<Double>(name: "salary", values: [100.0, 200.0, 50.0, 150.0])
         let df = try DataFrame(columns: [deptCol, salaryCol])
         
-        let res = df.groupBy("dept").transform(["salary": .mean])
+        let res = try df.groupBy("dept").transform(["salary": .mean])
         
         #expect(res.shape.rows == 4)
         guard let meanCol = res[column: "salary_group_mean", as: Double.self] else {

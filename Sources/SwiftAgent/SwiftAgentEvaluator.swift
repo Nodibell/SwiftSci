@@ -147,7 +147,7 @@ public actor SwiftAgentEvaluator {
                 opName = "groupBy(\(column),\(aggregation))"
                 let grouped = df.groupBy(column)
                 if let targetColumn {
-                    result = grouped.agg([targetColumn: aggregation])
+                    result = try grouped.agg([targetColumn: aggregation])
                 } else {
                     switch aggregation {
                     case .sum: result = grouped.sum()

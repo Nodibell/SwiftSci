@@ -19,10 +19,10 @@ struct NativeIntegerOperationsTests {
         #expect(grouped.mean()[column: "value", as: Double.self]?.values == [1, nil, 7])
         #expect(grouped.min()[column: "value", as: Double.self]?.values == [-2, nil, 7])
         #expect(grouped.max()[column: "value", as: Double.self]?.values == [4, nil, 7])
-        #expect(grouped.agg(["value": .count])[column: "value_count", as: Double.self]?.values == [2, 0, 1])
-        #expect(grouped.agg(["value": .first])[column: "value_first", as: Double.self]?.values == [4, nil, 7])
-        #expect(grouped.agg(["value": .last])[column: "value_last", as: Double.self]?.values == [-2, nil, 7])
-        #expect(grouped.transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [2, nil, 2, nil, 7])
+        #expect(try grouped.agg(["value": .count])[column: "value_count", as: Double.self]?.values == [2, 0, 1])
+        #expect(try grouped.agg(["value": .first])[column: "value_first", as: Double.self]?.values == [4, nil, 7])
+        #expect(try grouped.agg(["value": .last])[column: "value_last", as: Double.self]?.values == [-2, nil, 7])
+        #expect(try grouped.transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [2, nil, 2, nil, 7])
     }
 
     @Test func customNativeIntegerValuesAreNumeric() throws {

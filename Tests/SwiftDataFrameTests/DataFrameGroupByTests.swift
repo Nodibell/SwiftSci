@@ -82,7 +82,7 @@ struct DataFrameGroupByTests {
     @Test("groupBy agg applies multiple custom aggregations")
     func testGroupByAgg() throws {
         let df = try makeDF()
-        let grouped = df.groupBy("category").agg([
+        let grouped = try df.groupBy("category").agg([
             "val1": .max,
             "val2": .min
         ])
@@ -102,6 +102,29 @@ struct DataFrameGroupByTests {
                 #expect(val1Max == 40.0)
                 #expect(val2Min == 3.5)
             }
+        }
+    }
+
+    @Test("groupBy agg and transform throw on missing or non-numeric columns")
+    func testGroupByAggAndTransformErrorOnInvalidColumns() throws {
+        let df = try DataFrame(columns: [
+            TypedColumn<String>(name: "category", values: ["A", "B", "A"]),
+            TypedColumn<String>(name: "label", values: ["x", "y", "z"]),
+            TypedColumn<Double>(name: "val", values: [1.0, 2.0, 3.0])
+        ])
+        let grouped = df.groupBy("category")
+
+        #expect(throws: SwiftMLError.columnNotFound("missing")) {
+            _ = try grouped.agg(["missing": .sum])
+        }
+        #expect(throws: SwiftMLError.columnNotFound("missing")) {
+            _ = try grouped.transform(["missing": .mean])
+        }
+        #expect(throws: SwiftMLError.typeMismatch(column: "label", expected: "numeric", got: "String")) {
+            _ = try grouped.agg(["label": .sum])
+        }
+        #expect(throws: SwiftMLError.typeMismatch(column: "label", expected: "numeric", got: "String")) {
+            _ = try grouped.transform(["label": .mean])
         }
     }
 }

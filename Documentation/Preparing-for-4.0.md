@@ -54,9 +54,11 @@ pull request together with its migration-guide entry.
 - **Extensible options.** Option-like enums such as `AutoMLStrategy`, `GBDTLoss`, `AutoARIMACriterion`,
   `TreeNodeWeighting` and `YOLOSize` become structs with static members. `.member` syntax keeps working; an exhaustive
   `switch` over them needs a `default` case. Error enums stay enums.
-- **No silent results.** `GroupedDataFrame.agg` and `transform` become `throws`. The clustering silhouette score
-  becomes `Double?` (`nil` when it cannot be computed; today it is `0.0`). Other paths that turn errors into `0`,
-  empty strings or skipped features return `nil` or report a diagnostic.
+- **No silent results.** `GroupedDataFrame.agg` and `transform` become `throws` (`columnNotFound` / `typeMismatch`).
+  `ClusterLeaderboardMetrics.silhouette` becomes `Double?` (`nil` and `compositeScore == 0.0` when undefined).
+  `ChartExporter.plotCorrelationHeatmap`, `DataFrame.detectLanguage`/`extractEntities`, and `SelectKBest.fit`
+  propagate errors cleanly, and `ReActAgent.stream` emits `AgentStreamEvent.warning(String)` instead of swallowing
+  memory failures.
 - **One model lifecycle.** `fit` is `async throws` everywhere. `SwiftML`, `SwiftForecast` and `SwiftCluster` models
   get `save(to:)` / `load(from:)` through shared `Fittable` / `Persistable` protocols. Calls to a synchronous `fit`
   gain `try await`.

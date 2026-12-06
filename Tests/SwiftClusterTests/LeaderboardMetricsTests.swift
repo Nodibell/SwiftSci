@@ -36,11 +36,50 @@ struct LeaderboardMetricsTests {
         let labels = [0, 0, 0, 1, 1, 1]
 
         let metrics = try ClusteringMetrics.evaluateClustering(features: features, labels: labels)
-        #expect(metrics.silhouette > 0.5)
+        let silhouette = try #require(metrics.silhouette)
+        #expect(silhouette > 0.5)
         #expect(metrics.calinskiHarabasz > 0.0)
         #expect(metrics.daviesBouldin >= 0.0)
         #expect(metrics.noiseRatio == 0.0)
         #expect(metrics.compositeScore > 0.5)
+    }
+
+    @Test("evaluateClustering returns nil silhouette and zero compositeScore when silhouette is undefined")
+    func testEvaluateClusteringUndefinedSilhouette() throws {
+        // n <= 1
+        let singleSample = try ClusteringMetrics.evaluateClustering(features: [[1.0, 2.0]], labels: [0])
+        #expect(singleSample.silhouette == nil)
+        #expect(singleSample.compositeScore == 0.0)
+
+        // Single cluster across multiple samples
+        let singleCluster = try ClusteringMetrics.evaluateClustering(
+            features: [[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]],
+            labels: [0, 0, 0]
+        )
+        #expect(singleCluster.silhouette == nil)
+        #expect(singleCluster.compositeScore == 0.0)
+
+        // All noise (-1)
+        let allNoise = try ClusteringMetrics.evaluateClustering(
+            features: [[0.0, 0.0], [1.0, 1.0], [2.0, 2.0]],
+            labels: [-1, -1, -1]
+        )
+        #expect(allNoise.silhouette == nil)
+        #expect(allNoise.noiseRatio == 1.0)
+        #expect(allNoise.compositeScore == 0.0)
+
+        // All non-noise clusters are singletons
+        let singletons = try ClusteringMetrics.evaluateClustering(
+            features: [[0.0, 0.0], [5.0, 5.0], [10.0, 10.0]],
+            labels: [0, 1, 2]
+        )
+        #expect(singletons.silhouette == nil)
+        #expect(singletons.compositeScore == 0.0)
+
+        // Mismatched counts throw
+        #expect(throws: ClusterError.self) {
+            _ = try ClusteringMetrics.evaluateClustering(features: [[0.0], [1.0]], labels: [0])
+        }
     }
 
     @Test("anomalySeparationScore measures distribution contrast between inliers and outliers")

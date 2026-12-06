@@ -12,10 +12,10 @@ struct DenseGroupingTests {
         #expect(group.min()[column: "value", as: Double.self]?.values == [-1e16, -2, nil, 3])
         #expect(group.max()[column: "value", as: Double.self]?.values == [1e16, 5, nil, 4])
         #expect(group.count()[column: "value", as: Int64.self]?.values == [3, 3, 2, 2])
-        #expect(group.agg(["value": .count])[column: "value_count", as: Double.self]?.values == [3, 2, 0, 2])
-        #expect(group.agg(["value": .first])[column: "value_first", as: Double.self]?.values == [1e16, 5, nil, 3])
-        #expect(group.agg(["value": .last])[column: "value_last", as: Double.self]?.values == [-1e16, -2, nil, 4])
-        #expect(group.transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [1, 3, 1, 3, 1, nil, nil, 3, 7, 7])
+        #expect(try group.agg(["value": .count])[column: "value_count", as: Double.self]?.values == [3, 2, 0, 2])
+        #expect(try group.agg(["value": .first])[column: "value_first", as: Double.self]?.values == [1e16, 5, nil, 3])
+        #expect(try group.agg(["value": .last])[column: "value_last", as: Double.self]?.values == [-1e16, -2, nil, 4])
+        #expect(try group.transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [1, 3, 1, 3, 1, nil, nil, 3, 7, 7])
     }
 
     @Test func cancellationWithInterleavedGroups() throws {
@@ -32,7 +32,7 @@ struct DenseGroupingTests {
         for name in ["float", "int32", "int64"] {
             #expect(frame.groupBy("key").sum()[column: name, as: Double.self]?.values == [4, nil])
             #expect(frame.groupBy("key").mean()[column: name, as: Double.self]?.values == [2, nil])
-            #expect(frame.groupBy("key").agg([name: .count])[column: name + "_count", as: Double.self]?.values == [2, 0])
+            #expect(try frame.groupBy("key").agg([name: .count])[column: name + "_count", as: Double.self]?.values == [2, 0])
         }
     }
 
@@ -47,10 +47,10 @@ struct DenseGroupingTests {
         #expect(minima.values[0]?.isNaN == true)
         #expect(minima.values[1] == -3)
         #expect(minima.values[2] == -.infinity)
-        let first = try #require(group.agg(["value": .first])[column: "value_first", as: Double.self])
+        let first = try #require(try group.agg(["value": .first])[column: "value_first", as: Double.self])
         #expect(first.values[0]?.isNaN == true)
         #expect(first.values[1] == 2)
-        #expect(group.agg(["value": .last])[column: "value_last", as: Double.self]?.values == [5, -3, -.infinity])
+        #expect(try group.agg(["value": .last])[column: "value_last", as: Double.self]?.values == [5, -3, -.infinity])
     }
 
     @Test func emptyKeySelectionAndDistinctStringNullKey() throws {
@@ -61,7 +61,7 @@ struct DenseGroupingTests {
         #expect(grouped[column: "key", as: String.self]?.values == ["__null__", nil, "b"])
         #expect(grouped[column: "value", as: Double.self]?.values == [1, 2, 3])
         #expect(frame.groupBy().sum().rowCount == 0)
-        #expect(frame.groupBy().transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [nil, nil, nil])
+        #expect(try frame.groupBy().transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [nil, nil, nil])
         #expect(frame.groupBy("absent").sum()[column: "value", as: Double.self]?.values == [6])
     }
 }

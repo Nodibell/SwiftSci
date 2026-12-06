@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`YOLOXDetector` (YOLOX plan, X5)**: object detection with YOLOX in `SwiftDetection`, usable without SwiftVision and its AGPL-3.0 code.
+  - `YOLOXDetector(size:weightsURL:)` loads converted official weights. `detect(imageURL:)`, `detect(image:)` and the batched `detect(images:)` return `BoundingBox` values in image pixels, clipped to the image.
+  - The preprocessing and postprocessing follow YOLOX: top-left letterbox with grey 114, BGR input from 0 to 255, `objectness × class score`, and per-class or class-agnostic NMS.
+  - `evaluate(samples:targetClasses:)` scores a YOLO-format dataset with YOLOX's evaluation settings (confidence 0.01, NMS 0.65).
+  - `yoloxCOCOClassNames` lists the 80 COCO classes.
+- **`Letterbox` and `NonMaximumSuppression`** (SwiftDetection, MIT): aspect-preserving resize with padding and a `LetterboxGeometry` that maps boxes back; greedy NMS, per class or class-agnostic, for `SIMD4<Float>` boxes or `BoundingBox` values.
 - **YOLOX network (YOLOX plan, X4)**: `YOLOXModel` in `SwiftDetection` is a Swift/MLX port of Megvii's YOLOX (Apache-2.0): CSPDarknet backbone with Focus, CSP and SPP blocks, PAFPN neck and decoupled head, with depthwise convolutions for Nano. `YOLOXModelSize` covers Nano, Tiny, S, M, L and X; `YOLOXConfiguration` sets a custom depth, width and number of classes. `loadWeights(_:)` reads the official state-dict layout from SafeTensors and reports missing, extra or mis-shaped weights with `YOLOXError`. On the six official models, every feature map and output matches PyTorch YOLOX within 3e-5 relative error. Detection (letterboxing, thresholds, NMS) follows in X5. `LICENSE-APACHE-2.0` and a YOLOX section in `NOTICE` are added.
 - **`SwiftSafeTensors` module (YOLOX plan, X3)**: reads and writes SafeTensors files in plain Swift on every platform, without MLX. `SafeTensorsFile` memory-maps a file and validates every entry: dtype, shape, byte count, offsets and overlaps. `SafeTensor.floats()` decodes `F32`, `F16`, `BF16` and `F64`. Writing is deterministic. All 15 dtypes of the format are recognised.
 - **YOLOX weight conversion**: `scripts/yolox/convert_yolox_weights.py` converts the official YOLOX checkpoints (Megvii, Apache-2.0) to `.safetensors`. It loads them with `torch.load(weights_only=True)`, checks that every tensor survives the round trip, and writes a manifest of per-tensor SHA-256 digests. `SWIFTSCI_YOLOX_WEIGHTS` makes the test suite check SwiftSci's reader against those manifests.

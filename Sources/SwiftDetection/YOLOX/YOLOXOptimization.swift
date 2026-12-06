@@ -110,27 +110,42 @@ public final class YOLOXOptimizer {
         return !key.dropLast(".weight".count).contains("bn")
     }
 
+    /// One fused SGD step for a parameter: `[parameter, gradient, buffer, rate, momentum, decay]`
+    /// in, `[parameter, buffer]` out (Nesterov momentum, decay added to the gradient).
+    private static let step = compile(shapeless: true) { (a: [MLXArray]) -> [MLXArray] in
+        let (parameter, rate, mu) = (a[0], a[3], a[4])
+        let g = a[1] + a[5] * parameter
+        let buffer = mu * a[2] + g
+        return [parameter - rate * (g + mu * buffer), buffer]
+    }
+
     /// Applies one step to the model's trainable parameters.
     /// - Parameters:
     ///   - model: The model the gradients belong to.
     ///   - gradients: Gradients from `valueAndGrad(model:)`.
     public func update(model: Module, gradients: ModuleParameters) {
+        update(model: model, gradients: gradients, evaluate: true)
+    }
+
+    /// The momentum buffers, for evaluating them with the rest of a training step.
+    var state: [MLXArray] { Array(buffers.values) }
+
+    func update(model: Module, gradients: ModuleParameters, evaluate: Bool) {
         let parameters = Dictionary(uniqueKeysWithValues: model.trainableParameters().flattened())
-        let mu = Float(momentum)
-        let rate = Float(learningRate)
+        let mu = MLXArray(Float(momentum)), rate = MLXArray(Float(learningRate))
+        let decay = MLXArray(Float(weightDecay)), zero = MLXArray(Float(0))
         var updated: [(String, MLXArray)] = []
         for (key, gradient) in gradients.flattened() {
             guard let parameter = parameters[key] else { continue }
-            var g = gradient
-            if weightDecay != 0, Self.decays(key) {
-                g = g + Float(weightDecay) * parameter
-            }
-            let buffer = buffers[key].map { mu * $0 + g } ?? g
-            buffers[key] = buffer
-            updated.append((key, parameter - rate * (g + mu * buffer)))
+            let d = weightDecay != 0 && Self.decays(key) ? decay : zero
+            // The first step has no buffer: a zero buffer gives the same g.
+            let buffer = buffers[key] ?? MLXArray.zeros(like: parameter)
+            let result = Self.step([parameter, gradient, buffer, rate, mu, d])
+            buffers[key] = result[1]
+            updated.append((key, result[0]))
         }
         model.update(parameters: ModuleParameters.unflattened(updated))
-        eval(model, Array(buffers.values))
+        if evaluate { eval(model, Array(buffers.values)) }
     }
 }
 
@@ -164,15 +179,24 @@ public final class YOLOXModelEMA {
         decay * (1 - exp(-Double(update) / 2000))
     }
 
+    /// `[average, value, decay]` in, `decay × average + (1 − decay) × value` out.
+    private static let blend = compile(shapeless: true) { (a: [MLXArray]) -> [MLXArray] in
+        [a[2] * a[0] + (1 - a[2]) * a[1]]
+    }
+
     /// Moves the average towards the model's current weights and statistics.
     public func update(from model: Module) {
+        update(from: model, evaluate: true)
+    }
+
+    func update(from model: Module, evaluate: Bool) {
         updates += 1
-        let d = Float(decay(at: updates))
+        let d = MLXArray(Float(decay(at: updates)))
         for (key, value) in model.parameters().flattened() {
             guard let average = parameters[key], value.dtype.isFloatingPoint else { continue }
-            parameters[key] = d * average + (1 - d) * stopGradient(value)
+            parameters[key] = Self.blend([average, stopGradient(value), d])[0]
         }
-        eval(Array(parameters.values))
+        if evaluate { eval(Array(parameters.values)) }
     }
 
     /// Loads the averaged weights into a model of the same architecture.

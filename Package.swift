@@ -27,6 +27,7 @@ let package = Package(
         .library(name: "SwiftLLM",           targets: ["SwiftLLM"]),
         .library(name: "SwiftExplain",       targets: ["SwiftExplain"]),
         .library(name: "SwiftVisualization", targets: ["SwiftVisualization"]),
+        .library(name: "SwiftSafeTensors",   targets: ["SwiftSafeTensors"]),
         .library(name: "SwiftDetection",     targets: ["SwiftDetection"]),
         .library(name: "SwiftVision",        targets: ["SwiftVision"]),
         .library(name: "SwiftDatabase",      targets: ["SwiftDatabase"]),
@@ -261,11 +262,31 @@ let package = Package(
             
         ),
 
+        // ── SwiftSafeTensors ─────────────────────────────────────────────
+        // Reads and writes the SafeTensors format in plain Swift, without MLX. Shared by
+        // SwiftLLM (checkpoints) and SwiftDetection (YOLOX weights).
+        .target(
+            name: "SwiftSafeTensors",
+            dependencies: [],
+            path: "Sources/SwiftSafeTensors",
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+        .testTarget(
+            name: "SwiftSafeTensorsTests",
+            dependencies: ["SwiftSafeTensors"],
+            path: "Tests/SwiftSafeTensorsTests",
+            resources: [.copy("Fixtures")],
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+
         // ── SwiftLLM ─────────────────────────────────────────────────────
         .target(
             name: "SwiftLLM",
             dependencies: [
                 "SwiftNLP",
+                "SwiftSafeTensors",
                 .product(name: "MLX",   package: "mlx-swift",
                          condition: .when(platforms: [.macOS])),
                 .product(name: "MLXNN", package: "mlx-swift",

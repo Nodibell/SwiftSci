@@ -8,7 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **`SwiftSafeTensors` module (YOLOX plan, X3)**: reads and writes SafeTensors files in plain Swift on every platform, without MLX. `SafeTensorsFile` memory-maps a file and validates every entry: dtype, shape, byte count, offsets and overlaps. `SafeTensor.floats()` decodes `F32`, `F16`, `BF16` and `F64`. Writing is deterministic. All 15 dtypes of the format are recognised.
+- **YOLOX weight conversion**: `scripts/yolox/convert_yolox_weights.py` converts the official YOLOX checkpoints (Megvii, Apache-2.0) to `.safetensors`. It loads them with `torch.load(weights_only=True)`, checks that every tensor survives the round trip, and writes a manifest of per-tensor SHA-256 digests. `SWIFTSCI_YOLOX_WEIGHTS` makes the test suite check SwiftSci's reader against those manifests.
 - **`SwiftDetection` module (YOLOX plan, X2)**: the MIT-licensed detection types move out of `SwiftVision` into a module that does not depend on it, so an app can use them without linking SwiftVision's AGPL-3.0 YOLO code (see `NOTICE`). Moved unchanged: `BoundingBox`, `BoundingBoxSIMD`, `ImageDataset` with its file and folder loading, `ImageFolderDataset`, `SplitImageDataset`, `YOLOAnnotationParser`, `YOLODatasetMetadata`, `YOLODatasetSample`, `YOLODatasetSplit`, `DetectionMetrics`, `ObjectDetectionEvaluator`, `VisionMetrics` and `VisionError`. `SwiftVision` re-exports `SwiftDetection`, so code that imports `SwiftVision` compiles unchanged. New: `ImageDataset.supportedFileExtensions`, which `VisionImageClassifier.supportedExtensions` now returns. The YOLOX detector itself follows in later pull requests ([plan](Documentation/Design/YOLOX-Plan.md)).
+
+### Changed
+
+- **`SafeTensorsParser` (SwiftLLM)** now reads files with `SwiftSafeTensors`. A malformed header entry, such as a missing `shape`, a non-string `__metadata__` value or overlapping byte ranges, now throws `SwiftMLError.invalidInput`; it used to be skipped silently. The returned arrays are the same.
 
 ## [3.17.1] - 2026-12-05
 

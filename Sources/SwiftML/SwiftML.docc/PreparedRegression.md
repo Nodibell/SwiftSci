@@ -85,7 +85,7 @@ let predictions = try await pipeline.predict(
 
 The budget queues complete reservations in order and releases them on completion or error. Requests larger than the entire budget fail immediately. Cancellation removes queued work without reserving bytes. Qualified GPU consumers retain their input owners until submitted work completes, including error paths.
 
-This is admission control over caller estimates, not a process-memory limit. Model state and returned arrays can outlive a reservation. Account for retained results in subsequent estimates. `WiredMemoryManager` remains a separate task-count limiter.
+This is admission control over caller estimates, not a process-memory limit. Model state and returned arrays can outlive a reservation. Account for retained results in subsequent estimates.
 
 ## Admit independent jobs together
 

@@ -2,7 +2,7 @@
 
 SwiftSci 4.0 raises the minimum OS to macOS 26, iOS 26 and visionOS 26 and removes or changes the APIs listed
 below. It is still in development. The plan is in the [roadmap](../ROADMAP/ROADMAP.md) (version 4.0.0, Phase 3), and
-the full migration guide ships with 4.0.
+the migration guide, [Migrating to 4.0](Migrating-to-4.0.md), grows with each 4.0 pull request.
 
 3.17.0 marks everything that 4.0 removes or renames as deprecated, so the compiler points at each call site. Code
 that builds on 3.17.0 **without deprecation warnings** needs only the changes in [Breaking changes without a
@@ -30,7 +30,7 @@ deprecation](#breaking-changes-without-a-deprecation) to build on 4.0.
 - `AutoARIMA.maxIterations` and the initializer that takes it: use `maxCandidates`.
 - `WiredMemoryTicket` and `WiredMemoryManager`: use `MemoryReservation` / `MemoryBudget` for byte admission, or
   MLX's own types for wired-memory limits.
-- `LLMGenerationOptions.temperature`, `topP`, `topK` and `repetitionPenalty`: use the same fields on `sampling`.
+- `LLMOptions.temperature`, `topP`, `topK` and `repetitionPenalty`: use the same fields on `sampling`.
 
 ## Breaking changes without a deprecation
 
@@ -38,9 +38,16 @@ Swift cannot deprecate these changes ahead of time, so 3.17.0 cannot warn about 
 pull request together with its migration-guide entry.
 
 - **Platforms.** Minimum macOS 26, iOS 26 and visionOS 26. MLX-backed modules move behind the default-on `MLX`
-  package trait; on iOS and visionOS the CPU path is the baseline.
+  package trait. MLX runs on macOS and iOS / iPadOS. visionOS has not been tested on a device and uses only the CPU path.
 - **Errors instead of crashes.** `precondition`s that public input can reach (`SparseMatrix`, `RoPEEmbedding`,
-  `TransformerDecoder`, CSV parsing, `HNSWIndex`) become thrown errors, so these calls gain `try`.
+  `TransformerDecoder`, `HNSWIndex`) become thrown errors, so those initializers gain `try`. `LLMConfig.validate()`
+  and `Llama3RoPEScaling.validate()` validate configuration parameters explicitly; `HNSWIndex.searchValidated` throws on
+  non-positive `topK` or `efSearch` while `HNSWIndex.search` returns `[]`. CSV preconditions in `SystemsCSVParser` and
+  `CSVEagerReader` stay internal invariants guarded by `maxRows` and `chunkSize` before public input reaches them.
+  Overflow and backend-limit guards across PCA/SVD, DataFrame matrices/batches/pivots, GGUF parsing, regression
+  solvers, and preprocessing report `SwiftMLError.resourceLimitExceeded(resource:detail:)` with `ResourceLimit`
+  (`.inputSize`, `.modelSize`, `.backendWorkspace`). Exhaustive `switch` statements over `SwiftMLError` or `HNSWError`
+  must handle the new cases.
 - **Value types.** `LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`,
   `PlattScaling`, `IsotonicRegression`, `CoxProportionalHazards` and `KDTree` become structs with `mutating fit`, like
   `StandardScaler`. Store them in `var`. Code that shares one instance by reference must pass the fitted value instead.
@@ -53,6 +60,12 @@ pull request together with its migration-guide entry.
 - **One model lifecycle.** `fit` is `async throws` everywhere. `SwiftML`, `SwiftForecast` and `SwiftCluster` models
   get `save(to:)` / `load(from:)` through shared `Fittable` / `Persistable` protocols. Calls to a synchronous `fit`
   gain `try await`.
+- **YOLOv8 and YOLO11 move to `SwiftYOLO`.** The Ultralytics port is AGPL-3.0, so it gets its own module and
+  `SwiftVision` becomes MIT. Add the `SwiftYOLO` product and `import SwiftYOLO` to keep using `YOLODetector`,
+  `YOLOClassifier` and the other YOLO types. `NeuralObjectDetector`'s `.yolo(detector)` engine becomes
+  `.model(detector)`; `NeuralObjectDetector(yoloDetector:)` keeps working once `SwiftYOLO` is imported. For a
+  detector without the AGPL, use `YOLOXDetector` in `SwiftVision`; the DocC article "Moving from YOLODetector to
+  YOLOXDetector" maps each call.
 - **One enum shape on every platform.** `TrainedVisionClassifier` no longer has a case that exists only on macOS.
 - **File access.** Readers and writers use security-scoped access for sandboxed apps.
 

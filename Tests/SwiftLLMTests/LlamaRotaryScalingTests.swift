@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import Testing
 import MLX
@@ -98,15 +99,15 @@ struct LlamaRotaryScalingTests {
 
     @Test("Scaled rotations match a Double oracle across layouts and long positions",
           arguments: [64, 128], [false, true])
-    func rotationOracle(dimensions: Int, gpu: Bool) {
-        Device.withDefaultDevice(gpu ? .gpu : .cpu) {
+    func rotationOracle(dimensions: Int, gpu: Bool) throws {
+        try Device.withDefaultDevice(gpu ? .gpu : .cpu) {
             for scaling in [Llama3RoPEScaling(factor: 1), Llama3RoPEScaling(factor: 8),
                             Llama3RoPEScaling(factor: 32),
                             Llama3RoPEScaling(factor: 4, lowFrequencyFactor: 2,
                                 highFrequencyFactor: 8, originalContextLength: 4096)] {
                 let factor = scaling.factor
                 for traditional in [false, true] {
-                    let rope = RoPEEmbedding(dimensions: dimensions, base: 500_000,
+                    let rope = try RoPEEmbedding(dimensions: dimensions, base: 500_000,
                         traditional: traditional, scaling: scaling)
                     #expect(rope.parameters().flattened().isEmpty)
                     for length in [1, 3] {
@@ -146,10 +147,10 @@ struct LlamaRotaryScalingTests {
     }
 
     @Test("Unscaled RoPE preserves its MLX implementation and public defaults")
-    func standardCompatibility() {
-        Device.withDefaultDevice(.cpu) {
+    func standardCompatibility() throws {
+        try Device.withDefaultDevice(.cpu) {
             for traditional in [false, true] {
-                let module = RoPEEmbedding(dimensions: 8, base: 10_000, scale: 0.5,
+                let module = try RoPEEmbedding(dimensions: 8, base: 10_000, scale: 0.5,
                     traditional: traditional)
                 let input = MLXArray((0..<32).map { Float($0) / 16 }, [1, 4, 8])
                 let expected = MLXNN.RoPE(dimensions: 8, traditional: traditional,
@@ -162,9 +163,9 @@ struct LlamaRotaryScalingTests {
     }
 
     @Test("Scaled RoPE preserves dtype and zero-position identity")
-    func dtypePreservation() {
-        Device.withDefaultDevice(.gpu) {
-            let rope = RoPEEmbedding(dimensions: 64, base: 500_000,
+    func dtypePreservation() throws {
+        try Device.withDefaultDevice(.gpu) {
+            let rope = try RoPEEmbedding(dimensions: 64, base: 500_000,
                 scaling: Llama3RoPEScaling(factor: 32))
             for dtype in [DType.float32, .float16, .bfloat16] {
                 let input = MLXArray((0..<384).map { Float($0 % 17 - 8) / 16 }, [2, 3, 1, 64]).asType(dtype)
@@ -176,12 +177,12 @@ struct LlamaRotaryScalingTests {
     }
 
     @Test("Scaled rotary cached decoding matches a full pass at a long offset", arguments: [false, true])
-    func cachedDecode(gpu: Bool) {
-        Device.withDefaultDevice(gpu ? .gpu : .cpu) {
+    func cachedDecode(gpu: Bool) throws {
+        try Device.withDefaultDevice(gpu ? .gpu : .cpu) {
             let config = LLMConfig(vocabSize: 12, numLayers: 2, hiddenDim: 64, numHeads: 1,
                 intermediateSize: 16, maxSeqLen: 8,
                 positionalEncoding: .llama3RoPE(scaling: Llama3RoPEScaling(factor: 32)))
-            let model = TransformerDecoder(config: config,
+            let model = try TransformerDecoder(config: config,
                 tokenizer: BPETokenizer(vocab: ["<unk>": 0], merges: []))
             let parameters = model.parameters().flattened().map { name, tensor in
                 (name, MLXArray((0..<tensor.size).map { Float(($0 * 3) % 17 - 8) / 32 }, tensor.shape))
@@ -205,3 +206,4 @@ struct LlamaRotaryScalingTests {
         }
     }
 }
+#endif // canImport(MLX)

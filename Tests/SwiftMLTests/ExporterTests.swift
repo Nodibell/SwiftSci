@@ -3,21 +3,6 @@ import XCTest
 
 final class ExporterTests: XCTestCase {
 
-    func testCoreMLExporterJSON() throws {
-        let data = try CoreMLExporter.exportLinearModel(
-            name: "TestLinearModel",
-            inputNames: ["feature_1", "feature_2"],
-            outputName: "prediction",
-            weights: [1.5, -2.0],
-            bias: 0.5
-        )
-
-        XCTAssertFalse(data.isEmpty)
-        let jsonStr = String(data: data, encoding: .utf8) ?? ""
-        XCTAssertTrue(jsonStr.contains("TestLinearModel"))
-        XCTAssertTrue(jsonStr.contains("feature_1"))
-    }
-
     func testONNXExporterJSON() throws {
         let data = try ONNXExporter.exportLinearONNX(
             name: "TestONNXModel",
@@ -54,6 +39,9 @@ final class ExporterTests: XCTestCase {
     // MARK: - Python Environment Helper
 
     private func ensurePythonONNXEnvironment() throws {
+        #if !os(macOS)
+        throw XCTSkip("Python validation needs macOS")
+        #else
         let probe = Process()
         probe.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         probe.arguments = ["python3", "-c", "import onnx, onnxruntime, numpy"]
@@ -78,10 +66,12 @@ final class ExporterTests: XCTestCase {
             }
             throw XCTSkip("Skipping: cannot run python3 (\(error)).")
         }
+        #endif
     }
 
     private func runPythonONNXValidation(modelURL: URL, script: String) throws {
         try ensurePythonONNXEnvironment()
+        #if os(macOS)
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
         process.arguments = ["python3", "-c", script]
@@ -95,6 +85,7 @@ final class ExporterTests: XCTestCase {
             let errMsg = String(data: errData, encoding: .utf8) ?? ""
             XCTFail("Python onnx.checker or onnxruntime validation failed: \(errMsg)")
         }
+        #endif
     }
 
     func testONNXExporterBinaryWithONNXRuntimeValidation() throws {

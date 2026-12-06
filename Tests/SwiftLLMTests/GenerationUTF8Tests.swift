@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -20,7 +21,7 @@ struct GenerationUTF8Tests {
 
     @Test("Both public streams retain split bytes and flush truncated output", arguments: [false, true])
     func publicStreams(throwing: Bool) async throws {
-        let model = TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0,
+        let model = try TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0,
             hiddenDim: 8, numHeads: 1, maxSeqLen: 16), tokenizer: ByteTokenizer())
         var head = Array(repeating: Float(0), count: 64)
         for index in 0..<4 { head[(index + 1) * 8 + index] = 1 }
@@ -42,3 +43,4 @@ struct GenerationUTF8Tests {
         }
     }
 }
+#endif // canImport(MLX)

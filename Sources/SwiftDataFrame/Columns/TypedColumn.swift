@@ -99,7 +99,7 @@ public struct TypedColumn<T: SupportedType>: AnyColumn {
 
     /// Returns a new column containing elements where the boolean mask is `true`.
     /// - Parameter mask: Array of boolean flags indicating which rows to keep.
-    /// - Throws: `DataFrameError.columnLengthMismatch` if the mask length does not match column count.
+    /// - Throws: `SwiftMLError.columnLengthMismatch` if the mask length does not match column count.
     /// - Returns: A new `AnyColumn` filtered by the mask.
     public func filtered(by mask: [Bool]) throws -> any AnyColumn {
         guard mask.count == count else {

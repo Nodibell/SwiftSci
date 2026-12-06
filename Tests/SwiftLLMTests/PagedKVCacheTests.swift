@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -34,3 +35,4 @@ struct PagedKVCacheTests {
     }
 }
 #endif
+#endif // canImport(MLX)

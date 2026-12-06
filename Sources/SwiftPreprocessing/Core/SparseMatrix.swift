@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 
 /// Storage format for compressed sparse matrix structures.
 public enum SparseFormat: String, Sendable, Codable {
@@ -90,27 +91,23 @@ public struct SparseMatrix: Sendable, Equatable {
     ///   - values: Array of non-zero entries.
     ///   - colIndices: Column index for each entry in `values`.
     ///   - rowPointers: Row start offsets of length `rowCount + 1`.
+    /// - Throws: `SwiftMLError.invalidInput` when the arrays do not describe a valid CSR matrix: negative
+    ///   dimensions, mismatched lengths, row pointers that do not start at 0, decrease or do not end at
+    ///   `values.count`, or a column index outside `0..<colCount`.
     ///
     /// ## Complexity
-    /// \(O(1)\) initialization.
+    /// \(O(\text{nnz} + \text{rowCount})\) validation.
     public init(
         rowCount: Int,
         colCount: Int,
         values: [Double],
         colIndices: [Int],
         rowPointers: [Int]
-    ) {
-        precondition(rowCount >= 0, "rowCount must be non-negative")
-        precondition(colCount >= 0, "colCount must be non-negative")
-        precondition(values.count == colIndices.count, "values and colIndices must have matching lengths")
-        precondition(rowPointers.count == rowCount + 1, "rowPointers length must be rowCount + 1")
-
-        self.rowCount = rowCount
-        self.colCount = colCount
-        self.format = .csr
-        self.values = values
-        self.innerIndices = colIndices
-        self.outerPointers = rowPointers
+    ) throws {
+        try self.init(
+            rowCount: rowCount, colCount: colCount, format: .csr,
+            values: values, innerIndices: colIndices, outerPointers: rowPointers
+        )
     }
 
     /// Creates a sparse matrix from raw components specifying format explicitly.
@@ -122,6 +119,9 @@ public struct SparseMatrix: Sendable, Equatable {
     ///   - values: Non-zero values.
     ///   - innerIndices: Inner indices (columns for CSR, rows for CSC).
     ///   - outerPointers: Outer pointers (row pointers for CSR, col pointers for CSC).
+    /// - Throws: `SwiftMLError.invalidInput` when the arrays do not describe a valid matrix in `format`:
+    ///   negative dimensions, mismatched lengths, outer pointers that do not start at 0, decrease or do
+    ///   not end at `values.count`, or an inner index out of range.
     public init(
         rowCount: Int,
         colCount: Int,
@@ -129,13 +129,44 @@ public struct SparseMatrix: Sendable, Equatable {
         values: [Double],
         innerIndices: [Int],
         outerPointers: [Int]
-    ) {
-        precondition(rowCount >= 0, "rowCount must be non-negative")
-        precondition(colCount >= 0, "colCount must be non-negative")
-        precondition(values.count == innerIndices.count, "values and innerIndices must have matching lengths")
+    ) throws {
+        guard rowCount >= 0, colCount >= 0 else {
+            throw SwiftMLError.invalidInput("SparseMatrix dimensions must be non-negative, got \(rowCount) × \(colCount)")
+        }
+        guard values.count == innerIndices.count else {
+            throw SwiftMLError.invalidInput(
+                "SparseMatrix values (\(values.count)) and inner indices (\(innerIndices.count)) must have the same length")
+        }
         let outerCount = format == .csr ? rowCount : colCount
-        precondition(outerPointers.count == outerCount + 1, "outerPointers length mismatch")
+        let innerCount = format == .csr ? colCount : rowCount
+        guard outerPointers.count == outerCount + 1 else {
+            throw SwiftMLError.invalidInput(
+                "SparseMatrix outer pointers must have \(outerCount + 1) entries, got \(outerPointers.count)")
+        }
+        guard outerPointers.first == 0, outerPointers.last == values.count else {
+            throw SwiftMLError.invalidInput("SparseMatrix outer pointers must start at 0 and end at \(values.count)")
+        }
+        for i in 1..<outerPointers.count where outerPointers[i] < outerPointers[i - 1] {
+            throw SwiftMLError.invalidInput("SparseMatrix outer pointers must not decrease (index \(i))")
+        }
+        if let bad = innerIndices.first(where: { $0 < 0 || $0 >= innerCount }) {
+            throw SwiftMLError.invalidInput("SparseMatrix inner index \(bad) is outside 0..<\(innerCount)")
+        }
+        self.init(
+            validatedRowCount: rowCount, colCount: colCount, format: format,
+            values: values, innerIndices: innerIndices, outerPointers: outerPointers
+        )
+    }
 
+    /// Builds a matrix from components that SwiftSci produced and already knows to be valid.
+    init(
+        validatedRowCount rowCount: Int,
+        colCount: Int,
+        format: SparseFormat,
+        values: [Double],
+        innerIndices: [Int],
+        outerPointers: [Int]
+    ) {
         self.rowCount = rowCount
         self.colCount = colCount
         self.format = format
@@ -150,12 +181,16 @@ public struct SparseMatrix: Sendable, Equatable {
     ///   - dense: 2D array of numerical values.
     ///   - format: Output sparse compression format (`.csr` by default).
     ///   - tolerance: Absolute threshold below which values are treated as zero. Default is `1e-12`.
+    /// - Throws: `SwiftMLError.dimensionMismatch` when the rows of `dense` differ in length.
     ///
     /// ## Complexity
     /// \(O(M \cdot N)\) scan over the dense matrix.
-    public init(dense: [[Double]], format: SparseFormat = .csr, tolerance: Double = 1e-12) {
+    public init(dense: [[Double]], format: SparseFormat = .csr, tolerance: Double = 1e-12) throws {
         let rCount = dense.count
         let cCount = dense.first?.count ?? 0
+        if let ragged = dense.first(where: { $0.count != cCount }) {
+            throw SwiftMLError.dimensionMismatch(expected: cCount, got: ragged.count)
+        }
 
         self.rowCount = rCount
         self.colCount = cCount
@@ -328,7 +363,7 @@ public struct SparseMatrix: Sendable, Equatable {
         }
 
         return SparseMatrix(
-            rowCount: rowCount,
+            validatedRowCount: rowCount,
             colCount: colCount,
             format: .csc,
             values: cscValues,
@@ -340,7 +375,7 @@ public struct SparseMatrix: Sendable, Equatable {
     private func toCSCTransposedToCSR() -> SparseMatrix {
         // Internal helper for CSC transposition
         return SparseMatrix(
-            rowCount: colCount,
+            validatedRowCount: colCount,
             colCount: rowCount,
             format: .csr,
             values: values,
@@ -358,7 +393,7 @@ public struct SparseMatrix: Sendable, Equatable {
     public func transpose() -> SparseMatrix {
         if format == .csr {
             return SparseMatrix(
-                rowCount: colCount,
+                validatedRowCount: colCount,
                 colCount: rowCount,
                 format: .csc,
                 values: values,
@@ -367,7 +402,7 @@ public struct SparseMatrix: Sendable, Equatable {
             )
         } else {
             return SparseMatrix(
-                rowCount: colCount,
+                validatedRowCount: colCount,
                 colCount: rowCount,
                 format: .csr,
                 values: values,
@@ -497,11 +532,12 @@ public struct SparseMatrix: Sendable, Equatable {
         }
 
         return SparseMatrix(
-            rowCount: self.rowCount,
+            validatedRowCount: self.rowCount,
             colCount: other.colCount,
+            format: .csr,
             values: resultVals,
-            colIndices: resultCols,
-            rowPointers: resultPtrs
+            innerIndices: resultCols,
+            outerPointers: resultPtrs
         )
     }
 }

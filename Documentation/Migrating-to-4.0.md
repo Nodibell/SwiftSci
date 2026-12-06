@@ -1,0 +1,84 @@
+# Migrating to SwiftSci 4.0
+
+SwiftSci 4.0 is in development on `release/4.0.0`. This guide grows with each 4.0 pull request: every
+source-breaking change gets an entry here and in the `CHANGELOG` `[4.0.0]` section. For what you can do on 3.17
+before 4.0 ships, see [Preparing for 4.0](Preparing-for-4.0.md).
+
+Start on 3.17.x and fix every SwiftSci deprecation warning first. Each warning names the replacement, and the
+removed APIs below are exactly the ones those warnings point at.
+
+## Platforms
+
+- **Minimum OS:** macOS 26, iOS 26 (including iPadOS) and visionOS 26. Apps that support older systems stay on 3.x.
+- **MLX is a package trait,** `MLX`, on by default. It links on macOS and iOS / iPadOS. To build without it, set
+  `traits: []` on the SwiftSci package dependency.
+- **visionOS has not been tested on a device.** It builds, MLX is not linked there, and every route runs on the CPU.
+  Types that always run on MLX (YOLOX, YOLOv8/11, `TransformerDecoder`, `UNetSegmentationModel`, `CLIPProjector`)
+  are not available on visionOS.
+- **iOS simulator:** MLX cannot start there, so `HardwareRouter` resolves every request to `.cpu`.
+
+## Removed APIs
+
+All of these were deprecated in 3.17.0 or earlier.
+
+| Removed | Use instead |
+| --- | --- |
+| `DataFrameError`, `MLError` | `SwiftMLError`. They were typealiases of it, so `catch` clauses and `throws:` checks change only in name. |
+| `MultinomialNaiveBayes` | `NaiveBayesClassifier`, an actor with `async` `fit` / `predict`. It takes integer class labels, so map string labels to indices (for example with `LabelEncoder`). `ComplementNaiveBayes` is unchanged. |
+| `TextPipeline` | The two steps it wrapped: `TFIDFVectorizer` (`fit`, then `transform` the documents) and `NaiveBayesClassifier` on the resulting matrix. |
+| `TreeSHAP(permutationSeed:weighting:)` | `TreeSHAP(weighting:)`. The seed had no effect since 3.15.0. |
+| `TreeSHAP.permutationSeed`, `TreeSHAP.maxExactFeatures`, `TreeSHAP.approximationSamples` | Nothing. TreeSHAP is exact and deterministic. |
+| `AutoARIMA.maxIterations`, `AutoARIMA(…, maxIterations:, …)` | `maxCandidates`, with the same meaning. |
+| `LLMOptions.temperature`, `.topP`, `.topK`, `.repetitionPenalty` | `LLMOptions.sampling.temperature` and the other fields on `sampling` (`Float` instead of `Double` for temperature and top-p). The `LLMOptions(temperature:topP:topK:repetitionPenalty:maxTokens:)` initializer stays. |
+| `Predictor`, `Estimator`, `DataTransformer` | No SwiftSci type conformed to them. Use `ClassifierEstimator` or `RegressorEstimator`. |
+| `CoreMLExporter.exportLinearModel`, `CoreMLExporter.CoreMLModelSpec` | They wrote JSON metadata, not a model Core ML can load. Use `model.exportCoreML()` or `CoreMLExporter.exportBinaryLinearModel`. |
+| `ZeroShotImageClassifier` | `VisionImageClassifier`. It was a typealias. |
+| `WiredMemoryManager`, `WiredMemoryTicket` (SwiftPreprocessing) | They only limited how many tasks held a ticket. For byte admission use `MemoryBudget` and `MemoryReservation`. For MLX wired-memory limits use MLX's own `MLX.WiredMemoryManager` and `MLX.WiredMemoryTicket`. Their policies differ, so test the replacement. |
+
+Kept: the `YOLOv8Detector`, `YOLOv8Classifier`, `YOLOv8ClassificationModel`, `YOLOv8Scale` and `YOLOv8Size`
+aliases in `SwiftYOLO` stay, still deprecated, through 4.x.
+
+## YOLOv8 and YOLO11 move to `SwiftYOLO`
+
+The Ultralytics port is AGPL-3.0, so it leaves `SwiftVision`, which is now MIT (its YOLOX files: Apache-2.0). Add the
+`SwiftYOLO` product and `import SwiftYOLO` to keep using `YOLODetector`, `YOLOClassifier` and the other YOLO types.
+`NeuralObjectDetector`'s `.yolo(detector)` engine becomes `.model(detector)`. For a detector without the AGPL, use
+`YOLOXDetector` in `SwiftVision`; the DocC article "Moving from YOLODetector to YOLOXDetector" maps each call.
+
+## Routing on `.auto`
+
+`HardwareRouter` compares cells (rows × features) against thresholds measured per platform, instead of row counts.
+On a Mac, medium-sized linear models now stay on the CPU. `MLPClassifier` and `MLPRegressor` report `.cpu`, the device
+they always trained on. Pass `.cpu` or `.gpu` explicitly where a workflow needs a fixed numerical path.
+
+## Errors instead of crashes
+
+Preconditions that public input could reach now throw typed errors instead of trapping, and overflow / backend-limit
+guards use a dedicated `SwiftMLError` case.
+
+| Before (3.x) | Now (4.0) |
+| --- | --- |
+| `SparseMatrix(rowCount:colCount:values:colIndices:rowPointers:)`, `SparseMatrix(rowCount:colCount:format:values:innerIndices:outerPointers:)`, `SparseMatrix(dense:format:tolerance:)` trapped on negative sizes, mismatched lengths, non-monotonic outer pointers, or out-of-range indices (or ignored ragged dense rows). | All three initializers are `throws` (`SwiftMLError.invalidInput` for invalid sparse components, `SwiftMLError.dimensionMismatch` for ragged dense rows). Add `try`. Subscript indexing remains an `Array`-style trap on out-of-bounds indices. |
+| `RoPEEmbedding(dimensions:base:scale:traditional:scaling:)` trapped in `precondition` when scaling was configured with invalid values. | `throws` (`SwiftMLError.invalidParameter`) for odd or non-positive `dimensions`, non-finite or non-positive `base` or `scale`, or invalid `scaling`. Add `try`. |
+| `Llama3RoPEScaling(...)` and `LLMConfig(...)` trapped on invalid scaling or head layouts via `precondition`. | Both keep non-throwing value initializers and add `validate() throws` (`SwiftMLError.invalidParameter`). `TransformerDecoder` runs `try config.validate()` before building layers. |
+| `TransformerDecoder(config:tokenizer:)` and `TransformerDecoder(vocabSize:tokenizer:dimensions:numHeads:maxSeqLen:)` trapped on invalid configurations. | Both are `throws` (`SwiftMLError.invalidParameter`). Add `try`. |
+| `HNSWIndex(metric:M:efConstruction:efSearch:seed:)` trapped on invalid `M`, `efConstruction`, or `efSearch`; `search` trapped on `topK <= 0`. | `init` is `throws` (`HNSWError.invalidParameter(name:value:requirement:)`); add `try`. `searchValidated(query:topK:efSearch:)` throws on non-positive `topK` or `efSearch`, while `search` returns `[]` for `topK <= 0`. Exhaustive `switch` statements over `HNSWError` must handle `.invalidParameter`. |
+| Overflow and backend-limit guards threw `SwiftMLError.invalidParameter` or `SwiftMLError.invalidInput`. | `SwiftMLError.resourceLimitExceeded(resource: ResourceLimit, detail: String)` with `ResourceLimit` (`.inputSize`, `.modelSize`, `.backendWorkspace`) replaces 17 limit guards across `PCA`, `PCAComputation`, `PCAFullSVDLayout`, `RandomizedSVD`, `ChunkedDataFrame`, `DataFrame+Matrix`, `DataFrame+Pivot`, `IndexedNumericBatch`, `PreparedNumericBatch`, `GGUFParser`, `LinearRegression`, `LogisticRegression`, `ScopedGPURead`, and `StandardPreprocessingPlan`. Caller-set byte budgets still report `MemoryAdmissionError`. Exhaustive `switch` statements over `SwiftMLError` (and its typealiases) must handle `.resourceLimitExceeded`. |
+
+The remaining preconditions in `SystemsCSVParser` and `CSVEagerReader` are internal invariants that public input
+cannot reach, because public entry points validate `maxRows` and `chunkSize` before calling them.
+
+## Adaptive `SwiftVisualization`
+
+`ChartType` adds `.area`, `.boxPlot`, `.radar`, `.donut`, `.cartesian`, and `.polar`, so exhaustive `switch` statements
+over `ChartType` must handle the six new cases. `SwiftSciChartView` adapts to size classes and Dynamic Type, supports
+uncertainty bands (`lowerBound` / `upperBound`), LTTB decimation (`ChartDecimator` / `ChartOptions.maxRenderedPoints`),
+`ChartMathSampler` (`ChartSeries.function` / `.parametric` / `.polar`), CC0 `ChartColormap` and `ChartTheme` styling,
+`ChartRenderer` / `SpriteKitChartView` (with `Canvas` fallback on visionOS), `renderPNGData`, and offline
+`ChartExporter.renderSVG`.
+
+## Still to come
+
+Later 4.0 pull requests add their entries here: value-type encoders, extensible option types, `throws` on calls that
+hid failures, one model lifecycle and security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists
+them in advance.

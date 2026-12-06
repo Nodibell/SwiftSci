@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Foundation
 import SwiftML
 import SwiftPreprocessing
@@ -53,3 +55,4 @@ func persistentCoreMLLane(_ q: MixedWorkloadRequest, fixture: MixedWorkloadFixtu
     return MixedLaneResult(lane: "coreml", completed: completed, admissionSeconds: waits,
         serviceSeconds: services, completionSeconds: completions, cancelled: cancelled, hashes: reference)
 }
+#endif // canImport(MLX)

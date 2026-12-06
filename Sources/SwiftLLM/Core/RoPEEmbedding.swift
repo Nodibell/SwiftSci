@@ -1,37 +1,10 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
+import SwiftDataFrame
 
-/// Wavelength-dependent frequency scaling used by Llama 3.1 and 3.2 checkpoints.
-public struct Llama3RoPEScaling: Sendable, Equatable {
-    /// Divisor for the lowest rotary frequencies.
-    public let factor: Float
-    /// Divisor of the original context length at the low-frequency wavelength boundary.
-    public let lowFrequencyFactor: Float
-    /// Divisor of the original context length at the high-frequency wavelength boundary.
-    public let highFrequencyFactor: Float
-    /// Context length before wavelength scaling.
-    public let originalContextLength: Int
-
-    /// Creates the three-band scaling configuration from checkpoint metadata.
-    public init(
-        factor: Float,
-        lowFrequencyFactor: Float = 1,
-        highFrequencyFactor: Float = 4,
-        originalContextLength: Int = 8192
-    ) {
-        precondition(factor.isFinite && factor >= 1, "factor must be finite and at least one")
-        precondition(lowFrequencyFactor.isFinite && lowFrequencyFactor > 0 &&
-                     highFrequencyFactor.isFinite && highFrequencyFactor > lowFrequencyFactor,
-                     "frequency factors must be finite, positive, and increasing")
-        precondition(originalContextLength > 0, "originalContextLength must be positive")
-        self.factor = factor
-        self.lowFrequencyFactor = lowFrequencyFactor
-        self.highFrequencyFactor = highFrequencyFactor
-        self.originalContextLength = originalContextLength
-    }
-
+extension Llama3RoPEScaling {
     func frequencyDenominators(dimensions: Int, base: Float) -> MLXArray {
         // Cache CPU-derived constants so GPU power rounding cannot shift long-position phases.
         Device.withDefaultDevice(.cpu) {
@@ -74,8 +47,31 @@ public final class RoPEEmbedding: Module, @unchecked Sendable {
     ///   - scale: Position scale factor (default `1.0`).
     ///   - traditional: Use traditional rotary formulation (default `false`).
     ///   - scaling: Llama wavelength-dependent scaling. `nil` preserves standard RoPE.
-    public init(
+    /// - Throws: `SwiftMLError.invalidParameter` when `dimensions` is not positive and even, `base` or `scale` is
+    ///   not finite and positive, or `scaling` is invalid.
+    public convenience init(
         dimensions: Int,
+        base: Float = 10_000.0,
+        scale: Float = 1.0,
+        traditional: Bool = false,
+        scaling: Llama3RoPEScaling? = nil
+    ) throws {
+        guard dimensions > 0, dimensions.isMultiple(of: 2) else {
+            throw SwiftMLError.invalidParameter("RoPE dimensions must be positive and even, got \(dimensions)")
+        }
+        guard base.isFinite, base > 0 else {
+            throw SwiftMLError.invalidParameter("RoPE base must be finite and positive, got \(base)")
+        }
+        guard scale.isFinite, scale > 0 else {
+            throw SwiftMLError.invalidParameter("RoPE scale must be finite and positive, got \(scale)")
+        }
+        try scaling?.validate()
+        self.init(validatedDimensions: dimensions, base: base, scale: scale, traditional: traditional, scaling: scaling)
+    }
+
+    /// Builds the module from values `LLMConfig.validate()` or the throwing initializer already checked.
+    init(
+        validatedDimensions dimensions: Int,
         base: Float = 10_000.0,
         scale: Float = 1.0,
         traditional: Bool = false,
@@ -87,8 +83,6 @@ public final class RoPEEmbedding: Module, @unchecked Sendable {
         self.traditional = traditional
         self.scaling = scaling
         if let scaling {
-            precondition(dimensions > 0 && dimensions.isMultiple(of: 2), "rotary dimensions must be positive and even")
-            precondition(base.isFinite && base > 0, "base must be finite and positive")
             let frequencies = scaling.frequencyDenominators(dimensions: dimensions, base: base)
             eval(frequencies)
             self._frequencies = frequencies

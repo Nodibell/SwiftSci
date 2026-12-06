@@ -1,6 +1,7 @@
-#if os(macOS)
 import Foundation
+#if canImport(MLX)
 import MLX
+#endif
 import SwiftNLP
 
 // MARK: - Errors
@@ -318,6 +319,7 @@ extension LLMConfig {
 
 // MARK: - Directory loading
 
+#if canImport(MLX)
 extension TransformerDecoder {
     /// Loads a complete HuggingFace-style Llama, Mistral, Gemma 2, Gemma 3, or Gemma 4 checkpoint directory.
     ///
@@ -353,7 +355,7 @@ extension TransformerDecoder {
         let shards = try ModelDownloader.shardNames(in: directory)
         let quantization = AffineQuantizationConfig(configJSON: configData)
 
-        let decoder = TransformerDecoder(config: config, tokenizer: tokenizer)
+        let decoder = try TransformerDecoder(config: config, tokenizer: tokenizer)
         decoder.setGenerationConfiguration(generationConfig)
         var missingAcrossShards: Set<String>?
         var missingNorms = Set(decoder.expectedDenseParameterKeys)
@@ -385,6 +387,7 @@ extension TransformerDecoder {
         return decoder
     }
 }
+#endif
 
 // MARK: - Downloader
 
@@ -523,5 +526,3 @@ public struct ModelDownloader: Sendable {
         return parts.count == 2 && parts.allSatisfy(isSafeComponent)
     }
 }
-#endif // os(macOS)
-

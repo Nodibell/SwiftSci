@@ -1,7 +1,8 @@
-#if os(macOS)
 import Accelerate
 import Foundation
+#if canImport(MLX)
 import MLX
+#endif
 import SwiftDataFrame
 import SwiftPreprocessing
 
@@ -37,6 +38,7 @@ struct PCAFitResult: Sendable {
 enum PCAComputation {
     static func fit<Input: PCANumericInput>(_ input: Input, components k: Int,
                                             solver: SVDSolver, device: ExecutionDevice) throws -> PCAFitResult {
+        #if canImport(MLX)
         if device != .cpu {
             for row in 0..<input.rowCount {
                 for column in 0..<input.columnCount where !Float(input[row, column]).isFinite {
@@ -46,10 +48,11 @@ enum PCAComputation {
             return try Device.withDefaultDevice(.gpu) {
                 try ScopedGPURead.withMatrix(rows: input.rowCount, columns: input.columnCount,
                                              value: { input[$0, $1] }) { array in
-                    fitGPU(array, rows: input.rowCount, components: k)
+                    try fitGPU(array, rows: input.rowCount, components: k)
                 }
             }
         }
+        #endif
         let randomized: Bool
         switch solver {
         case .full: randomized = false
@@ -125,7 +128,7 @@ enum PCAComputation {
         dgesdd_(&job, &m, &n, &values, &lda, &singular, &u, &ldu, &vt, &ldvt, &query, &lwork, &iwork, &info)
         guard info == 0 else { throw ClusterError.svdFailed(info: info) }
         guard let workspace = Int32(exactly: query[0]), workspace > 0 else {
-            throw ClusterError.invalidParameter("PCA SVD workspace exceeds backend limits.")
+            throw ClusterError.resourceLimitExceeded(resource: .backendWorkspace, detail: "PCA SVD workspace exceeds the LAPACK limits")
         }
         lwork = workspace
         var work = [Double](repeating: 0, count: Int(lwork))
@@ -137,23 +140,54 @@ enum PCAComputation {
         return (singular, vectors)
     }
 
-    private static func fitGPU(_ input: MLXArray, rows: Int, components k: Int) -> PCAFitResult {
+    #if canImport(MLX)
+    /// GPU fit through the covariance matrix: the GPU forms `XᵀX` (p × p) from the centered input, and LAPACK
+    /// eigen-decomposes it in Double on the CPU.
+    ///
+    /// It replaced a full SVD on MLX's CPU stream, which also formed the n × n `U`: slower than the CPU path at every
+    /// size, and at 20,000 rows on an iPhone the GPU command buffer waiting on it tripped iOS's GPU watchdog, which
+    /// ends the app.
+    private static func fitGPU(_ input: MLXArray, rows: Int, components k: Int) throws -> PCAFitResult {
         let means = input.mean(axis: 0)
-        let (_, singular, vectors) = svd(input - means, stream: .cpu)
-        eval(means, singular, vectors)
+        let centered = input - means
+        let gram = matmul(centered.transposed(), centered)
+        eval(means, gram)
         let mean = means.asArray(Float.self).map(Double.init)
-        let s = singular.asArray(Float.self).map(Double.init)
-        let flat = vectors.asArray(Float.self)
-        let columns = vectors.shape[1]
-        var components = (0..<k).map { component in
-            (0..<columns).map { column in Double(flat[component * columns + column]) }
+        let p = gram.shape[0]
+        var matrix = gram.asArray(Float.self).map(Double.init)   // symmetric, so row- and column-major agree
+        let (eigenvalues, eigenvectors) = try symmetricEigen(&matrix, size: p)
+        // Ascending → descending; rounding can leave tiny negative eigenvalues.
+        let order = Array((0..<p).reversed())
+        var components = order.prefix(k).map { index in
+            (0..<p).map { column in eigenvectors[index * p + column] }
         }
         var unused: [[Double]]? = nil
         RandomizedSVD.svdFlip(u: &unused, vt: &components, uBasedDecision: false)
         let divisor = Double(max(1, rows - 1))
+        let trace = (0..<p).reduce(0.0) { $0 + matrix[$1 * p + $1] }
         return PCAFitResult(mean: mean, components: components,
-                            variance: s.prefix(k).map { $0 * $0 / divisor },
-                            totalVariance: s.reduce(0) { $0 + $1 * $1 } / divisor)
+                            variance: order.prefix(k).map { max(0, eigenvalues[$0]) / divisor },
+                            totalVariance: max(0, trace) / divisor)
     }
+
+    /// Eigenvalues (ascending) and eigenvectors (eigenvector `i` at `[i * size ..< (i + 1) * size]`) of a symmetric
+    /// matrix, with LAPACK's `dsyevd`. `values` holds the matrix on entry; its diagonal is restored on return.
+    private static func symmetricEigen(_ values: inout [Double], size: Int) throws -> ([Double], [Double]) {
+        let diagonal = (0..<size).map { values[$0 * size + $0] }
+        var a = values
+        var jobz: Int8 = 86, uplo: Int8 = 85   // "V", "U"
+        var n = __LAPACK_int(size), lda = __LAPACK_int(size), info: __LAPACK_int = 0
+        var w = [Double](repeating: 0, count: size)
+        var lwork: __LAPACK_int = -1, liwork: __LAPACK_int = -1
+        var workQuery = [Double](repeating: 0, count: 1), iworkQuery = [__LAPACK_int](repeating: 0, count: 1)
+        dsyevd_(&jobz, &uplo, &n, &a, &lda, &w, &workQuery, &lwork, &iworkQuery, &liwork, &info)
+        guard info == 0 else { throw ClusterError.svdFailed(info: Int32(info)) }
+        lwork = __LAPACK_int(workQuery[0]); liwork = iworkQuery[0]
+        var work = [Double](repeating: 0, count: Int(lwork)), iwork = [__LAPACK_int](repeating: 0, count: Int(liwork))
+        dsyevd_(&jobz, &uplo, &n, &a, &lda, &w, &work, &lwork, &iwork, &liwork, &info)
+        guard info == 0 else { throw ClusterError.svdFailed(info: Int32(info)) }
+        for i in 0..<size { values[i * size + i] = diagonal[i] }
+        return (w, a)   // column-major: eigenvector i is column i, i.e. a[i * size ..< (i + 1) * size]
+    }
+    #endif
 }
-#endif

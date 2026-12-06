@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Foundation
 import SwiftSciBenchmarkSupport
 import SwiftDataFrame
@@ -69,3 +71,4 @@ func benchmarkFusedPreprocessing(output: URL) -> Int32 {
         return 1
     }
 }
+#endif // canImport(MLX)

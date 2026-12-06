@@ -84,7 +84,6 @@ struct AdditionalModelPersistenceTests {
         }
     }
 
-    #if os(macOS)
     @Test("LinearSVC round-trips and works as a calibrated base and pipeline estimator")
     func linearSVC() async throws {
         let (x, y) = Self.data()
@@ -106,7 +105,6 @@ struct AdditionalModelPersistenceTests {
         let restored = try await EstimatorModelState(classifier: calibrated).makeClassifier()
         expectClose(try await restored.predictProbability(features: x), try await calibrated.predictProbability(features: x))
     }
-    #endif
 
     @Test("EstimatorModelState captures and rebuilds histogram models")
     func estimatorState() async throws {

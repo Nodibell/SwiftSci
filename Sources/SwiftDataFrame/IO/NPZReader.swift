@@ -136,7 +136,7 @@ public enum NPZReader: Sendable {
     /// - Parameters:
     ///   - url: File or network URL endpoint.
     ///   - preferredArray: Preferred array format or memory representation.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public static func readDataFrame(url: URL, preferredArray: String? = nil) throws -> DataFrame {
         let arrays = try read(url: url)

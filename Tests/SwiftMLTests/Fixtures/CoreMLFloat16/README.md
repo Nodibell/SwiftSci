@@ -10,9 +10,8 @@ ordering, source-row identity, conversion overflow, byte accounting, batching an
 pooled concurrency through the existing predictor interfaces.
 
 Swift tests compile the checked-in models with Core ML. They require no Python
-installation or network access. The model format targets macOS 13, while the
-adapter's typed Float16 access requires macOS 15. The availability test preserves
-the adapter's rejection behavior on macOS 14.
+installation or network access. The model format targets macOS 13; SwiftSci 4.0
+requires macOS 26, so typed Float16 access is always available.
 
 To regenerate the fixtures, run `generate.py` in an environment with coremltools
 9.0 and NumPy 2.0.2. The generator removes the conversion date and serializes the

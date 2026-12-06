@@ -30,9 +30,9 @@ public struct DataFrame: Sendable {
     }
 
     /// Creates a DataFrame from an ordered list of columns.
-    /// - Throws: `DataFrameError.emptySchema` if `columns` is empty.
-    ///           `DataFrameError.columnLengthMismatch` if columns differ in length.
-    ///           `DataFrameError.duplicateColumnName` if two columns share a name.
+    /// - Throws: `SwiftMLError.emptySchema` if `columns` is empty.
+    ///           `SwiftMLError.columnLengthMismatch` if columns differ in length.
+    ///           `SwiftMLError.duplicateColumnName` if two columns share a name.
     public init(columns: [any AnyColumn]) throws {
         guard !columns.isEmpty else { throw SwiftMLError.emptySchema }
 
@@ -94,7 +94,7 @@ public struct DataFrame: Sendable {
     /// Reads a Feather / Arrow IPC binary file into a DataFrame.
     /// - Parameters:
     ///   - url: File or network URL endpoint.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public static func readFeather(from url: URL) async throws -> DataFrame {
         try await FeatherReader.read(url: url)
@@ -109,7 +109,7 @@ public struct DataFrame: Sendable {
     /// Reads an Apache Parquet binary file into a DataFrame.
     /// - Parameters:
     ///   - url: File or network URL endpoint.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public static func readParquet(from url: URL) async throws -> DataFrame {
         try await ParquetReader.read(url: url)
@@ -128,7 +128,7 @@ public struct DataFrame: Sendable {
     ///   - url: Remote URL pointing to a CSV or JSON dataset.
     ///   - options: CSV reading options.
     /// - Returns: Ingested DataFrame.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     public static func readURL(_ url: URL, options: CSVReadOptions = .default) async throws -> DataFrame {
         if url.isFileURL {
             if url.pathExtension.lowercased() == "json" {
@@ -227,7 +227,7 @@ public struct DataFrame: Sendable {
     /// Returns a new DataFrame with only the specified columns.
     /// - Parameters:
     ///   - names: Array of column identifiers or feature names.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func select(_ names: String...) throws -> DataFrame {
         try selectArray(names)
@@ -235,7 +235,7 @@ public struct DataFrame: Sendable {
 
     /// Selects specified columns by an array of column names.
     /// - Parameter names: Array of column names to select.
-    /// - Throws: `DataFrameError.columnNotFound` if any column is missing.
+    /// - Throws: `SwiftMLError.columnNotFound` if any column is missing.
     /// - Returns: A new `DataFrame` containing only the requested columns.
     public func select(_ names: [String]) throws -> DataFrame {
         try selectArray(names)
@@ -255,7 +255,7 @@ public struct DataFrame: Sendable {
     /// Returns a new DataFrame without the specified columns.
     /// - Parameters:
     ///   - names: Array of column identifiers or feature names.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func drop(_ names: String...) throws -> DataFrame {
         try dropArray(names)
@@ -263,7 +263,7 @@ public struct DataFrame: Sendable {
 
     /// Drops specified columns by an array of column names.
     /// - Parameter names: Array of column names to drop.
-    /// - Throws: `DataFrameError.columnNotFound` if any column is missing.
+    /// - Throws: `SwiftMLError.columnNotFound` if any column is missing.
     /// - Returns: A new `DataFrame` without the specified columns.
     public func drop(_ names: [String]) throws -> DataFrame {
         try dropArray(names)
@@ -413,7 +413,7 @@ public struct DataFrame: Sendable {
     /// - Parameters:
     ///   - name: Name or identifier string.
     ///   - condition: Boolean evaluation filter condition.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func filter(column name: String, where condition: FilterCondition) throws -> DataFrame {
         guard let col = _columns[name] else {
@@ -439,7 +439,7 @@ public struct DataFrame: Sendable {
     /// - Parameters:
     ///   - name: Name or identifier string.
     ///   - column: Target column identifier.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func withColumn(_ name: String, column: any AnyColumn) throws -> DataFrame {
         let expectedRows = _columnOrder.isEmpty ? column.count : shape.rows
@@ -463,7 +463,7 @@ public struct DataFrame: Sendable {
     ///   - name: Name or identifier string.
     ///   - offset: Byte or element offset within the buffer.
     ///   - newName: Replacement column name identifier.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func withLaggedColumn(column name: String, by offset: Int, newName: String) throws -> DataFrame {
         guard let col = _columns[name] else { throw SwiftMLError.columnNotFound(name) }
@@ -475,7 +475,7 @@ public struct DataFrame: Sendable {
     /// - Parameters:
     ///   - old: Original identifier or substring to be replaced.
     ///   - new: New replacement identifier or substring.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func renameColumn(_ old: String, to new: String) throws -> DataFrame {
         guard let col = _columns[old] else { throw SwiftMLError.columnNotFound(old) }
@@ -494,7 +494,7 @@ public struct DataFrame: Sendable {
     ///   - name: Name or identifier string.
     ///   - type: Data type or category specification.
     ///   - closure: Processing closure to execute.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func addColumn<T: SupportedType>(_ name: String, as type: T.Type = T.self, using closure: (DataFrameRow) -> T?) throws -> DataFrame {
         let names = columnNames
@@ -516,7 +516,7 @@ public struct DataFrame: Sendable {
     /// - Parameters:
     ///   - name: Name or identifier string.
     ///   - type: Data type or category specification.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func castColumn<T: SupportedType>(_ name: String, to type: T.Type = T.self) throws -> DataFrame {
         guard let col = _columns[name] else { throw SwiftMLError.columnNotFound(name) }
@@ -570,7 +570,7 @@ public struct DataFrame: Sendable {
     /// - Parameters:
     ///   - column: Target column identifier.
     ///   - ascending: Whether sorting is performed in ascending order.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func sortBy(_ column: String, ascending: Bool = true) throws -> DataFrame {
         guard let col = _columns[column] else { throw SwiftMLError.columnNotFound(column) }
@@ -591,7 +591,7 @@ public struct DataFrame: Sendable {
     /// Writes the DataFrame to a CSV file.
     /// - Parameters:
     ///   - url: File or network URL endpoint.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     public func writeCSV(to url: URL) async throws {
         try await CSVWriter.write(self, to: url)
     }
@@ -599,13 +599,13 @@ public struct DataFrame: Sendable {
     /// Writes the DataFrame to a Feather / Arrow IPC binary file.
     /// - Parameters:
     ///   - url: File or network URL endpoint.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     public func writeFeather(to url: URL) async throws {
         try await FeatherWriter.write(self, to: url)
     }
 
     /// Serializes the DataFrame into Feather / Arrow IPC binary Data.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: Raw serialized binary data representation.
     public func writeFeatherData() throws -> Data {
         try FeatherWriter.write(self)
@@ -614,7 +614,7 @@ public struct DataFrame: Sendable {
     /// Writes the DataFrame to an Apache Parquet binary file.
     /// - Parameters:
     ///   - url: File or network URL endpoint.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     public func writeParquet(to url: URL) async throws {
         try await ParquetWriter.write(dataFrame: self, to: url)
     }
@@ -731,7 +731,7 @@ public struct DataFrame: Sendable {
     ///   - name: Name or identifier string.
     ///   - type: Data type or category specification.
     ///   - transform: Transformation closure or mapping function.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func mapColumn<T: SupportedType>(
         _ name: String,

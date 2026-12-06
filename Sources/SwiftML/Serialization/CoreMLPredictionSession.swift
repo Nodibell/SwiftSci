@@ -205,11 +205,7 @@ final class CoreMLPredictionSession {
         var features: [String: MLFeatureValue] = [:]
         if let vector, let schema = inputArray {
             if schema.dataType == .float16 {
-                if #available(macOS 15, *) {
-                    try packVector(input, row: row, indices: indices, into: vector, as: Float16.self)
-                } else {
-                    throw SwiftMLError.invalidParameter("Core ML Float16 arrays require macOS 15 or later")
-                }
+                try packVector(input, row: row, indices: indices, into: vector, as: Float16.self)
             } else if schema.dataType == .float32 {
                 try packVector(input, row: row, indices: indices, into: vector, as: Float.self)
             } else {

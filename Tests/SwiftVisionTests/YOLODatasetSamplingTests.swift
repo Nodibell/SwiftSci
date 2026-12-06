@@ -1,6 +1,5 @@
 import Testing
 import Foundation
-@testable import SwiftDetection
 @testable import SwiftVision
 
 /// G-054: sampling cap, deterministic splits, and empty-vs-missing label semantics for YOLO datasets.

@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Foundation
 import SwiftML
 import SwiftOptimize
@@ -97,3 +99,4 @@ extension Worker {
     ]
   }
 }
+#endif // canImport(MLX)

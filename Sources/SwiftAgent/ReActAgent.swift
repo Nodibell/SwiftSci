@@ -782,7 +782,7 @@ public actor ReActAgent {
         chatTemplate: ChatTemplate?
     ) -> (template: ChatTemplate?, options: LLMOptions) {
         let effectiveTemplate: ChatTemplate?
-        #if os(macOS)
+        #if canImport(MLX)
         effectiveTemplate = chatTemplate ?? (model as? TransformerDecoder)?.config.architecture.defaultChatTemplate()
         #else
         effectiveTemplate = chatTemplate

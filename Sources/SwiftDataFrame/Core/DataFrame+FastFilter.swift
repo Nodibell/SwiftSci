@@ -15,7 +15,7 @@ public extension DataFrame {
     ///   - name:      Name of the column to filter on.
     ///   - condition: A `FilterCondition` describing the comparison operator and threshold.
     /// - Returns: A new `DataFrame` containing only the rows that satisfy the condition.
-    /// - Throws: `DataFrameError.columnNotFound` when the column does not exist.
+    /// - Throws: `SwiftMLError.columnNotFound` when the column does not exist.
     func filterFast(column name: String, where condition: FilterCondition) throws -> DataFrame {
         guard let col = _columns[name] else {
             throw SwiftMLError.columnNotFound(name)
@@ -52,7 +52,7 @@ public extension DataFrame {
     ///   - op:        The comparison operator.
     ///   - threshold: The Double scalar threshold.
     /// - Returns: A new `DataFrame` containing only the rows that satisfy `column op threshold`.
-    /// - Throws: `DataFrameError.columnNotFound` when the column does not exist.
+    /// - Throws: `SwiftMLError.columnNotFound` when the column does not exist.
     func filterFast(column name: String, op: FilterOp, threshold: Double) throws -> DataFrame {
         let condition: FilterCondition
         switch op {

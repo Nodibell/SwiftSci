@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import SwiftDataFrame
 import SwiftPreprocessing
 
@@ -31,3 +33,4 @@ func fusedTrialEqual<T: BinaryFloatingPoint>(_ lhs: [T], _ rhs: [T]) -> Bool {
         return a == b && a.sign == b.sign
     }
 }
+#endif // canImport(MLX)

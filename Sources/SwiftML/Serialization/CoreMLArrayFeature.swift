@@ -17,11 +17,6 @@ struct ArrayFeature: Sendable {
               [.double, .float32, .float16].contains(constraint.dataType) else {
             throw SwiftMLError.invalidParameter("Core ML arrays must have the requested rank, positive dimensions, and Double, Float32 or Float16 elements")
         }
-        if constraint.dataType == .float16 {
-            guard #available(macOS 15, *) else {
-                throw SwiftMLError.invalidParameter("Core ML Float16 arrays require macOS 15 or later")
-            }
-        }
         name = feature.name
         shape = constraint.shape.map(\.intValue)
         dataType = constraint.dataType

@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Darwin
 import Foundation
 import MLX
@@ -901,7 +903,7 @@ private func runSwiftLLMKVCacheAblation(_ req: ScientificSuiteRequest) throws ->
     numKVHeads: numHeads,
     maxSeqLen: max(64, promptLen + decodeSteps + 8),
     positionalEncoding: .rope(base: 10_000.0))
-  let decoder = TransformerDecoder(config: config, tokenizer: SuiteDummyTokenizer())
+  let decoder = try TransformerDecoder(config: config, tokenizer: SuiteDummyTokenizer())
 
   let promptTokens = (0..<promptLen).map { ($0 * 7 + 3) % vocabSize }
   let genTokens = (0..<decodeSteps).map { ($0 * 11 + 5) % vocabSize }
@@ -967,3 +969,4 @@ private func runSwiftLLMKVCacheAblation(_ req: ScientificSuiteRequest) throws ->
       "decode_steps": Double(decodeSteps),
     ])
 }
+#endif // canImport(MLX)

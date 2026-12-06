@@ -356,7 +356,10 @@ struct PreparedLogisticRegressionTests {
                 epochs: 4
             )
 
-            let expectedRoute: ExecutionDevice = requested == .cpu ? .cpu : .gpu
+            let autoRoute = await HardwareRouter.shared.resolveDevice(
+                for: "LogisticRegression", sampleCount: fixture.rows.count, featureCount: fixture.rows[0].count,
+                requestedDevice: .auto)
+            let expectedRoute: ExecutionDevice = requested == .cpu ? .cpu : requested == .auto ? autoRoute : gpuRoute
             #expect(await prepared.resolvedDevice == expectedRoute)
             #expect(await rows.resolvedDevice == expectedRoute)
 
@@ -405,6 +408,8 @@ struct PreparedLogisticRegressionTests {
         }
     }
 
+    // Needs the GPU: the overflow that makes the refit fail happens in Float32.
+    #if canImport(MLX)
     @Test("Failed automatic GPU refit keeps the previous CPU model and schema")
     func failedRouteChangePreservesState() async throws {
         let batch = try independentLogisticBatch()
@@ -414,11 +419,13 @@ struct PreparedLogisticRegressionTests {
         let original = try await model.predictProbability(features: batch)
         let parameters = await model.getWeightsAndBias()
         #expect(await model.resolvedDevice == .cpu)
+        // Large enough for `.auto` to pick the GPU (2 features × rows ≥ the linear-model threshold).
+        let rows = (HardwareRouter.Thresholds.current.linearModels ?? 100_000) / 2
         let overflow = try PreparedNumericBatch(
             columnNames: ["different", "schema"],
-            columns: [Array(repeating: Double.greatestFiniteMagnitude, count: 1_000),
-                      Array(repeating: 1.0, count: 1_000)])
-        let targets = (0..<1_000).map { index -> Double in Double(index % 2) }
+            columns: [Array(repeating: Double.greatestFiniteMagnitude, count: rows),
+                      Array(repeating: 1.0, count: rows)])
+        let targets = (0..<rows).map { index -> Double in Double(index % 2) }
         await #expect(throws: SwiftMLError.self) {
             try await model.fit(features: overflow, targets: targets,
                                 learningRate: 0.25, epochs: 1)
@@ -428,4 +435,5 @@ struct PreparedLogisticRegressionTests {
         #expect(after.weights == parameters.weights && after.bias == parameters.bias)
         #expect(try await model.predictProbability(features: batch) == original)
     }
+    #endif
 }

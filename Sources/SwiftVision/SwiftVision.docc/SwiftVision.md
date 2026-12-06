@@ -8,7 +8,7 @@ Object detection with YOLOX, image datasets, segmentation and vision-language pr
 
 ### Key Capabilities
 
-- **YOLOX detection and training**: ``YOLOXDetector`` loads converted official YOLOX weights and detects objects in image pixels; ``YOLOXTrainer`` trains or fine-tunes a ``YOLOXModel`` on a YOLO-format dataset with YOLOX's recipe.
+- **YOLOX detection and training**: ``YOLOXDetector`` loads converted official YOLOX weights and detects objects in image pixels; ``YOLOXTrainer`` trains or fine-tunes a ``YOLOXModel`` on a YOLO-format dataset with YOLOX's recipe. Both export to Core ML and ONNX (<doc:ExportingYOLOX>).
 - **Detection building blocks**: ``BoundingBox``, ``Letterbox``, ``NonMaximumSuppression`` and ``ObjectDetectionEvaluator`` (mAP@50 and mAP@50:95).
 - **High-level detection**: ``NeuralObjectDetector`` runs Apple Vision's built-in detectors or any ``ObjectDetectionModel``, such as ``YOLOXDetector``, and evaluates it on a dataset.
 - **CLIP vision-language projector**: `CLIPProjector` maps image and text embeddings into a shared space for zero-shot classification.
@@ -28,5 +28,6 @@ let boxes = try detector.detect(imageURL: URL(fileURLWithPath: "street.jpg"))
 ## Topics
 
 ### Guides & Tutorials
+- <doc:ExportingYOLOX>
 - <doc:ImageDatasetsAndSegmentation>
 - <doc:UNetSegmentationArchitecture>

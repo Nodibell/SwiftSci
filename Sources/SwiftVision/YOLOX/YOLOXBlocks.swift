@@ -84,9 +84,14 @@ final class BaseConv: YOLOXLayer {
     let conv: Conv2d
     let bn: YOLOXBatchNorm
     let activation: YOLOXActivation
+    /// The convolution's geometry, read by the Core ML and ONNX export.
+    let kernelSize: Int, stride: Int, groups: Int
 
     init(_ inChannels: Int, _ outChannels: Int, kernelSize: Int, stride: Int,
          groups: Int = 1, bias: Bool = false, activation: YOLOXActivation = .silu) {
+        self.kernelSize = kernelSize
+        self.stride = stride
+        self.groups = groups
         conv = Conv2d(inputChannels: inChannels, outputChannels: outChannels,
                       kernelSize: IntOrPair(kernelSize), stride: IntOrPair(stride),
                       padding: IntOrPair((kernelSize - 1) / 2), groups: groups, bias: bias)
@@ -150,9 +155,12 @@ final class SPPBottleneck: YOLOXLayer {
     let conv1: BaseConv
     let conv2: BaseConv
     private let pools: [MaxPool2d]
+    /// The pooling sizes, read by the Core ML and ONNX export.
+    let kernelSizes: [Int]
 
     init(_ inChannels: Int, _ outChannels: Int, kernelSizes: [Int] = [5, 9, 13],
          activation: YOLOXActivation = .silu) {
+        self.kernelSizes = kernelSizes
         let hidden = inChannels / 2
         conv1 = BaseConv(inChannels, hidden, kernelSize: 1, stride: 1, activation: activation)
         // MaxPool2d pads with -infinity, as PyTorch's max pooling does.

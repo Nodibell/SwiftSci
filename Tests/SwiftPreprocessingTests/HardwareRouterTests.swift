@@ -5,9 +5,9 @@ import Foundation
 @Suite("HardwareRouter Heuristics Tests (Phase 7)")
 struct HardwareRouterTests {
 
-    /// Whether MLX is linked; without it the router sends everything to the CPU.
+    /// Whether MLX is linked and can start; without it (or on the simulator) the router sends everything to the CPU.
     static let mlxLinked: Bool = {
-        #if canImport(MLX)
+        #if canImport(MLX) && !targetEnvironment(simulator)
         return true
         #else
         return false

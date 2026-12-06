@@ -14,8 +14,6 @@ Add `hold` to keep the app open after the measurement. Results are recorded in [
 
 ## Run
 
-Until step 13 enables MLX on iOS, build with `mlxCondition` in `Package.swift` including `.iOS`.
-
 ```bash
 cd Benchmarks/DeviceBench && xcodegen generate
 xcodebuild build -project BenchHost.xcodeproj -scheme BenchHost -configuration Release \

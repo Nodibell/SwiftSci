@@ -38,7 +38,7 @@ Swift cannot deprecate these changes ahead of time, so 3.17.0 cannot warn about 
 pull request together with its migration-guide entry.
 
 - **Platforms.** Minimum macOS 26, iOS 26 and visionOS 26. MLX-backed modules move behind the default-on `MLX`
-  package trait; on iOS and visionOS the CPU path is the baseline.
+  package trait. MLX runs on macOS and iOS / iPadOS. visionOS has not been tested on a device and uses only the CPU path.
 - **Errors instead of crashes.** `precondition`s that public input can reach (`SparseMatrix`, `RoPEEmbedding`,
   `TransformerDecoder`, CSV parsing, `HNSWIndex`) become thrown errors, so these calls gain `try`.
 - **Value types.** `LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`,

@@ -54,6 +54,8 @@ func ui(_ update: @escaping @MainActor (Dashboard) -> Void) { Task { @MainActor 
     @Published var iterationMs: [Double] = []
     @Published var losses: [Double] = []
     @Published var iterations = 0
+    @Published var cpuMs: [Double] = []      // measurement A, one point per fit
+    @Published var gpuMs: [Double] = []
     let started = Date()
 
     func append(line: String) { lines.append(line); if lines.count > 200 { lines.removeFirst(lines.count - 200) } }
@@ -101,6 +103,7 @@ func measureA(sizes: [Int], p: Int = 32) async {
         for model in models {
             let auto = await HardwareRouter.shared.resolveDevice(for: model, sampleCount: n, featureCount: p, requestedDevice: .auto)
             var line = "A model=\(model) n=\(n) p=\(p) auto=\(auto)"
+            var pair: [ExecutionDevice: Double] = [:]
             for device in [ExecutionDevice.cpu, .gpu] {
                 // PCA's MLX path runs a full SVD (with the n×n U) on MLX's CPU stream; at 20,000 rows the GPU
                 // command buffer waiting on it hits iOS's GPU watchdog and MLX traps. Skip it there.
@@ -110,10 +113,12 @@ func measureA(sizes: [Int], p: Int = 32) async {
                 do {
                     for _ in 0..<repeats { times.append(try await fit(model, device, d.x, d.y)) }
                     times.sort()
+                    pair[device] = times[times.count / 2]
                     line += String(format: " %@_ms=%.1f", "\(device)", times[times.count / 2])
                 } catch { line += " \(device)_error=\(error)" }
             }
             log(line)
+            if let cpu = pair[.cpu], let gpu = pair[.gpu] { ui { $0.cpuMs.append(cpu); $0.gpuMs.append(gpu) } }
         }
     }
     ui { $0.phase = "A · done" }
@@ -329,6 +334,7 @@ struct LiveView: View {
     }
 
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
     /// Step times without the first two (Metal set-up and kernel compilation), so the warm-up spike
     /// does not flatten the chart.
@@ -373,6 +379,17 @@ struct LiveView: View {
             .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
     }
 
+    /// Measurement A: CPU and GPU time per fit (log10 ms) and the GPU's speed-up.
+    @ViewBuilder func fitCharts(height: CGFloat?) -> some View {
+        let logCPU = d.cpuMs.map { log10(max($0, 0.01)) }, logGPU = d.gpuMs.map { log10(max($0, 0.01)) }
+        SwiftSciChartView(title: "CPU (orange) vs GPU (blue), log10 ms",
+                          series: series(logCPU, "cpu", .orange) + series(logGPU, "gpu", .blue))
+            .padding(.top, 6)
+            .frame(maxWidth: .infinity, minHeight: 260, maxHeight: height ?? .infinity).clipped()
+            .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 10))
+        chart("GPU speed-up (×, above 1 = GPU faster)", zip(d.cpuMs, d.gpuMs).map { $0 / max($1, 0.001) }, .green, height: height)
+    }
+
     var noCharts: some View {
         Text("Charts appear once training starts.").font(.callout).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -381,25 +398,47 @@ struct LiveView: View {
     var logView: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Log").font(.subheadline.weight(.semibold))
-            ForEach(Array(d.lines.suffix(10).enumerated()), id: \.offset) { _, line in
+            ForEach(Array(d.lines.suffix(horizontalSizeClass == .regular ? 20 : 10).enumerated()), id: \.offset) { _, line in
                 Text(line).font(.caption2.monospaced()).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
 
     var body: some View {
-        if verticalSizeClass == .compact {
+        if horizontalSizeClass == .regular && verticalSizeClass == .regular {
+            // iPad, either orientation: numbers across the top, the two charts side by side, the log below.
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                metrics(columns: 5)
+                HStack(spacing: 14) {
+                    if !d.iterationMs.isEmpty {
+                        chart("Step time (ms)", steadyMs, .orange, height: nil)
+                        chart("Loss", d.losses, .blue, height: nil)
+                    } else if !d.cpuMs.isEmpty {
+                        fitCharts(height: nil)
+                    } else {
+                        noCharts
+                    }
+                }
+                .frame(minHeight: 280, maxHeight: .infinity)
+                ScrollView { logView.frame(maxWidth: .infinity, alignment: .leading) }
+                    .frame(minHeight: 160, maxHeight: 280)
+            }
+            .padding(20)
+        } else if verticalSizeClass == .compact {
             // Landscape: numbers and log, then the two charts, each at full height.
             HStack(alignment: .top, spacing: 12) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) { header; metrics(columns: 2); logView }
                 }
                 .frame(maxWidth: .infinity)
-                if d.iterationMs.isEmpty {
-                    noCharts
-                } else {
+                if !d.iterationMs.isEmpty {
                     chart("Step time (ms)", steadyMs, .orange, height: nil)
                     chart("Loss", d.losses, .blue, height: nil)
+                } else if !d.cpuMs.isEmpty {
+                    fitCharts(height: nil)
+                } else {
+                    noCharts
                 }
             }
             .padding(.horizontal)
@@ -410,11 +449,13 @@ struct LiveView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     header
                     metrics(columns: 3)
-                    if d.iterationMs.isEmpty {
-                        noCharts.frame(height: 60)
-                    } else {
+                    if !d.iterationMs.isEmpty {
                         chart("Step time (ms)", steadyMs, .orange)
                         chart("Loss", d.losses, .blue)
+                    } else if !d.cpuMs.isEmpty {
+                        fitCharts(height: 260)
+                    } else {
+                        noCharts.frame(height: 60)
                     }
                     logView
                 }

@@ -1,5 +1,5 @@
 // The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
-#if canImport(MLX)
+#if canImport(MLX) && os(macOS)
 import Foundation
 
 // First load occurs after workspace admission and metadata validation.

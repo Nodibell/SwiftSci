@@ -40,15 +40,16 @@ public actor HardwareRouter {
     ///   - sampleCount: Number of sample observations.
     ///   - featureCount: Number of feature dimensions.
     ///   - requestedDevice: Target hardware execution device (.cpu, .gpu, or .auto).
-    /// - Returns: Resolved execution hardware device target (`.cpu` or `.gpu`). Always `.cpu` when MLX is not linked.
+    /// - Returns: Resolved execution hardware device target (`.cpu` or `.gpu`). Always `.cpu` when MLX is not linked and on the simulator.
     public func resolveDevice(
         for algorithm: String,
         sampleCount: Int,
         featureCount: Int,
         requestedDevice: ExecutionDevice
     ) -> ExecutionDevice {
-        #if !canImport(MLX)
-        // Without MLX (the `MLX` trait off, or a platform where MLX is not linked yet) every model runs on the CPU.
+        #if !canImport(MLX) || targetEnvironment(simulator)
+        // Without MLX (the `MLX` trait off, or visionOS until a device test) every model runs on the CPU. So does
+        // the iOS simulator: MLX builds there but cannot create its Metal device and aborts on first use.
         return .cpu
         #else
         let device = autoRoute(for: algorithm, sampleCount: sampleCount, featureCount: featureCount,

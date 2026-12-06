@@ -10,7 +10,7 @@ It checks:
 
 ## Run
 
-Until #125 step 13 enables MLX on iOS, build from a branch whose `mlxCondition` includes `.iOS` (the Phase 1 spike branch did).
+MLX links on iOS since step 13, so any `release/4.0.0` checkout builds it.
 
 ```bash
 cd Benchmarks/DeviceSmoke && xcodegen generate

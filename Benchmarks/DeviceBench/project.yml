@@ -2,6 +2,6 @@
 name: BenchHost
 options: { bundleIdPrefix: dev.swiftsci.bench, deploymentTarget: { iOS: "26.0" } }
 packages: { SwiftSci: { path: "../.." } }
-settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", CODE_SIGN_STYLE: Automatic, INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES, INFOPLIST_KEY_UILaunchScreen_Generation: YES } }
+settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", CODE_SIGN_STYLE: Automatic, INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES, INFOPLIST_KEY_UILaunchScreen_Generation: YES, TARGETED_DEVICE_FAMILY: "1,2", INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight" } }
 targets:
   BenchHost: { type: application, platform: iOS, sources: [Bench], dependencies: [{package: SwiftSci, product: SwiftML}, {package: SwiftSci, product: SwiftCluster}, {package: SwiftSci, product: SwiftVision}, {package: SwiftSci, product: SwiftVisualization}, {package: SwiftSci, product: SwiftPreprocessing}] }

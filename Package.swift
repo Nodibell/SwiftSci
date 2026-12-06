@@ -10,8 +10,9 @@ let globalCSettings: [CSetting] = [
     .define("ACCELERATE_NEW_LAPACK")
 ]
 
-/// Where MLX is linked: macOS with the `MLX` trait on. iOS and visionOS join after the device smoke test (D2).
-let mlxCondition: TargetDependencyCondition? = .when(platforms: [.macOS], traits: ["MLX"])
+/// Where MLX is linked: macOS and iOS with the `MLX` trait on (decision D2: measured on an iPhone 15 Pro, step 13).
+/// visionOS joins after a device test. On the iOS simulator MLX cannot start; `HardwareRouter` routes to the CPU there.
+let mlxCondition: TargetDependencyCondition? = .when(platforms: [.macOS, .iOS], traits: ["MLX"])
 
 let package = Package(
     name: "SwiftSci",
@@ -41,9 +42,9 @@ let package = Package(
     ],
     // MLX (Apple Silicon GPU) is behind a default-on trait (4.0 decision D1). Disable it with
     // `traits: []` on the package dependency, or `--disable-default-traits` on the command line, for a CPU-only build.
-    // Until an on-device smoke test passes (decision D2), MLX links on macOS only; iOS and visionOS use the CPU path.
+    // MLX links on macOS and iOS (decision D2, step 13); visionOS uses the CPU path until a device test.
     traits: [
-        .trait(name: "MLX", description: "Apple Silicon GPU acceleration through mlx-swift (macOS)."),
+        .trait(name: "MLX", description: "Apple Silicon GPU acceleration through mlx-swift (macOS and iOS)."),
         .default(enabledTraits: ["MLX"]),
     ],
     dependencies: [

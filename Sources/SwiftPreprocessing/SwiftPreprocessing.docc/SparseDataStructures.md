@@ -52,7 +52,7 @@ let dense: [[Double]] = [
     [0.0, 2.0, 0.0],
     [0.0, 0.0, 3.0]
 ]
-let sparse = SparseMatrix(dense: dense, format: .csr)
+let sparse = try SparseMatrix(dense: dense, format: .csr)
 print("Sparsity: \(sparse.sparsity)") // ~ 0.667
 
 // 2. Accelerated matrix-vector product

@@ -22,10 +22,10 @@ struct GenerationStopTokenTests {
         }
     }
 
-    private func model(stops: Set<Int>, selected: Int = 2) -> TransformerDecoder {
+    private func model(stops: Set<Int>, selected: Int = 2) throws -> TransformerDecoder {
         let config = LLMConfig(vocabSize: 4, numLayers: 0, hiddenDim: 4, numHeads: 1,
             maxSeqLen: 16, eosTokenIDs: stops)
-        let model = TransformerDecoder(config: config, tokenizer: FixtureTokenizer(stop: selected))
+        let model = try TransformerDecoder(config: config, tokenizer: FixtureTokenizer(stop: selected))
         var head = Array(repeating: Float(0), count: 16)
         head[4] = 1
         head[selected * 4 + 1] = 1
@@ -52,7 +52,7 @@ struct GenerationStopTokenTests {
     @Test("Both streams suppress every configured stop token", arguments: [false, true])
     func stops(throwing: Bool) async throws {
         for selected in [2, 3] {
-            let model = model(stops: [2, 3], selected: selected)
+            let model = try model(stops: [2, 3], selected: selected)
             #expect(try await output(model, throwing: throwing) == "A")
             #expect(try await output(model, prompt: "immediate", throwing: throwing) == "")
             #expect(try await output(model, prompt: "stop in prompt", throwing: throwing) == "A")

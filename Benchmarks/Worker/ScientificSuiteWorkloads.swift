@@ -903,7 +903,7 @@ private func runSwiftLLMKVCacheAblation(_ req: ScientificSuiteRequest) throws ->
     numKVHeads: numHeads,
     maxSeqLen: max(64, promptLen + decodeSteps + 8),
     positionalEncoding: .rope(base: 10_000.0))
-  let decoder = TransformerDecoder(config: config, tokenizer: SuiteDummyTokenizer())
+  let decoder = try TransformerDecoder(config: config, tokenizer: SuiteDummyTokenizer())
 
   let promptTokens = (0..<promptLen).map { ($0 * 7 + 3) % vocabSize }
   let genTokens = (0..<decodeSteps).map { ($0 * 11 + 5) % vocabSize }

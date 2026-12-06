@@ -72,6 +72,14 @@ public enum SwiftMLError: Error, LocalizedError, Sendable, Equatable, CustomStri
     
     // MARK: - Cluster & MLX Errors
     case svdFailed(info: Int32)
+
+    // MARK: - Resource Limits
+    /// The input or model is larger than SwiftSci or the backend it calls can handle.
+    ///
+    /// `resource` says which limit was hit; `detail` names the operation and sizes. The request is
+    /// well-formed but too large: split the input, use a smaller model, or pick another backend.
+    /// Byte budgets that you set yourself report ``MemoryAdmissionError`` (SwiftPreprocessing) instead.
+    case resourceLimitExceeded(resource: ResourceLimit, detail: String)
     
     // MARK: - Backward Compatibility Aliases
     /// The fit not called.
@@ -191,6 +199,8 @@ public enum SwiftMLError: Error, LocalizedError, Sendable, Equatable, CustomStri
             return "The vocabulary is empty or invalid."
         case .svdFailed(let info):
             return "Singular Value Decomposition (SVD) failed with LAPACK info code: \(info)."
+        case .resourceLimitExceeded(let resource, let detail):
+            return "\(resource.description) limit exceeded: \(detail)"
         }
     }
 }
@@ -205,4 +215,25 @@ public typealias StatsError = SwiftMLError
 /// Represents cluster error.
 public typealias ClusterError = SwiftMLError
 
+// MARK: - Resource limits
 
+/// The kind of limit reported by ``SwiftMLError/resourceLimitExceeded(resource:detail:)``.
+public enum ResourceLimit: String, Sendable, Equatable, Codable, CustomStringConvertible {
+    /// The input has more elements, rows or bytes than can be addressed (for example, `rows × columns`
+    /// overflows `Int`).
+    case inputSize
+    /// A model or checkpoint declares more parameters than can be addressed.
+    case modelSize
+    /// A numerical backend (LAPACK, BLAS, Metal) cannot take a problem this large, usually because its
+    /// sizes or workspace are 32-bit.
+    case backendWorkspace
+
+    /// A short name for messages.
+    public var description: String {
+        switch self {
+        case .inputSize: return "Input size"
+        case .modelSize: return "Model size"
+        case .backendWorkspace: return "Backend workspace"
+        }
+    }
+}

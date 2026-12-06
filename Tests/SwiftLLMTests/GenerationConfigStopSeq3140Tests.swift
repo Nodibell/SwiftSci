@@ -166,7 +166,7 @@ struct GenerationConfigStopSeq3140Tests {
         eosTokenIDs: Set<Int> = [],
         architecture: DecoderArchitecture = .llama,
         promptTokens: [Int] = [0]
-    ) -> TransformerDecoder {
+    ) throws -> TransformerDecoder {
         let vocab = pieces.count
         var config = LLMConfig(
             vocabSize: vocab,
@@ -177,7 +177,7 @@ struct GenerationConfigStopSeq3140Tests {
             eosTokenIDs: eosTokenIDs
         )
         config.architecture = architecture
-        let model = TransformerDecoder(
+        let model = try TransformerDecoder(
             config: config,
             tokenizer: PieceTokenizer(pieces: pieces, promptTokens: promptTokens)
         )
@@ -218,7 +218,7 @@ struct GenerationConfigStopSeq3140Tests {
     func testStopSequenceSplitAcrossTokens() async throws {
         // Generated sequence: "Hello" -> "\nObs" -> "erv" -> "ation:" -> " ignored"
         let pieces = ["<prompt>", "Hello", "\nObs", "erv", "ation:", " ignored"]
-        let model = makeLinearChainModel(pieces: pieces)
+        let model = try makeLinearChainModel(pieces: pieces)
         let options = LLMOptions(
             sampling: .greedy,
             maxTokens: 10,
@@ -241,7 +241,7 @@ struct GenerationConfigStopSeq3140Tests {
     func testStopSequenceInlinePrefixAndEarliest() async throws {
         // Single token contains both prefix and stop sequence; earliest stop wins
         let pieces = ["<prompt>", "Answer=42<end>trailing", "more"]
-        let model = makeLinearChainModel(pieces: pieces)
+        let model = try makeLinearChainModel(pieces: pieces)
         let options = LLMOptions(
             sampling: .greedy,
             maxTokens: 5,
@@ -258,14 +258,14 @@ struct GenerationConfigStopSeq3140Tests {
     func testStopSequencesFlushOnEOSAndLength() async throws {
         // Case 1: maxTokens reached without matching stop sequence
         let pieces = ["<prompt>", "Hi", "!", "!!", "extra"]
-        let modelLen = makeLinearChainModel(pieces: pieces)
+        let modelLen = try makeLinearChainModel(pieces: pieces)
         let optsLen = LLMOptions(sampling: .greedy, maxTokens: 3, stopSequences: ["<|eot_id|>"])
         let lenResult = try await collectDetails(modelLen, options: optsLen)
         #expect(lenResult.text == "Hi!!!")
         #expect(lenResult.info.stopReason == .length(.maxTokens))
 
         // Case 2: EOS reached before holdback buffer fills
-        let modelEOS = makeLinearChainModel(pieces: ["<prompt>", "Hi", "<eos>", "after"], eosTokenIDs: [2])
+        let modelEOS = try makeLinearChainModel(pieces: ["<prompt>", "Hi", "<eos>", "after"], eosTokenIDs: [2])
         let optsEOS = LLMOptions(sampling: .greedy, maxTokens: 5, stopSequences: ["<|eot_id|>"])
         let eosResult = try await collectDetails(modelEOS, options: optsEOS)
         #expect(eosResult.text == "Hi")
@@ -275,7 +275,7 @@ struct GenerationConfigStopSeq3140Tests {
 
     @Test("LLMOptions.stopTokenIDs stops generation cleanly without emitting the stop token")
     func testOptionsStopTokenIDs() async throws {
-        let model = makeLinearChainModel(pieces: ["<prompt>", "One", "Two", "<stop>", "Three"])
+        let model = try makeLinearChainModel(pieces: ["<prompt>", "One", "Two", "<stop>", "Three"])
         let options = LLMOptions(sampling: .greedy, maxTokens: 6, stopTokenIDs: [3])
 
         let detailed = try await collectDetails(model, options: options)
@@ -301,7 +301,7 @@ struct GenerationConfigStopSeq3140Tests {
         let spTokenizer = try makeGemma4SentencePieceTokenizer()
         var cfg = LLMConfig(vocabSize: 300, numLayers: 0, hiddenDim: 300, numHeads: 1, maxSeqLen: 64)
         cfg.architecture = .gemma4
-        let model = TransformerDecoder(config: cfg, tokenizer: spTokenizer)
+        let model = try TransformerDecoder(config: cfg, tokenizer: spTokenizer)
 
         // Token 271 is "<turn|>" in makeGemma4SentencePieceTokenizer; make token chain emit "h", "i", "<turn|>"
         let vocab = 300

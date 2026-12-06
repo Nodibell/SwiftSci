@@ -13,7 +13,7 @@ package struct IndexedNumericBatch: Sendable {
             throw SwiftMLError.invalidParameter("Indexed selection is out of bounds")
         }
         let (_, overflow) = positions.count.multipliedReportingOverflow(by: source.columnCount)
-        guard !overflow else { throw SwiftMLError.invalidParameter("Indexed element count overflow") }
+        guard !overflow else { throw SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "Indexed element count overflows Int") }
         self.source = source
         sourcePositions = positions
     }

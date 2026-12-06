@@ -36,14 +36,14 @@ struct TransformerDecoderTests {
     ]
     
     @Test("Batched GPU RoPE cached logits match full execution", arguments: [1, 2, 3])
-    func batchedRotaryCache(batch: Int) {
+    func batchedRotaryCache(batch: Int) throws {
         registerCmlxBundle()
-        Device.withDefaultDevice(.gpu) {
+        try Device.withDefaultDevice(.gpu) {
             let tokenizer = BPETokenizer(vocab: vocab, merges: merges)
             let config = LLMConfig(vocabSize: vocab.count, numLayers: 1, hiddenDim: 8,
                 numHeads: 2, intermediateSize: 6, maxSeqLen: 8,
                 positionalEncoding: .rope(base: 10_000))
-            let decoder = TransformerDecoder(config: config, tokenizer: tokenizer)
+            let decoder = try TransformerDecoder(config: config, tokenizer: tokenizer)
             let fixed = decoder.parameters().flattened().map { name, tensor in
                 let values: [Float] = (0..<tensor.size).map { index in
                     let numerator: Int = (index * 7 + 3) % 17 - 8
@@ -73,7 +73,7 @@ struct TransformerDecoderTests {
     func publicAttentionWeights() throws {
         registerCmlxBundle()
         let tokenizer = BPETokenizer(vocab: vocab, merges: merges)
-        let decoder = TransformerDecoder(vocabSize: vocab.count, tokenizer: tokenizer,
+        let decoder = try TransformerDecoder(vocabSize: vocab.count, tokenizer: tokenizer,
             dimensions: 8, numHeads: 2, maxSeqLen: 8)
         let names = [("q_proj", "query_proj"), ("k_proj", "key_proj"),
                      ("v_proj", "value_proj"), ("o_proj", "out_proj")]
@@ -100,7 +100,7 @@ struct TransformerDecoderTests {
         registerCmlxBundle()
         
         let tokenizer = BPETokenizer(vocab: vocab, merges: merges)
-        let decoder = TransformerDecoder(vocabSize: vocab.count, tokenizer: tokenizer, dimensions: 16, numHeads: 2, maxSeqLen: 32)
+        let decoder = try TransformerDecoder(vocabSize: vocab.count, tokenizer: tokenizer, dimensions: 16, numHeads: 2, maxSeqLen: 32)
         
         let input = MLXArray([1, 2, 3, 4]) // shape [4]
         let logits = decoder(input)
@@ -114,7 +114,7 @@ struct TransformerDecoderTests {
         registerCmlxBundle()
         
         let tokenizer = BPETokenizer(vocab: vocab, merges: merges)
-        let decoder = TransformerDecoder(vocabSize: vocab.count, tokenizer: tokenizer, dimensions: 16, numHeads: 2, maxSeqLen: 32)
+        let decoder = try TransformerDecoder(vocabSize: vocab.count, tokenizer: tokenizer, dimensions: 16, numHeads: 2, maxSeqLen: 32)
         
         let options = LLMOptions(temperature: 0.0, maxTokens: 5)
         let stream = try await decoder.generate(prompt: "hello", options: options)
@@ -143,7 +143,7 @@ struct TransformerDecoderTests {
             maxSeqLen: 32,
             positionalEncoding: .rope(base: 10_000.0)
         )
-        let decoder = TransformerDecoder(config: config, tokenizer: tokenizer)
+        let decoder = try TransformerDecoder(config: config, tokenizer: tokenizer)
 
         let tokens: [Int] = [1, 3, 5, 2, 4]
         let fullInput = MLXArray(tokens).expandedDimensions(axis: 0)
@@ -204,7 +204,7 @@ struct TransformerDecoderTests {
             maxSeqLen: 32,
             positionalEncoding: .learned
         )
-        let decoder = TransformerDecoder(config: config, tokenizer: tokenizer)
+        let decoder = try TransformerDecoder(config: config, tokenizer: tokenizer)
 
         let tokens: [Int] = [1, 3, 5, 2, 4]
         let fullInput = MLXArray(tokens).expandedDimensions(axis: 0)
@@ -254,7 +254,7 @@ struct TransformerDecoderTests {
             maxSeqLen: 32,
             positionalEncoding: .rope(base: 10_000.0)
         )
-        let decoder = TransformerDecoder(config: config, tokenizer: tokenizer)
+        let decoder = try TransformerDecoder(config: config, tokenizer: tokenizer)
 
         let input = MLXArray([1, 4, 2, 7]).expandedDimensions(axis: 0)
 

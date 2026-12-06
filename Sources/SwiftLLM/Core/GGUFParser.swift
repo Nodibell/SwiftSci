@@ -167,7 +167,7 @@ public enum GGUFParser {
             for dim in info.shape {
                 let (product, overflow) = elementCount.multipliedReportingOverflow(by: dim)
                 guard !overflow, product <= Int.max / 8 else {
-                    throw SwiftMLError.invalidInput("GGUF tensor '\(info.name)' element count overflows")
+                    throw SwiftMLError.resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor '\(info.name)' element count overflows Int")
                 }
                 elementCount = product
             }

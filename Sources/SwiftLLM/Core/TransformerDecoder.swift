@@ -10,12 +10,12 @@ extension LLMConfig {
         switch architecture {
         case .gemma3:
             if isSlidingLayer(at: layerIndex) {
-                return RoPEEmbedding(dimensions: dims, base: gemma3LocalRopeTheta)
+                return RoPEEmbedding(validatedDimensions: dims, base: gemma3LocalRopeTheta)
             } else {
-                return RoPEEmbedding(dimensions: dims, base: gemma3GlobalRopeTheta, scale: gemma3GlobalRopeScale)
+                return RoPEEmbedding(validatedDimensions: dims, base: gemma3GlobalRopeTheta, scale: gemma3GlobalRopeScale)
             }
         case .gemma4:
-            guard let g4 = gemma4 else { return RoPEEmbedding(dimensions: dims, base: 10_000) }
+            guard let g4 = gemma4 else { return RoPEEmbedding(validatedDimensions: dims, base: 10_000) }
             let params = isSlidingLayer(at: layerIndex) ? g4.slidingRoPE : g4.fullRoPE
             if params.ropeType == "proportional" {
                 let rawRotated = Int((Float(dims) * params.partialRotaryFactor).rounded())
@@ -27,13 +27,13 @@ extension LLMConfig {
                     scale: params.scale
                 )
             }
-            return RoPEEmbedding(dimensions: dims, base: params.ropeTheta, scale: params.scale)
+            return RoPEEmbedding(validatedDimensions: dims, base: params.ropeTheta, scale: params.scale)
         case .llama, .mistral, .gemma2:
             switch positionalEncoding {
             case .rope(let base):
-                return RoPEEmbedding(dimensions: dims, base: base, scale: linearRoPEScale ?? 1.0)
+                return RoPEEmbedding(validatedDimensions: dims, base: base, scale: linearRoPEScale ?? 1.0)
             case .llama3RoPE(let base, let scaling):
-                return RoPEEmbedding(dimensions: dims, base: base, scaling: scaling)
+                return RoPEEmbedding(validatedDimensions: dims, base: base, scaling: scaling)
             case .learned:
                 return nil
             }
@@ -384,7 +384,7 @@ public final class TransformerBlock: Module, UnaryLayer {
 /// ## Loading weights
 /// ```swift
 /// let config = LLMConfig.llama1B
-/// let decoder = TransformerDecoder(config: config, tokenizer: myTokenizer)
+/// let decoder = try TransformerDecoder(config: config, tokenizer: myTokenizer)
 /// let loader  = YOLOWeightLoader(weights: SafeTensorsParser.parse(url: modelURL))
 /// try decoder.loadWeights(loader)
 /// ```
@@ -447,8 +447,9 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     /// - Parameters:
     ///   - config: Model architecture configuration.
     ///   - tokenizer: Tokenizer for text ↔ token-ID conversion.
-    public init(config: LLMConfig, tokenizer: any Tokenizer) {
-        _ = config.validatedKVHeadCount()
+    /// - Throws: `SwiftMLError.invalidParameter` when ``LLMConfig/validate()`` rejects `config`.
+    public init(config: LLMConfig, tokenizer: any Tokenizer) throws {
+        try config.validate()
         self.config    = config
         self.tokenizer = tokenizer
 
@@ -473,14 +474,15 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         super.init()
     }
 
-    /// Convenience initializer for backwards compatibility.
+    /// Creates a small two-layer decoder for experiments and tests.
+    /// - Throws: `SwiftMLError.invalidParameter` when `dimensions` is not divisible by `numHeads`.
     public convenience init(
         vocabSize: Int,
         tokenizer: any Tokenizer,
         dimensions: Int = 128,
         numHeads: Int = 4,
         maxSeqLen: Int = 256
-    ) {
+    ) throws {
         let config = LLMConfig(
             vocabSize: vocabSize,
             numLayers: 2,
@@ -488,7 +490,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
             numHeads: numHeads,
             maxSeqLen: maxSeqLen
         )
-        self.init(config: config, tokenizer: tokenizer)
+        try self.init(config: config, tokenizer: tokenizer)
     }
 
     // MARK: - Forward pass

@@ -158,7 +158,7 @@ public actor LogisticRegression: ClassifierEstimator {
         }
         guard features.count <= Int32.max, features.width <= Int32.max,
               !features.count.multipliedReportingOverflow(by: features.width).overflow else {
-            throw SwiftMLError.invalidParameter("Logistic dimensions exceed the solver capacity")
+            throw SwiftMLError.resourceLimitExceeded(resource: .backendWorkspace, detail: "Logistic regression dimensions exceed the solver limits")
         }
         try Task.checkCancellation()
         let device = await HardwareRouter.shared.resolveDevice(

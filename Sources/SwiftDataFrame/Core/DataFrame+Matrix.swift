@@ -91,7 +91,7 @@ extension DataFrame {
                 rowCount: count, order: order, sourceRows: nil)
         }
         let (elements, overflow) = count.multipliedReportingOverflow(by: selected.count)
-        guard !overflow else { throw SwiftMLError.invalidParameter("Matrix element count overflows Int") }
+        guard !overflow else { throw SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "Matrix element count overflows Int") }
         var values = [Double](repeating: 0, count: elements)
         // Row indices and total capacity are validated before the scoped write borrow.
         try values.withUnsafeMutableBufferPointer { output in

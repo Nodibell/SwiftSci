@@ -157,7 +157,7 @@ extension DataFrame {
         // Integer multiplication overflow protection
         let (totalMeltRows, overflow) = numRows.multipliedReportingOverflow(by: targetValueVars.count)
         guard !overflow else {
-            throw SwiftMLError.invalidParameter("Melt row count overflows Int")
+            throw SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "Melt row count overflows Int")
         }
         guard totalMeltRows > 0 else { return DataFrame.empty }
 

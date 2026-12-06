@@ -15,7 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `YOLOXModel.loadPretrainedWeights(_:)` starts from COCO weights and skips class predictions of another size. `saveWeights(to:)` writes SafeTensors in the official state-dict layout.
   - Augmentation runs on the CPU one batch ahead of the GPU.
   - `YOLOXOptimizer` and `YOLOXModelEMA` now update each parameter with one compiled kernel.
-  - Fine-tuned from COCO weights on 2,000 car images (Nano, 10 epochs at 224 px, batch 16, release build, M4 Pro), it matches PyTorch YOLOX on MPS with the same recipe: mAP50 0.557 against 0.552 and mAP50:95 0.333 against 0.335, scored by the same evaluator; 146 s against 160 s (0.12 s against 0.13 s per step), with 2.6 GB peak memory against 7.6 GB. Debug builds are about 4 times slower, because SimOTA's label assignment runs on the CPU. `scripts/yolox/finetune_reference.py` and the opt-in `SWIFTSCI_YOLOX_FINETUNE` test repeat the comparison.
+  - `bufferCacheLimit` (default 4 GiB) bounds MLX's buffer cache during training and restores the previous limit afterwards. Multiscale sizes otherwise fill the cache with buffers that rarely fit again.
+  - Compared with PyTorch YOLOX on MPS with the same recipe (Nano from COCO weights, 2,000 training images, 5 epochs, batch 16, seeds 0–2, release build, M4 Pro), scored by the same evaluator:
+    - cars at 416 px with multiscale: mAP50 0.630 ± 0.001 against 0.616 ± 0.012, mAP50:95 0.409 against 0.397; training takes 260 s against 149 s, so Swift is about 1.75 times slower at these sizes;
+    - 9 facial expressions at 224 px: mAP50 0.282 ± 0.006 against 0.272 ± 0.006; 57 s against 80 s.
+  - Debug builds are about 4 times slower, because SimOTA's label assignment runs on the CPU. `scripts/yolox/finetune_reference.py` and the opt-in `SWIFTSCI_YOLOX_FINETUNE` test repeat the comparison.
 - **YOLOX optimization and augmentation (YOLOX plan, X7a)**: the parts of YOLOX's training recipe around the loss.
   - `YOLOXLearningRateSchedule` is YOLOX's `yoloxwarmcos` schedule: a quadratic warm-up, a cosine decay, and a constant minimum for the final epochs. `baseRate(batchSize:)` gives YOLOX's `0.01 × batch / 64`.
   - `YOLOXOptimizer` is SGD with Nesterov momentum and YOLOX's three parameter groups: weight decay applies to convolution weights only, not to BatchNorm weights or biases.

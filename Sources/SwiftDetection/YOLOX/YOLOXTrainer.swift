@@ -62,6 +62,12 @@ public struct YOLOXTrainingConfiguration: Sendable, Equatable {
     public var shear = 2.0
     /// Seed for shuffling, augmentation and multiscale sizes.
     public var seed: UInt64 = 0
+    /// Most bytes MLX keeps in its buffer cache while training; the previous limit is restored
+    /// afterwards. Multiscale sizes leave buffers that rarely fit again: an unbounded cache grows
+    /// to many gigabytes and slows the step, while clearing it every step costs time in the
+    /// kernel. 4 GiB is about 12% faster than clearing at 416 px with multiscale. `nil` keeps
+    /// MLX's limit.
+    public var bufferCacheLimit: Int? = 4 << 30
 
     /// YOLOX's defaults for YOLOX-S and larger.
     public init() {}
@@ -437,6 +443,9 @@ public final class YOLOXTrainer: @unchecked Sendable {
             throw VisionError.invalidInput("YOLOXTrainer: no training sample has a box.")
         }
         stopLock.withLock { stopRequested = false }
+        let previousCacheLimit = Memory.cacheLimit
+        if let limit = c.bufferCacheLimit { Memory.cacheLimit = limit }
+        defer { if c.bufferCacheLimit != nil { Memory.cacheLimit = previousCacheLimit } }
         let iterationsPerEpoch = (dataset.count + c.batchSize - 1) / c.batchSize
         let schedule = YOLOXLearningRateSchedule(
             baseRate: c.learningRatePerImage * Double(c.batchSize), iterationsPerEpoch: iterationsPerEpoch,
@@ -528,9 +537,6 @@ public final class YOLOXTrainer: @unchecked Sendable {
                 optimizer.update(model: model, gradients: gradients, evaluate: false)
                 ema?.update(from: model, evaluate: false)
                 eval(values, model, optimizer.state, ema.map { Array($0.parameters.values) } ?? [])
-                // Multiscale sizes and SimOTA's varying shapes fill MLX's buffer cache with
-                // buffers that rarely fit again; a large cache halves the step speed.
-                Memory.clearCache()
                 let losses = values.map { $0.item(Float.self) }
                 progress?(YOLOXTrainingProgress(
                     epoch: epoch + 1, iteration: inner + 1, iterationsPerEpoch: iterationsPerEpoch,

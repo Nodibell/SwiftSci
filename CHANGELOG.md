@@ -10,6 +10,7 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Breaking
 
+- **`ChartType` gains six new cases (`SwiftVisualization`, Phase 3, item 6)**: adding `.area`, `.boxPlot`, `.radar`, `.donut`, `.cartesian`, and `.polar` breaks exhaustive `switch` statements over `ChartType`.
 - **Typed errors instead of crashes and resource-limit errors (Phase 3, item 2)**: preconditions reachable by public input now throw typed errors, and overflow and backend-limit guards report a dedicated `SwiftMLError` case.
   - **New throwing initializers**:
     - `SparseMatrix`: `init(rowCount:colCount:values:colIndices:rowPointers:)`, `init(rowCount:colCount:format:values:innerIndices:outerPointers:)`, and `init(dense:format:tolerance:)` are now `throws` (`SwiftMLError.invalidInput` for malformed sparse components; `SwiftMLError.dimensionMismatch` for ragged dense rows).
@@ -24,6 +25,12 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Added
 
+- **Adaptive `SwiftVisualization` views, math planes, colormaps, and SpriteKit backend (Phase 3, item 6)**:
+  - **Adaptive `SwiftSciChartView`**: responds to SwiftUI size classes and Dynamic Type, wraps multi-series legends via `ChartLegendFlowLayout`, renders uncertainty bands (`ChartSeries` `lowerBound` / `upperBound`), applies LTTB live decimation (`ChartDecimator.downsampleLTTB` via `ChartOptions.maxRenderedPoints`), provides interactive crosshair/inspection readouts, and renders offscreen PNG bytes with `SwiftSciChartView.renderPNGData`.
+  - **Six new chart types and math sampling**: `.area`, `.boxPlot` (with `ChartBoxPlotStats` / `ChartLayoutEngine.computeBoxPlotStats`), `.radar`, `.donut`, `.cartesian` (origin axes with arrowheads and `ChartOptions.equalAspect`), and `.polar` (circular grid with `ChartPolarAngleUnit` `.radians` / `.degrees`), backed by `ChartMathSampler` (`sampleFunction`, `sampleParametric`, `samplePolar`) and `ChartSeries.function(...)`, `.parametric(...)`, and `.polar(...)`.
+  - **Perceptual colormaps and themes**: CC0 `ChartColormap` (`.viridis`, `.plasma`, `.inferno`, `.cividis`, `.blues`, `.seriesColor`), `ChartTheme` (`.scientific`, `.vibrant`), and `ChartRGBA`.
+  - **Hybrid rendering backend**: `ChartRenderer` (`.automatic`, `.canvas`, `.spriteKit`) with GPU-batched `SpriteKitChartView` for dense scatter plots (`>= 500` points under `.automatic`) and automatic `Canvas` fallback on visionOS.
+  - **Offline SVG export**: pure-Swift `ChartExporter.renderSVG` with `ChartSVGOptions`, light/dark `prefers-color-scheme` CSS, uncertainty polygons, and `ChartColormap` heatmaps.
 - **MLX on iOS (step 13, decision D2)**: with the `MLX` trait on (the default), iOS apps link mlx-swift and get GPU training and inference: `LinearRegression`, `LogisticRegression`, `LinearSVC`, `KMeans`, `PCA` through `HardwareRouter`, and YOLOX, YOLOv8/11, `TransformerDecoder`, `UNetSegmentationModel` and `CLIPProjector`. This covers iPadOS. Measured on an iPhone 15 Pro and an iPad Pro 11″ (M2): YOLOX-Nano trains at 167 / 127 ms per batch of 8 at 224 px and 699 / 409 ms at 416 px; sustained training slowed by 13% (iPhone, 10 minutes) and 18% (iPad, 3 minutes) from heat (`Documentation/Design/4.0-Spike.md` §2b, §2c). Apps that want the CPU path only set `traits: []` on the package dependency.
   - The iOS simulator builds with MLX but MLX cannot create its Metal device there and aborts on first use. `HardwareRouter` resolves every request to `.cpu` on the simulator; types that always run on MLX (YOLOX, YOLOv8/11, `TransformerDecoder`, `UNetSegmentationModel`, `CLIPProjector`) need a device.
   - visionOS: not tested on a device (none available). It builds for visionOS and the visionOS simulator in CI, but MLX is not linked there and every route runs on the CPU. Types that always run on MLX are unavailable on visionOS.

@@ -68,6 +68,15 @@ guards use a dedicated `SwiftMLError` case.
 The remaining preconditions in `SystemsCSVParser` and `CSVEagerReader` are internal invariants that public input
 cannot reach, because public entry points validate `maxRows` and `chunkSize` before calling them.
 
+## Adaptive `SwiftVisualization`
+
+`ChartType` adds `.area`, `.boxPlot`, `.radar`, `.donut`, `.cartesian`, and `.polar`, so exhaustive `switch` statements
+over `ChartType` must handle the six new cases. `SwiftSciChartView` adapts to size classes and Dynamic Type, supports
+uncertainty bands (`lowerBound` / `upperBound`), LTTB decimation (`ChartDecimator` / `ChartOptions.maxRenderedPoints`),
+`ChartMathSampler` (`ChartSeries.function` / `.parametric` / `.polar`), CC0 `ChartColormap` and `ChartTheme` styling,
+`ChartRenderer` / `SpriteKitChartView` (with `Canvas` fallback on visionOS), `renderPNGData`, and offline
+`ChartExporter.renderSVG`.
+
 ## Still to come
 
 Later 4.0 pull requests add their entries here: value-type encoders, extensible option types, `throws` on calls that

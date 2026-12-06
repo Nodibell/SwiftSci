@@ -1,17 +1,20 @@
 # ``SwiftVisualization``
 
-Interactive SwiftUI charts and Plotly HTML chart exporters.
+Adaptive SwiftUI/SpriteKit native charts, perceptual colormaps, self-contained SVG/PNG rendering, and Plotly HTML chart exporters.
 
 ## Overview
 
-`SwiftVisualization` renders native SwiftUI charts (`SwiftSciChartView`) and generates interactive Plotly HTML diagnostic charts (`ChartExporter`). The HTML documents inline their data but load Plotly.js from `cdn.plot.ly`, so viewing them needs network access.
+`SwiftVisualization` provides native cross-platform charting (`SwiftSciChartView`), pure-Swift layout, box-plot statistics, and LTTB decimation (`ChartLayoutEngine`, `ChartDecimator`), perceptual CC0 colormaps and themes (`ChartColormap`, `ChartTheme`), zero-dependency SVG/PNG export (`ChartExporter.renderSVG`, `SwiftSciChartView.renderPNGData`), and interactive Plotly HTML diagnostic charts (`ChartExporter`). The Plotly HTML documents inline their data and load Plotly.js from `cdn.plot.ly`, while `renderSVG` and `SwiftSciChartView` work completely offline.
 
 ### Key Capabilities
 
-- **Correlation Heatmaps**: Interactive correlation matrix heatmaps exported directly from `DataFrame`.
-- **Evaluation Visuals**: `ChartExporter.plotROCCurve` (with AUC in the title), `plotConfusionMatrix`, and `plotClassDistribution`.
-- **Feature Diagnostics**: `ChartExporter.plotFeatureImportances` bar charts and `plotBoxPlot`.
-- **Native Charts**: `SwiftSciChartView` draws line, bar, scatter, histogram and heatmap charts with SwiftUI `Canvas`.
+- **Eleven Chart Types**: `SwiftSciChartView` and `ChartExporter.renderSVG` support `.line`, `.area`, `.bar`, `.scatter`, `.histogram`, `.heatmap`, `.boxPlot`, `.radar`, `.donut`, `.cartesian` (origin axes with arrowheads and optional `equalAspect`), and `.polar` (circular `(theta, r)` grid with `ChartPolarAngleUnit`) with responsive padding, nice-number ticks, interactive inspection readouts, VoiceOver summaries, and optional uncertainty bands (`lowerBound` / `upperBound`).
+- **Mathematical Function Sampling (`ChartMathSampler`)**: Sample scalar functions `y = f(x)` (with `asymptoteThreshold` break detection), 2D parametric curves `(x(t), y(t))`, and polar curves `r = f(theta)` via `ChartMathSampler` or `ChartSeries.function` / `.parametric` / `.polar`.
+- **Perceptual Colormaps & Themes**: Colorblind-friendly CC0 LUTs (`ChartColormap.viridis`, `.plasma`, `.inferno`, `.cividis`, `.blues`, `.seriesColor`) with automatic luminance-contrasting cell annotations (`showCellValues`) and accessible multi-series palettes (`ChartTheme.default`, `.scientific`, `.vibrant`).
+- **Dual Native Backends (`ChartRenderer`)**: Choose `.automatic`, `.canvas` (SwiftUI `Canvas`), or `.spriteKit` (`SpriteKitChartView` with GPU-batched sprite nodes and pinch/pan/double-tap camera controls; automatically falls back to `Canvas` on visionOS).
+- **Live LTTB Decimation**: Configure `ChartOptions(maxRenderedPoints:)` to downsample dense line, area, and scatter series via `ChartDecimator.downsampleLTTB` without mutating source arrays.
+- **Offline Vector & Raster Export**: Generate self-contained light/dark SVG documents with `ChartExporter.renderSVG` or offscreen PNG bytes with `SwiftSciChartView.renderPNGData`.
+- **Correlation Heatmaps & Evaluation Visuals**: `ChartExporter.plotCorrelationHeatmap(df:)`, `plotROCCurve` (with AUC in the title), `plotConfusionMatrix`, `plotClassDistribution`, `plotFeatureImportances`, and `plotBoxPlot`.
 
 ### Example Usage
 
@@ -23,6 +26,20 @@ let df = try DataFrame(columns: [
     TypedColumn<Double>(name: "profit", values: [2, 2.5, 3.4, 4.1])
 ])
 let html = try ChartExporter.plotCorrelationHeatmap(df: df)
+
+let svg = ChartExporter.renderSVG(
+    title: "Revenue Trend",
+    type: .area,
+    series: [
+        ChartSeriesData(
+            name: "Revenue",
+            x: [1, 2, 3, 4],
+            y: [10, 12, 15, 18],
+            lowerBound: [9, 11, 13.5, 16],
+            upperBound: [11, 13, 16.5, 20]
+        )
+    ]
+)
 ```
 
 ## Topics

@@ -77,8 +77,31 @@ uncertainty bands (`lowerBound` / `upperBound`), LTTB decimation (`ChartDecimato
 `ChartRenderer` / `SpriteKitChartView` (with `Canvas` fallback on visionOS), `renderPNGData`, and offline
 `ChartExporter.renderSVG`.
 
+## Value types for transformers and models
+
+Nine types that were previously `@unchecked Sendable` reference classes without synchronization (`LabelEncoder`,
+`OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`, `PlattScaling`, `IsotonicRegression`,
+`CoxProportionalHazards`, and `KDTree`) are now `Sendable` value-type `struct`s. For the types with `fit` / `fitTransform`
+(`LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `PlattScaling`, `IsotonicRegression`, and
+`CoxProportionalHazards`), those methods are `mutating`, so bindings must use `var` rather than `let`, and assigning
+or passing an instance produces an independent copy:
+
+```swift
+// 3.x
+let encoder = OneHotEncoder()
+try encoder.fit(categories)
+let alias = encoder // shared reference
+
+// 4.0
+var encoder = OneHotEncoder()
+try encoder.fit(categories)
+var copy = encoder // independent copy
+```
+
+`HashingVectorizer` and `KDTree` are immutable after initialization and gain `Sendable` value semantics directly.
+
 ## Still to come
 
-Later 4.0 pull requests add their entries here: value-type encoders, extensible option types, `throws` on calls that
+Later 4.0 pull requests add their entries here: extensible option types, `throws` on calls that
 hid failures, one model lifecycle and security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists
 them in advance.

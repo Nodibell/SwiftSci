@@ -10,6 +10,7 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Breaking
 
+- **Value-type transformers, encoders, models, and `KDTree` (`A-038`, Phase 3, item 3)**: converted 9 unlocked `@unchecked Sendable` classes (`LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`, `PlattScaling`, `IsotonicRegression`, `CoxProportionalHazards`, and `KDTree`) to `struct: Sendable` value types. Mutating `fit` / `fitTransform` methods are now `mutating`, requiring `var` instead of `let` for mutating callers and giving copies independent value semantics. Audited all 50 remaining `@unchecked Sendable` declarations in `Sources/` and documented each with a `// SAFETY:` comment.
 - **`ChartType` gains six new cases (`SwiftVisualization`, Phase 3, item 6)**: adding `.area`, `.boxPlot`, `.radar`, `.donut`, `.cartesian`, and `.polar` breaks exhaustive `switch` statements over `ChartType`.
 - **Typed errors instead of crashes and resource-limit errors (Phase 3, item 2)**: preconditions reachable by public input now throw typed errors, and overflow and backend-limit guards report a dedicated `SwiftMLError` case.
   - **New throwing initializers**:

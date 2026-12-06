@@ -1,7 +1,7 @@
 import Foundation
 
 /// Encodes categorical values into integer labels [0, C-1].
-public final class LabelEncoder: @unchecked Sendable {
+public struct LabelEncoder: Sendable {
     /// The classes.
     public private(set) var classes: [String] = []
     
@@ -11,7 +11,7 @@ public final class LabelEncoder: @unchecked Sendable {
     /// Fits the LabelEncoder on the input categories.
     /// - Parameters:
     ///   - categories: Discrete category levels or categorical column names.
-    public func fit(_ categories: [String]) {
+    public mutating func fit(_ categories: [String]) {
         let uniqueSorted = Array(Set(categories)).sorted()
         self.classes = uniqueSorted
     }
@@ -85,7 +85,7 @@ public final class LabelEncoder: @unchecked Sendable {
     ///   - categories: Discrete category levels or categorical column names.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
     /// - Returns: Array of computed integer labels or indices.
-    public func fitTransform(_ categories: [String]) throws -> [Int] {
+    public mutating func fitTransform(_ categories: [String]) throws -> [Int] {
         fit(categories)
         return try transform(categories)
     }

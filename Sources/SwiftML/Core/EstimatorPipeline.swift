@@ -3,6 +3,7 @@ import Foundation
 
 /// Chains preprocessing with a classification estimator. Fits exclude predictions and
 /// other fits. Changing configuration after fitting requires another successful fit.
+// SAFETY: All mutable state (transformers, fit/prediction counters) is synchronized by lock (NSLock).
 public final class ClassificationPipeline: ClassifierEstimator, @unchecked Sendable {
     private struct State {
         var transformers: [any PreprocessingTransformer]
@@ -250,6 +251,7 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
 /// prediction during fitting is unsupported. Prepared input is opt-in.
 /// A supervised regression pipeline that chains zero or more preprocessing transformers
 /// with a final regression estimator.
+// SAFETY: Mutable state (transformers, fittedFeatureNames, needsSuccessfulFit) has no lock; concurrent fit/predict on one instance is unsupported.
 public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
     private var fittedFeatureNames: [String]?
     private var needsSuccessfulFit = false

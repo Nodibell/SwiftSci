@@ -399,6 +399,7 @@ public final class TransformerBlock: Module, UnaryLayer {
 /// MLX compiles and caches the forward graph per sequence-length bucket
 /// (16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048) to amortize Metal
 /// graph-build cost — analogous to `torch.compile`.
+// SAFETY: Inherits non-Sendable MLXNN.Module; mutable loading/compile caches have no lock, so weight loading and concurrent calls must be externally serialized.
 public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unchecked Sendable {
 
     // MARK: Sub-modules

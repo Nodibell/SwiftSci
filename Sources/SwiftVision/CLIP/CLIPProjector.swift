@@ -7,6 +7,7 @@ import MLXNN
 ///
 /// `CLIPProjector` maps raw visual and textual embedding representations into a shared latent metric space
 /// where cosine distances correlate with semantic alignment.
+// SAFETY: Inherits non-Sendable MLXNN.Module; all projection layers and parameters are immutable after init.
 public final class CLIPProjector: Module, @unchecked Sendable {
     /// Dimension of input visual feature embeddings.
     public let visualDimensions: Int

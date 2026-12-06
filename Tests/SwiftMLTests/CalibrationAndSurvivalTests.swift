@@ -8,7 +8,7 @@ final class CalibrationAndSurvivalTests: XCTestCase {
         let scores: [Double] = [-2.0, -1.0, 0.0, 1.0, 2.0]
         let targets: [Int] = [0, 0, 0, 1, 1]
 
-        let platt = PlattScaling()
+        var platt = PlattScaling()
         platt.fit(scores: scores, targets: targets)
 
         XCTAssertTrue(platt.isFitted)
@@ -23,7 +23,7 @@ final class CalibrationAndSurvivalTests: XCTestCase {
         let scores: [Double] = [0.1, 0.2, 0.3, 0.8, 0.9]
         let targets: [Int] = [0, 0, 1, 1, 1]
 
-        let iso = IsotonicRegression()
+        var iso = IsotonicRegression()
         iso.fit(scores: scores, targets: targets)
 
         XCTAssertTrue(iso.isFitted)
@@ -54,7 +54,7 @@ final class CalibrationAndSurvivalTests: XCTestCase {
         let durations: [Double] = [10.0, 9.0, 2.0, 1.0]
         let events: [Int] = [1, 1, 1, 1]
 
-        let cox = CoxProportionalHazards()
+        var cox = CoxProportionalHazards()
         cox.fit(features: features, durations: durations, events: events)
 
         XCTAssertTrue(cox.isFitted)
@@ -62,5 +62,19 @@ final class CalibrationAndSurvivalTests: XCTestCase {
         let hazardHigh = cox.predictPartialHazard(features: [1.8])
 
         XCTAssertGreaterThan(hazardHigh, hazardLow, "Higher feature risk factor should produce higher hazard ratio")
+    }
+
+    func testPlattScalingValueSemantics() {
+        var original = PlattScaling()
+        original.fit(scores: [-2.0, -1.0, 1.0, 2.0], targets: [0, 0, 1, 1], maxIterations: 50, lr: 0.05)
+        let originalA = original.a
+        let originalB = original.b
+
+        var copy = original
+        copy.fit(scores: [-2.0, -1.0, 1.0, 2.0], targets: [1, 1, 0, 0], maxIterations: 50, lr: 0.05)
+
+        XCTAssertEqual(original.a, originalA, accuracy: 1e-12)
+        XCTAssertEqual(original.b, originalB, accuracy: 1e-12)
+        XCTAssertNotEqual(copy.a, originalA)
     }
 }

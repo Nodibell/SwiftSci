@@ -10,6 +10,7 @@ import MLX
 /// amortized `O(T)` rather than `O(T²)` for `T` generated tokens. Other layouts fall back to concatenation.
 /// ``keys``, ``values``, and the tensors returned by ``update(keys:values:axis:)`` always cover exactly the
 /// cached steps.
+// SAFETY: Mutable cache storage has no lock; callers must confine each KVCache instance to one serialized generation loop.
 public final class KVCache: @unchecked Sendable {
     /// Number of sequence positions allocated at a time for buffered four-dimensional caches.
     static let growthStep = 256

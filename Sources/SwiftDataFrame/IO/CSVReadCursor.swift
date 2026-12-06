@@ -1,6 +1,7 @@
 import Foundation
 
 /// Owns the mapping between requests; pointers and record metadata stay inside one request.
+// SAFETY: All mutable cursor state is serialized by lock (NSLock).
 internal final class CSVReadCursor: @unchecked Sendable {
     private struct Input {
         let data: Data

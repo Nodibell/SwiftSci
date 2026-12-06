@@ -30,6 +30,7 @@ public enum JSONGrammarState: Sendable, Equatable {
 /// `JSONGrammarDecoder` tracks the JSON lexical state at each autoregressive generation step
 /// and masks out invalid token logits, guaranteeing that generated text is syntactically valid JSON.
 /// It does not enforce a schema: decode the completed text with `JSONDecoder` to check field names and types.
+// SAFETY: Mutable state (state, accumulatedText, openBracesCount) has no lock; callers must serialize access within one generation stream.
 public final class JSONGrammarDecoder: @unchecked Sendable {
     /// Current state in the grammar state machine.
     public private(set) var state: JSONGrammarState

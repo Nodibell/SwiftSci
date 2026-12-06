@@ -230,6 +230,7 @@ extension YOLOXModel {
 
 /// A YOLO-format dataset as YOLOX's `COCODataset` serves it: images resized to fit the
 /// input (`load_resized_img`) and boxes in those pixels.
+// SAFETY: All stored properties (imageURLs, boxes, inputSize) are immutable after init.
 final class YOLOXTrainingDataset: @unchecked Sendable {
     let imageURLs: [URL]
     /// Normalized `(x1, y1, x2, y2, class)` per image.
@@ -325,6 +326,7 @@ final class YOLOXBatchPreparer: @unchecked Sendable {
         self.iterationsPerEpoch = iterationsPerEpoch
     }
 
+    // SAFETY: Mutable images, targets, and failure are guarded by lock (NSLock).
     private final class Results: @unchecked Sendable {
         let lock = NSLock()
         var images: [YOLOXImage?]
@@ -393,6 +395,7 @@ final class YOLOXBatchPreparer: @unchecked Sendable {
 ///
 /// Augmentation runs on the CPU, one batch ahead of the GPU. Images are read from disk for
 /// every sample, as YOLOX does without caching.
+// SAFETY: stopRequested is guarded by stopLock (NSLock); training state (ema, bestParameters) is confined to the single train() caller.
 public final class YOLOXTrainer: @unchecked Sendable {
     /// The network being trained (its raw weights).
     public let model: YOLOXModel

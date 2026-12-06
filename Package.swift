@@ -371,6 +371,7 @@ let package = Package(
             dependencies: [
                 "SwiftDataFrame",
                 "SwiftML",
+                "SwiftPreprocessing",
                 "SwiftSafeTensors",
                 .product(name: "MLX",   package: "mlx-swift", condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition),
@@ -399,6 +400,7 @@ let package = Package(
             dependencies: [
                 "SwiftVision",
                 "SwiftML",
+                "SwiftPreprocessing",
                 .product(name: "MLX",   package: "mlx-swift", condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition),
             ],

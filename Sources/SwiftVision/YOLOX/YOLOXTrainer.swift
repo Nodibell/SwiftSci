@@ -67,6 +67,11 @@ public struct YOLOXTrainingConfiguration: Sendable, Equatable {
     /// to many gigabytes and slows the step, while clearing it every step costs time in the
     /// kernel. 4 GiB is about 12% faster than clearing at 416 px with multiscale. `nil` keeps
     /// MLX's limit.
+    ///
+    /// On iOS and visionOS the applied limit is at most a quarter of the memory the app can still
+    /// allocate (``ComputeConditions/recommendedBufferCacheLimit``), checked before every iteration
+    /// and only ever lowered. On an iPhone 15 Pro, 4 GiB (or MLX's own limit) got the app terminated
+    /// at 416 px with batch 8; a quarter of available memory trained at the same speed.
     public var bufferCacheLimit: Int? = 4 << 30
 
     /// YOLOX's defaults for YOLOX-S and larger.
@@ -163,6 +168,7 @@ import CoreGraphics
 import ImageIO
 import MLX
 import MLXNN
+import SwiftPreprocessing
 import SwiftSafeTensors
 
 extension YOLOXModel {
@@ -399,6 +405,8 @@ public final class YOLOXTrainer: @unchecked Sendable {
     private var bestParameters: [String: MLXArray]?
     private let stopLock = NSLock()
     private var stopRequested = false
+    /// Reads the device conditions that cap the cache limit (replaced in tests).
+    var conditionsProvider: @Sendable () -> ComputeConditions = { ComputeConditions.current() }
 
     /// Prepares training.
     /// - Throws: `VisionError.invalidInput` for mismatched class names or invalid settings.
@@ -444,8 +452,9 @@ public final class YOLOXTrainer: @unchecked Sendable {
         }
         stopLock.withLock { stopRequested = false }
         let previousCacheLimit = Memory.cacheLimit
-        if let limit = c.bufferCacheLimit { Memory.cacheLimit = limit }
-        defer { if c.bufferCacheLimit != nil { Memory.cacheLimit = previousCacheLimit } }
+        let conditions = conditionsProvider
+        Memory.cacheLimit = conditions().cappedBufferCacheLimit(c.bufferCacheLimit ?? previousCacheLimit)
+        defer { Memory.cacheLimit = previousCacheLimit }
         let iterationsPerEpoch = (dataset.count + c.batchSize - 1) / c.batchSize
         let schedule = YOLOXLearningRateSchedule(
             baseRate: c.learningRatePerImage * Double(c.batchSize), iterationsPerEpoch: iterationsPerEpoch,
@@ -512,6 +521,8 @@ public final class YOLOXTrainer: @unchecked Sendable {
                     stopped = true
                     break epochs
                 }
+                // Available memory shrinks as the app allocates elsewhere: lower the cap with it.
+                if let lower = conditions().bufferCacheLimit(lowering: Memory.cacheLimit) { Memory.cacheLimit = lower }
                 let start = Date()
                 group.wait()
                 let dataSeconds = Date().timeIntervalSince(start)

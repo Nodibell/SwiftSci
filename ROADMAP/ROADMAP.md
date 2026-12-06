@@ -741,7 +741,12 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 
 5. **Foundation Models backend** (spike decision D3): `FoundationModelsLLM` conforming to `LLMModel` under `#if canImport(FoundationModels)`, with a runtime availability check, delta streaming from cumulative snapshots, and context-size reporting (8,192 tokens measured). Native `Tool` / `@Generable` integration comes after 4.0.
 
-**Not in 4.0:** **AutoML hyperparameter search** (typed search spaces, preprocessing search). It gets its own design and does not block the platform release. Phase 3 should leave room for it, for example by making `AutoMLStrategy` extensible, so it can arrive in a 4.x minor release.
+6. **AutoML hyperparameter search** (`SwiftOptimize`, in scope for 4.0 by the maintainer's decision of 2026-12-06). Today `AutoML` only ranks a fixed set of baseline models with default hyperparameters (`AutoMLStrategy.modelSelection`); tuning needs a separate `GridSearchCV` or `RandomizedSearchCV` per estimator.
+   - **Design note first** (`Documentation/Design/AutoML-Search.md`), approved before code: typed search spaces per model family (integer, real and log-scale ranges, categorical choices), how a candidate is built from a sampled point, the search budget (trials, time, cancellation), seeding and determinism, and how results enter the existing leaderboard.
+   - **Strategies:** grid and random search over those spaces, added as new `AutoMLStrategy` members. This builds on Phase 3 item 4, which turns `AutoMLStrategy` into an extensible struct, so later strategies (successive halving, Bayesian search) are additive in 4.x.
+   - **Preprocessing search:** scaler and imputer choices as part of a candidate, fitted inside each cross-validation fold so no fold sees another fold's statistics.
+   - **Mobile:** runs on the CPU path on iOS and iPadOS; respects `ComputeConditions` (thermal state, Low Power Mode) through a budget the caller can lower.
+   - **Acceptance:** on the existing benchmark datasets, tuned candidates score at least as well as the baseline `modelSelection` leaderboard under the same folds; a fixed seed reproduces the same leaderboard; cancellation stops within one trial.
 
 #### Phase 5 — Quality
 

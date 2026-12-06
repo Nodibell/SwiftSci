@@ -28,6 +28,7 @@ let boxes = try detector.detect(imageURL: URL(fileURLWithPath: "street.jpg"))
 ## Topics
 
 ### Guides & Tutorials
+- <doc:MigratingToYOLOX>
 - <doc:ExportingYOLOX>
 - <doc:ImageDatasetsAndSegmentation>
 - <doc:UNetSegmentationArchitecture>

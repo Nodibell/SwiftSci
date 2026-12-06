@@ -57,7 +57,8 @@ pull request together with its migration-guide entry.
   `SwiftVision` becomes MIT. Add the `SwiftYOLO` product and `import SwiftYOLO` to keep using `YOLODetector`,
   `YOLOClassifier` and the other YOLO types. `NeuralObjectDetector`'s `.yolo(detector)` engine becomes
   `.model(detector)`; `NeuralObjectDetector(yoloDetector:)` keeps working once `SwiftYOLO` is imported. For a
-  detector without the AGPL, use `YOLOXDetector` in `SwiftVision`.
+  detector without the AGPL, use `YOLOXDetector` in `SwiftVision`; the DocC article "Moving from YOLODetector to
+  YOLOXDetector" maps each call.
 - **One enum shape on every platform.** `TrainedVisionClassifier` no longer has a case that exists only on macOS.
 - **File access.** Readers and writers use security-scoped access for sandboxed apps.
 

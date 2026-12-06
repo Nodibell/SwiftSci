@@ -48,7 +48,7 @@ FILE_SCOPE = re.compile(r"^(?:@\w+(?:\([^)]*\))?\s+)*(?:public\s+|private\s+|fil
                         r"|^(?:public|open)\s+")
 MODULES = [
     "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftML", "SwiftCluster", "SwiftNLP",
-    "SwiftOptimize", "SwiftForecast", "SwiftLLM", "SwiftExplain", "SwiftVisualization", "SwiftVision",
+    "SwiftOptimize", "SwiftForecast", "SwiftLLM", "SwiftExplain", "SwiftVisualization", "SwiftSafeTensors", "SwiftVision",
     "SwiftYOLO", "SwiftDatabase", "SwiftAgent", "SwiftWorkflow",
 ]
 EXTRA_IMPORTS = ["Foundation", "MLX", "MLXNN", "CoreGraphics", "SwiftUI", "CoreML", "Accelerate"]

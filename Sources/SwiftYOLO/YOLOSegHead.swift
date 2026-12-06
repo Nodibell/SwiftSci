@@ -6,7 +6,6 @@
 
 // SwiftYOLO runs on MLX; without it the module is empty.
 #if canImport(MLX)
-#if os(macOS)
 import Foundation
 import MLX
 import MLXNN
@@ -168,5 +167,4 @@ public class YOLOSegHead: Module {
         return sigMask .> Float(threshold)
     }
 }
-#endif
 #endif // canImport(MLX)

@@ -37,7 +37,6 @@ struct CoreMLPreparationFiniteTests {
         #expect(await poolBudget.reservedBytes == 0)
     }
 
-    @available(macOS 15, *)
     @Test func rejectsFloat16OverflowAfterConversion() async throws {
         try await withPreparedMatrixModel(2) { url in
             let names = ["x", "y"]
@@ -63,7 +62,6 @@ struct CoreMLPreparationFiniteTests {
         }
     }
 
-    @available(macOS 15, *)
     @Test(arguments: [2, 4, 8]) func rejectsNaNProducedByScaling(bytes: Int) async throws {
         try await withPreparedMatrixModel(bytes) { url in
             let names = ["x", "y"]

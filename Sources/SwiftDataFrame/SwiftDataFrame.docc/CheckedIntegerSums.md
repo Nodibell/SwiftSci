@@ -14,7 +14,7 @@ let amounts = totals[column: "amount", as: Int64.self]
 // amounts?.values == [9_007_199_254_740_995]
 ```
 
-Int32, Int64 and Int columns return Int64 totals. The accumulator retains integer precision throughout addition. Intermediate totals may exceed Int64's range if later values bring the final total back into range. This works on the package's macOS 14 deployment target.
+Int32, Int64 and Int columns return Int64 totals. The accumulator retains integer precision throughout addition. Intermediate totals may exceed Int64's range if later values bring the final total back into range.
 
 A final total outside Int64's range throws `SwiftMLError.integerOverflow(column:group:)`. The error identifies the source column and a zero-based group index in first-appearance order. No partial DataFrame is returned. Overflow does not wrap, become a missing value, or silently convert to Double.
 

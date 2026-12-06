@@ -463,7 +463,7 @@ public struct GroupedDataFrame: Sendable {
     }
 
     // A Swift array holds at most Int.max signed 64-bit values, so their total
-    // fits in signed 128 bits. Two words keep this available on macOS 14.
+    // fits in signed 128 bits, kept as two 64-bit words.
     private struct IntegerSum {
         var low: UInt64 = 0
         var high: Int64 = 0

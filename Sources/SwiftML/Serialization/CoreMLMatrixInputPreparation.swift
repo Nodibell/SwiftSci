@@ -51,9 +51,6 @@ public struct CoreMLMatrixInputPreparation: Sendable {
         let finite: Bool
         switch schema.dataType {
         case .float16:
-            guard #available(macOS 15, *) else {
-                throw SwiftMLError.invalidParameter("Core ML Float16 arrays require macOS 15 or later")
-            }
             finite = try storage.array.withUnsafeMutableBufferPointer(ofType: Float16.self) { buffer, _ in
                 try plan.fillFloat16(source, into: buffer)
                 return allFinite(buffer)

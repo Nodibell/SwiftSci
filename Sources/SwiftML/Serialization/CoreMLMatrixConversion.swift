@@ -4,11 +4,7 @@ import SwiftDataFrame
 extension CoreMLPredictionSession {
     func packMatrix(_ input: PreparedNumericBatch, indices: [Int], into array: MLMultiArray) throws {
         if array.dataType == .float16 {
-            if #available(macOS 15, *) {
-                try packMatrix(input, indices: indices, into: array, as: Float16.self)
-            } else {
-                throw SwiftMLError.invalidParameter("Core ML Float16 arrays require macOS 15 or later")
-            }
+            try packMatrix(input, indices: indices, into: array, as: Float16.self)
         } else if array.dataType == .float32 {
             try packMatrix(input, indices: indices, into: array, as: Float.self)
         } else {
@@ -18,11 +14,7 @@ extension CoreMLPredictionSession {
 
     func extractMatrix(_ array: MLMultiArray, into columns: inout [[Double]]) throws {
         if array.dataType == .float16 {
-            if #available(macOS 15, *) {
-                try extractMatrix(array, into: &columns, as: Float16.self)
-            } else {
-                throw SwiftMLError.invalidParameter("Core ML Float16 arrays require macOS 15 or later")
-            }
+            try extractMatrix(array, into: &columns, as: Float16.self)
         } else if array.dataType == .float32 {
             try extractMatrix(array, into: &columns, as: Float.self)
         } else {

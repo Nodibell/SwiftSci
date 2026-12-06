@@ -6,7 +6,7 @@ SwiftSci selects CPU or GPU execution using the requested device and algorithm-s
 
 `HardwareRouter.resolveDevice` compares the input's cells (rows × features) with ``HardwareRouter/Thresholds/current``. The thresholds are where the GPU started to win on an M4 Pro Mac and on an iPhone 15 Pro, measured with 32 and 128 features. Below them, `.auto` runs on the CPU:
 
-| Algorithm | macOS | iOS and visionOS |
+| Algorithm | macOS | iOS and iPadOS |
 | --- | --- | --- |
 | LinearRegression and LogisticRegression | below 100,000 cells | below 50,000 cells |
 | LinearSVC | below 250,000 cells | below 100,000 cells |
@@ -16,9 +16,11 @@ SwiftSci selects CPU or GPU execution using the requested device and algorithm-s
 
 These are measurements on two devices, not guarantees that a device is faster on yours: other chips, shapes and iteration counts move the crossover. A route can also change numerical representation and algorithm. For example, LinearRegression uses Double inputs for its CPU solver and converts inputs to Float for GPU gradient descent. Select the device explicitly when a workflow requires a particular numerical path.
 
+On visionOS MLX is not linked and every request resolves to `.cpu`. SwiftSci has not been tested on a visionOS device. On the iOS simulator MLX cannot start, so the router returns `.cpu` there too.
+
 ## Device conditions
 
-`HardwareRouter.conditions` returns a ``ComputeConditions`` snapshot: the thermal state, whether Low Power Mode is on, and on iOS and visionOS the bytes the process can still allocate (`os_proc_available_memory()`). Routing does not depend on these yet; the size thresholds above will be tuned from on-device measurements. Use ``ComputeConditions/isConstrained`` to postpone or slow your own work when the device is hot or in Low Power Mode.
+`HardwareRouter.conditions` returns a ``ComputeConditions`` snapshot: the thermal state, whether Low Power Mode is on, and on iOS and visionOS the bytes the process can still allocate (`os_proc_available_memory()`). The route itself does not depend on them; available memory only caps MLX's buffer cache (below). Use ``ComputeConditions/isConstrained`` to postpone or slow your own work when the device is hot or in Low Power Mode.
 
 When `resolveDevice` returns `.gpu` and available memory is known, it lowers MLX's buffer cache limit (`Memory.cacheLimit`) to ``ComputeConditions/recommendedBufferCacheLimit``, a quarter of available memory, if the limit is higher. A lower limit that you set stays. On macOS the system reports no such limit, so the cache limit is not changed.
 

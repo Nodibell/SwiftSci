@@ -20,6 +20,7 @@ import Accelerate
 ///
 /// ## Thread Safety
 /// `fit` and `transform` are individually thread-safe.
+// SAFETY: Mutable fitted statistics (center, scale) are synchronized by lock (NSLock).
 public struct RobustScaler: PreprocessingTransformer, @unchecked Sendable {
     /// Whether to subtract the median.
     public let withCentering: Bool

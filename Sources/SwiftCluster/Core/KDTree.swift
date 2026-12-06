@@ -6,9 +6,10 @@ import Accelerate
 ///
 /// Reduces range query complexity from O(N) to O(log N) on average,
 /// enabling algorithms like DBSCAN and LOF to achieve O(N log N) overall complexity.
-public final class KDTree: @unchecked Sendable {
-    
-    private final class Node {
+public struct KDTree: Sendable {
+
+    // SAFETY: Node is constructed once during KDTree.init and never mutated afterward.
+    private final class Node: @unchecked Sendable {
         let point: [Double]
         let index: Int
         let axis: Int
@@ -22,7 +23,7 @@ public final class KDTree: @unchecked Sendable {
         }
     }
     
-    private var root: Node?
+    private let root: Node?
     
     /// The dimensionality of points in the tree.
     public let dimensions: Int

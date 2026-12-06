@@ -6,6 +6,7 @@ import SwiftPreprocessing
 /// Immutable model-typed input prepared by a matrix pool for repeated predictions.
 /// Copies share storage and one reservation. No mutable buffer or pointer escapes.
 /// The last reference frees storage before scheduling release of its budget reservation.
+// SAFETY: Backing storage is immutable after init; deinit or finishPipelineOwnership releases the private reservation after predictions finish.
 public final class CoreMLPreparedMatrix: @unchecked Sendable {
     /// Number of rows, including repeated selections.
     public let rowCount: Int

@@ -208,5 +208,70 @@ struct YOLOXTrainerTests {
         #expect(limits.last == 50 << 20, "lowered once available memory halves")
         #expect(Memory.cacheLimit == before)
     }
+
+    @Test("Concurrent train() enforces single-flight exclusion and requestStop() cancels cleanly from another task")
+    func concurrentSingleFlightAndStop() async throws {
+        let (root, samples) = try Self.makeDataset(count: 4, seed: 11)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let model = YOLOXModel(configuration: .init(depth: 0.33, width: 0.0625, numClasses: 2))
+        model.initializeBiases()
+        var configuration = YOLOXTrainingConfiguration(size: .nano)
+        configuration.inputSize = 64
+        configuration.multiscaleRange = nil
+        configuration.batchSize = 2
+        configuration.epochs = 10
+        configuration.warmupEpochs = 1
+        configuration.noAugmentationEpochs = 0
+        configuration.evaluationInterval = 0
+        let trainer = try YOLOXTrainer(model: model, classNames: ["square", "bar"], configuration: configuration)
+
+        let started = DispatchSemaphore(value: 0)
+        final class SignalFlag: @unchecked Sendable {
+            private let lock = NSLock()
+            private var fired = false
+            func fireOnce(_ semaphore: DispatchSemaphore) {
+                let shouldSignal = lock.withLock {
+                    guard !fired else { return false }
+                    fired = true
+                    return true
+                }
+                if shouldSignal { semaphore.signal() }
+            }
+        }
+        let flag = SignalFlag()
+
+        let activeTraining = Task.detached {
+            try trainer.train(on: samples, progress: { _ in
+                flag.fireOnce(started)
+            })
+        }
+
+        // Wait until activeTraining enters the iteration loop so isTraining == true is guaranteed.
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            DispatchQueue.global().async {
+                started.wait()
+                continuation.resume()
+            }
+        }
+
+        let concurrentRejection = Task.detached {
+            try trainer.train(on: samples)
+        }
+        await #expect(throws: VisionError.self) {
+            _ = try await concurrentRejection.value
+        }
+
+        trainer.requestStop()
+        let result = try await activeTraining.value
+        #expect(result.stopped)
+        #expect(result.iterations >= 1 && result.iterations < 20)
+
+        // Single-flight flag resets on completion, so the same trainer accepts a follow-up run.
+        let followUp = try trainer.train(on: samples, progress: { progress in
+            if progress.iteration == 1 { trainer.requestStop() }
+        })
+        #expect(followUp.stopped && followUp.iterations == 1)
+    }
 }
 #endif

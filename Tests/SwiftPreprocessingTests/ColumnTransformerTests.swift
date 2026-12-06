@@ -41,7 +41,7 @@ struct ColumnTransformerTests {
             transformer: MinMaxScaler(),
             columnIndices: [0]
         )
-        let ct = ColumnTransformer(routes: [route])
+        var ct = ColumnTransformer(routes: [route])
         
         let trainData = [[10.0], [20.0]]
         let testData = [[15.0]]
@@ -60,7 +60,7 @@ struct ColumnTransformerTests {
             transformer: MinMaxScaler(),
             columnIndices: [0]
         )
-        let ct = ColumnTransformer(routes: [route])
+        var ct = ColumnTransformer(routes: [route])
 
         // Ragged fit
         #expect(throws: PreprocessingError.self) {
@@ -86,7 +86,7 @@ struct ColumnTransformerTests {
             transformer: MinMaxScaler(),
             columnIndices: [0]
         )
-        let ct = ColumnTransformer(routes: [route], remainder: .passthrough)
+        var ct = ColumnTransformer(routes: [route], remainder: .passthrough)
 
         let data = [
             [10.0, 999.0],
@@ -103,5 +103,19 @@ struct ColumnTransformerTests {
         #expect(abs(transformed[0][1] - 999.0) < 1e-5)
         #expect(abs(transformed[1][0] - 1.0) < 1e-5)
         #expect(abs(transformed[1][1] - 888.0) < 1e-5)
+    }
+
+    @Test("ColumnTransformer has value semantics when copied and refitted")
+    func testColumnTransformerValueSemantics() throws {
+        var original = ColumnTransformer(routes: [
+            .init(name: "scaler", transformer: MinMaxScaler(), columnIndices: [0])
+        ])
+        try original.fit([[0.0], [10.0]])
+
+        var copy = original
+        try copy.fit([[100.0], [200.0]])
+
+        #expect(try abs(original.transform([[5.0]])[0][0] - 0.5) < 1e-12)
+        #expect(try abs(copy.transform([[150.0]])[0][0] - 0.5) < 1e-12)
     }
 }

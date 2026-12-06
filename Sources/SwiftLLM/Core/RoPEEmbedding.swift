@@ -23,6 +23,7 @@ extension Llama3RoPEScaling {
 /// Rotary Positional Embedding (RoPE) applying frequency-based rotations to query and key tensors.
 ///
 /// Ref: Su et al., "RoFormer: Enhanced Transformer with Rotary Position Embedding" (2021).
+// SAFETY: Inherits non-Sendable MLXNN.Module; all stored properties and cached frequency arrays are immutable after init.
 public final class RoPEEmbedding: Module, @unchecked Sendable {
     /// Dimension of each attention head to rotate (must be even).
     public let dimensions: Int

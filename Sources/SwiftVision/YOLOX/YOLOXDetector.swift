@@ -80,6 +80,7 @@ import SwiftSafeTensors
 /// ```
 ///
 /// Inference runs one call at a time; concurrent calls wait for each other.
+// SAFETY: Mutable model inference is serialized by lock (NSLock); all other stored properties are immutable.
 public final class YOLOXDetector: @unchecked Sendable {
     /// The network.
     public let model: YOLOXModel

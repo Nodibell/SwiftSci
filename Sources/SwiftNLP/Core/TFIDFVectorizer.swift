@@ -48,6 +48,7 @@ public struct SparseVector: Sendable, Codable, Equatable {
 ///   Smooth IDF: `idf(t) = log((1 + nDocs) / (1 + df(t))) + 1`.
 /// - **maxDF Threshold**:
 ///   Ratio threshold in `(0.0, 1.0]`. Terms with `df(t) > Int(nDocs * maxDF)` are excluded from the vocabulary.
+// SAFETY: Mutable state (_vocabulary, _idfs) is guarded by lock (NSLock); hyperparameters are immutable.
 public final class TFIDFVectorizer: @unchecked Sendable {
     /// Default stop words list to filter out during tokenization.
     public static let defaultStopWords: Set<String> = [

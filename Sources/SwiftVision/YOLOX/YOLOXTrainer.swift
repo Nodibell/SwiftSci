@@ -230,6 +230,7 @@ extension YOLOXModel {
 
 /// A YOLO-format dataset as YOLOX's `COCODataset` serves it: images resized to fit the
 /// input (`load_resized_img`) and boxes in those pixels.
+// SAFETY: All stored properties (imageURLs, boxes, inputSize) are immutable after init.
 final class YOLOXTrainingDataset: @unchecked Sendable {
     let imageURLs: [URL]
     /// Normalized `(x1, y1, x2, y2, class)` per image.
@@ -307,11 +308,13 @@ struct YOLOXBatch {
 }
 
 /// Holds the prefetched batch; the trainer reads it only after the prefetch group finishes.
+// SAFETY: Written by the prefetch DispatchGroup task before group.wait() and read on the trainer thread after wait.
 final class YOLOXBatchSlot: @unchecked Sendable {
     var batch: YOLOXBatch?
 }
 
 /// Builds augmented batches, one sample per thread.
+// SAFETY: All stored properties are immutable; per-iteration results are merged under a local NSLock-guarded Results box.
 final class YOLOXBatchPreparer: @unchecked Sendable {
     let dataset: YOLOXTrainingDataset
     let configuration: YOLOXTrainingConfiguration
@@ -325,6 +328,7 @@ final class YOLOXBatchPreparer: @unchecked Sendable {
         self.iterationsPerEpoch = iterationsPerEpoch
     }
 
+    // SAFETY: Mutable images, targets, and failure are guarded by lock (NSLock).
     private final class Results: @unchecked Sendable {
         let lock = NSLock()
         var images: [YOLOXImage?]
@@ -393,6 +397,7 @@ final class YOLOXBatchPreparer: @unchecked Sendable {
 ///
 /// Augmentation runs on the CPU, one batch ahead of the GPU. Images are read from disk for
 /// every sample, as YOLOX does without caching.
+// SAFETY: stopRequested is guarded by stopLock (NSLock); isTraining, ema, bestParameters, and conditionsProvider are guarded by stateLock (NSLock) in short non-reentrant critical sections with single-flight exclusion in train().
 public final class YOLOXTrainer: @unchecked Sendable {
     /// The network being trained (its raw weights).
     public let model: YOLOXModel
@@ -401,12 +406,18 @@ public final class YOLOXTrainer: @unchecked Sendable {
     /// The settings.
     public let configuration: YOLOXTrainingConfiguration
 
+    private let stateLock = NSLock()
+    private var isTraining = false
     private var ema: YOLOXModelEMA?
     private var bestParameters: [String: MLXArray]?
     private let stopLock = NSLock()
     private var stopRequested = false
+    private var _conditionsProvider: @Sendable () -> ComputeConditions = { ComputeConditions.current() }
     /// Reads the device conditions that cap the cache limit (replaced in tests).
-    var conditionsProvider: @Sendable () -> ComputeConditions = { ComputeConditions.current() }
+    var conditionsProvider: @Sendable () -> ComputeConditions {
+        get { stateLock.withLock { _conditionsProvider } }
+        set { stateLock.withLock { _conditionsProvider = newValue } }
+    }
 
     /// Prepares training.
     /// - Throws: `VisionError.invalidInput` for mismatched class names or invalid settings.
@@ -445,6 +456,14 @@ public final class YOLOXTrainer: @unchecked Sendable {
     public func train(on samples: [YOLODatasetSample], validation: [YOLODatasetSample] = [],
                       progress: ((YOLOXTrainingProgress) -> Void)? = nil,
                       evaluated: ((YOLOXEvaluationReport) -> Void)? = nil) throws -> YOLOXTrainingResult {
+        try stateLock.withLock {
+            guard !isTraining else {
+                throw VisionError.invalidInput("YOLOXTrainer: training is already in progress.")
+            }
+            isTraining = true
+        }
+        defer { stateLock.withLock { isTraining = false } }
+
         let c = configuration
         let dataset = try YOLOXTrainingDataset(samples: samples, classNames: classNames, inputSize: c.inputSize)
         guard dataset.boxes.contains(where: { !$0.isEmpty }) else {
@@ -462,8 +481,11 @@ public final class YOLOXTrainer: @unchecked Sendable {
             minimumRateRatio: c.minimumLearningRateRatio)
         let optimizer = YOLOXOptimizer(momentum: c.momentum, weightDecay: c.weightDecay)
         model.train(true)
-        ema = c.emaDecay.map { YOLOXModelEMA(model: model, decay: $0) }
-        bestParameters = nil
+        let localEMA = c.emaDecay.map { YOLOXModelEMA(model: model, decay: $0) }
+        stateLock.withLock {
+            ema = localEMA
+            bestParameters = nil
+        }
 
         // InfiniteSampler: a fresh seeded permutation each time the previous one is used up.
         var order: [Int] = []
@@ -546,8 +568,11 @@ public final class YOLOXTrainer: @unchecked Sendable {
                 let (values, gradients) = step(model, [images])
                 optimizer.learningRate = rate
                 optimizer.update(model: model, gradients: gradients, evaluate: false)
-                ema?.update(from: model, evaluate: false)
-                eval(values, model, optimizer.state, ema.map { Array($0.parameters.values) } ?? [])
+                let emaValues: [MLXArray] = stateLock.withLock {
+                    localEMA?.update(from: model, evaluate: false)
+                    return localEMA.map { Array($0.parameters.values) } ?? []
+                }
+                eval(values, model, optimizer.state, emaValues)
                 let losses = values.map { $0.item(Float.self) }
                 progress?(YOLOXTrainingProgress(
                     epoch: epoch + 1, iteration: inner + 1, iterationsPerEpoch: iterationsPerEpoch,
@@ -564,7 +589,10 @@ public final class YOLOXTrainer: @unchecked Sendable {
             if !validation.isEmpty, evaluationInterval > 0, (epoch + 1) % evaluationInterval == 0 {
                 let metrics = try evaluate(validation)
                 let isBest = metrics.map50_95 > (evaluations.filter(\.isBest).last?.metrics.map50_95 ?? -1)
-                if isBest { bestParameters = currentAveragedParameters() }
+                if isBest {
+                    let snapshot = currentAveragedParameters()
+                    stateLock.withLock { bestParameters = snapshot }
+                }
                 let report = YOLOXEvaluationReport(epoch: epoch + 1, metrics: metrics, isBest: isBest)
                 evaluations.append(report)
                 evaluated?(report)
@@ -575,7 +603,9 @@ public final class YOLOXTrainer: @unchecked Sendable {
     }
 
     private func currentAveragedParameters() -> [String: MLXArray] {
-        if let ema { return ema.parameters }
+        if let emaParams = stateLock.withLock({ ema?.parameters }) {
+            return emaParams
+        }
         return Dictionary(uniqueKeysWithValues: model.parameters().flattened().map { ($0, $1 * 1) })
     }
 
@@ -583,7 +613,7 @@ public final class YOLOXTrainer: @unchecked Sendable {
     /// - Parameter best: Use the weights of the best evaluation, if any ran.
     public func trainedModel(best: Bool = true) -> YOLOXModel {
         let copy = YOLOXModel(configuration: model.configuration)
-        let parameters = (best ? bestParameters : nil) ?? currentAveragedParameters()
+        let parameters = (best ? stateLock.withLock({ bestParameters }) : nil) ?? currentAveragedParameters()
         copy.update(parameters: ModuleParameters.unflattened(parameters.map { ($0.key, $0.value) }))
         copy.train(false)
         eval(copy)

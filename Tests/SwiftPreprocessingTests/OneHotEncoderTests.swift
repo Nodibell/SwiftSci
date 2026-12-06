@@ -7,7 +7,7 @@ struct OneHotEncoderTests {
     
     @Test("OneHotEncoder basic encoding")
     func testOneHotEncoderBasic() throws {
-        let encoder = OneHotEncoder()
+        var encoder = OneHotEncoder()
         let data = [
             ["male", "US"],
             ["female", "Europe"],
@@ -34,7 +34,7 @@ struct OneHotEncoderTests {
     
     @Test("OneHotEncoder errors")
     func testOneHotEncoderErrors() throws {
-        let encoder = OneHotEncoder()
+        var encoder = OneHotEncoder()
         
         #expect(throws: PreprocessingError.self) {
             try encoder.transform([["male"]])
@@ -60,7 +60,7 @@ struct OneHotEncoderTests {
 
     @Test("OneHotEncoder handleUnknown: .ignore encodes unseen categories as all zeros")
     func testOneHotEncoderHandleUnknownIgnore() throws {
-        let encoder = OneHotEncoder(handleUnknown: .ignore)
+        var encoder = OneHotEncoder(handleUnknown: .ignore)
         try encoder.fit([["male", "US"], ["female", "Europe"]])
         // categories[0]: ["female", "male"] (count: 2)
         // categories[1]: ["Europe", "US"] (count: 2)
@@ -75,5 +75,19 @@ struct OneHotEncoderTests {
         #expect(result[0] == [0.0, 0.0, 0.0, 1.0])
         #expect(result[1] == [0.0, 1.0, 0.0, 0.0])
         #expect(result[2] == [0.0, 0.0, 0.0, 0.0])
+    }
+
+    @Test("OneHotEncoder has value semantics when copied and refitted")
+    func testOneHotEncoderValueSemantics() throws {
+        var original = OneHotEncoder()
+        try original.fit([["cat"], ["dog"]])
+
+        var copy = original
+        try copy.fit([["red"], ["green"], ["blue"]])
+
+        #expect(original.categories == [["cat", "dog"]])
+        #expect(try original.transform([["cat"]]) == [[1.0, 0.0]])
+        #expect(copy.categories == [["blue", "green", "red"]])
+        #expect(try copy.transform([["red"]]) == [[0.0, 0.0, 1.0]])
     }
 }

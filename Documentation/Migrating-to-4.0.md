@@ -77,6 +77,35 @@ uncertainty bands (`lowerBound` / `upperBound`), LTTB decimation (`ChartDecimato
 `ChartRenderer` / `SpriteKitChartView` (with `Canvas` fallback on visionOS), `renderPNGData`, and offline
 `ChartExporter.renderSVG`.
 
+## Value types for transformers and models
+
+Nine types that were previously `@unchecked Sendable` reference classes without synchronization (`LabelEncoder`,
+`OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`, `PlattScaling`, `IsotonicRegression`,
+`CoxProportionalHazards`, and `KDTree`) are now `Sendable` value-type `struct`s. For the types with `fit` / `fitTransform`
+(`LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `PlattScaling`, `IsotonicRegression`, and
+`CoxProportionalHazards`), those methods are `mutating`, so bindings must use `var` rather than `let`, and assigning
+or passing an instance produces an independent copy:
+
+```swift
+// 3.x
+let encoder = OneHotEncoder()
+try encoder.fit(categories)
+let alias = encoder // shared reference
+
+// 4.0
+var encoder = OneHotEncoder()
+try encoder.fit(categories)
+var copy = encoder // independent copy
+```
+
+`HashingVectorizer` and `KDTree` are immutable after initialization and gain `Sendable` value semantics directly.
+
+Remaining mutable reference types that retain `@unchecked Sendable` now enforce internal `NSLock` synchronization:
+- `RegressionPipeline` shares `ClassificationPipeline`'s `NSLock` state coordinator (concurrent fits and fits overlapping predictions are rejected).
+- `JSONGrammarDecoder`, `KVCache`, and `PagedKVCache` synchronize all mutable state under internal `NSLock`s.
+- `TransformerDecoder` serializes weight loading, `forward`/`prefill`, compile cache lookups, and `generationConfiguration` updates under an acyclic `moduleLock` → `cacheLock` / `configLock` lock hierarchy.
+- `YOLOXTrainer` keeps `requestStop()` non-blocking via `stopLock` while synchronizing `ema`, `bestParameters`, and single-flight `train()` exclusion (`VisionError.invalidInput` on overlapping calls) via `stateLock`.
+
 ## No silent failures
 
 Operations that previously hid errors behind default values, empty outputs, or skipped columns now throw typed errors
@@ -93,6 +122,5 @@ or surface explicit diagnostics:
 
 ## Still to come
 
-Later 4.0 pull requests add their entries here: value-type encoders, extensible option types,
-one model lifecycle and security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists
-them in advance.
+Later 4.0 pull requests add their entries here: extensible option types, one model lifecycle and
+security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.

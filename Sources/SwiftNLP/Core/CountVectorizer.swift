@@ -1,6 +1,7 @@
 import Foundation
 
 /// CountVectorizer converts a collection of text documents to a matrix of token counts.
+// SAFETY: Mutable vocabulary (_vocabulary) is guarded by lock (NSLock); configuration properties are immutable.
 public final class CountVectorizer: @unchecked Sendable {
     /// The max features.
     public let maxFeatures: Int?

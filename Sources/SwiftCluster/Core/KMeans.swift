@@ -5,10 +5,12 @@ import MLX
 #endif
 import SwiftPreprocessing
 
+// SAFETY: Wraps a mutable buffer base pointer where concurrentPerform workers write disjoint indices before joining.
 private struct SendablePointer<T>: @unchecked Sendable {
     let pointer: UnsafeMutablePointer<T>
 }
 
+// SAFETY: Wraps a read-only buffer pointer scoped to a single joined concurrentPerform call.
 private struct SendableBufferPointer<T>: @unchecked Sendable {
     let pointer: UnsafeBufferPointer<T>
 }

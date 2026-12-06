@@ -322,6 +322,7 @@ public struct YOLOTrainingBatchProgress: Sendable, Equatable {
 /// applied exactly, even if it is higher than the limit set before training (for example a low limit left by LLM
 /// inference). The first scope records the original limit and the last one to end restores it, so a run that finishes
 /// while another is still training does not lift that run's bound.
+// SAFETY: All mutable active-scope tracking state is guarded by lock (NSLock).
 final class YOLOMLXCacheGovernor: @unchecked Sendable {
     /// Access to the limit being governed (MLX's `Memory` in production, a fake in tests).
     struct Store: Sendable {

@@ -21,6 +21,7 @@ public final class IsolationForest: Sendable {
     /// The contamination.
     public let contamination: Double
     
+    // SAFETY: Node is constructed inside buildTree during fit and never mutated afterward.
     private final class Node: @unchecked Sendable {
         var featureIndex: Int = 0
         var splitValue: Double = 0.0
@@ -30,6 +31,7 @@ public final class IsolationForest: Sendable {
         var isLeaf: Bool { left == nil && right == nil }
     }
     
+    // SAFETY: IsolationTree holds an immutable Node root constructed during fit.
     private final class IsolationTree: @unchecked Sendable {
         let root: Node
         init(root: Node) { self.root = root }

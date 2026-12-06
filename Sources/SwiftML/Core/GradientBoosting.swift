@@ -348,6 +348,7 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
             let localTrees = trees
             results.withUnsafeMutableBufferPointer { buf in
                 guard let basePtr = buf.baseAddress else { return }
+                // SAFETY: concurrentPerform workers write only to disjoint index i before returning.
                 struct UnsafeSendablePtr: @unchecked Sendable {
                     let ptr: UnsafeMutablePointer<Double>
                 }

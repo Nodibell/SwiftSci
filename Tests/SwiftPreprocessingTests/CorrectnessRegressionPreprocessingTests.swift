@@ -185,14 +185,14 @@ struct CorrectnessRegressionPreprocessingTests {
         #expect(try pipeA.transform([[1], [2]]) == [[5.0], [20.0]])
 
         // ColumnTransformer.fitTransform routes OOF cleanly without leaking row's own target
-        let ctA = ColumnTransformer(
+        var ctA = ColumnTransformer(
             routes: [
                 .init(name: "te", transformer: TargetEncoder(smoothing: 0.0), columnIndices: [0, 2]),
                 .init(name: "sc", transformer: StandardScaler(), columnIndices: [1])
             ],
             remainder: .passthrough
         )
-        let ctB = ColumnTransformer(
+        var ctB = ColumnTransformer(
             routes: [
                 .init(name: "te", transformer: TargetEncoder(smoothing: 0.0), columnIndices: [0, 2]),
                 .init(name: "sc", transformer: StandardScaler(), columnIndices: [1])

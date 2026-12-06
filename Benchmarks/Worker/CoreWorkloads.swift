@@ -47,7 +47,9 @@ extension Worker {
         Metrics.mape(yTrue: x, yPred: y), Metrics.r2Score(yTrue: x, yPred: y),
       ])
     case "roc-auc": return .values([Metrics.rocAUC(yTrue: inputs.labels, yScore: x)])
-    case "onehot": return .values(try OneHotEncoder().fitTransform(inputs.categories).flatMap { $0 })
+    case "onehot":
+      var encoder = OneHotEncoder()
+      return .values(try encoder.fitTransform(inputs.categories).flatMap { $0 })
     case "tfidf":
       return .values(try TFIDFVectorizer(removeStopWords: false).fitTransform(inputs.documents).flatMap { $0 })
     case "rag-summary":

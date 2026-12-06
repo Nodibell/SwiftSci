@@ -39,6 +39,7 @@ public enum MetalQuantizedError: Error, LocalizedError, Sendable {
 }
 
 /// A thread-safe executor and pipeline cache for Metal quantized MSL GEMV / GEMM kernels.
+// SAFETY: Immutable device/queue handles after init; mutable pipeline cache is guarded by lock (NSLock).
 public final class MetalQuantizedEngine: @unchecked Sendable {
     /// Shared singleton instance.
     public static let shared = MetalQuantizedEngine()
@@ -288,6 +289,7 @@ public final class MetalQuantizedEngine: @unchecked Sendable {
 ///
 /// ## Thread Safety
 /// Forward inference calls via MLX and native Metal pipelines are thread-safe and isolated to unified GPU device queues.
+// SAFETY: Inherits non-Sendable MLXNN.Module; all stored properties and packed weights are immutable after initialization.
 public final class QuantizedLinear: Module, @unchecked Sendable {
     /// The number of input features.
     public let inFeatures: Int

@@ -29,6 +29,7 @@ import Accelerate
 /// ## Thread Safety
 /// `fit` and `transform` are individually thread-safe. Do **not** call `fit`
 /// concurrently from multiple threads.
+// SAFETY: Mutable fitted statistics (mean, std) are synchronized by lock (NSLock).
 public struct StandardScaler: PreprocessingTransformer, @unchecked Sendable {
     /// Uses native compact-column fitting and transformation in pipelines.
     public var supportsNativePreparedBatches: Bool { true }

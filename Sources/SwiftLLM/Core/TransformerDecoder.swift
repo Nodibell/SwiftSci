@@ -399,6 +399,7 @@ public final class TransformerBlock: Module, UnaryLayer {
 /// MLX compiles and caches the forward graph per sequence-length bucket
 /// (16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048) to amortize Metal
 /// graph-build cost — analogous to `torch.compile`.
+// SAFETY: Inherits non-Sendable MLXNN.Module; acyclic lock hierarchy (outer moduleLock -> leaf cacheLock / configLock) serializes weight loading, forward/prefill, compile cache, and generationConfiguration.
 public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unchecked Sendable {
 
     // MARK: Sub-modules
@@ -414,17 +415,26 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     @ModuleInfo var perLayerModelProjection: Linear?
     @ModuleInfo var perLayerProjectionNorm: RMSNorm?
 
+    // MARK: Synchronization (outer moduleLock -> leaf cacheLock / configLock)
+
+    private let moduleLock = NSLock()
+    private let cacheLock = NSLock()
+    private let configLock = NSLock()
+
     // MARK: Configuration
 
     /// Full LLM configuration used to build this model.
     public let config: LLMConfig
     /// Tokenizer used to encode/decode text.
     public let tokenizer: any Tokenizer
+    private var _generationConfiguration: GenerationConfiguration?
     /// Generation configuration loaded from `generation_config.json`, when present.
-    public private(set) var generationConfiguration: GenerationConfiguration?
+    public var generationConfiguration: GenerationConfiguration? {
+        configLock.withLock { _generationConfiguration }
+    }
 
     func setGenerationConfiguration(_ configuration: GenerationConfiguration?) {
-        self.generationConfiguration = configuration
+        configLock.withLock { _generationConfiguration = configuration }
     }
 
     // MARK: Compile cache
@@ -437,8 +447,12 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     private var quantizedModulePaths: Set<String> = []
     private var activeQuantization: AffineQuantizationConfig?
 
-    var hasPendingQuantizedTensors: Bool { !pendingQuantizedTensors.isEmpty }
-    var pendingQuantizedKeys: [String] { pendingQuantizedTensors.keys.sorted() }
+    var hasPendingQuantizedTensors: Bool {
+        moduleLock.withLock { !pendingQuantizedTensors.isEmpty }
+    }
+    var pendingQuantizedKeys: [String] {
+        moduleLock.withLock { pendingQuantizedTensors.keys.sorted() }
+    }
 
     // MARK: - Init
 
@@ -507,10 +521,12 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         caches: [KVCache]? = nil,
         offset: Int = 0
     ) -> MLXArray {
-        project(hiddenStates(x, caches: caches, offset: offset))
+        moduleLock.withLock {
+            unlockedProject(unlockedHiddenStates(x, caches: caches, offset: offset))
+        }
     }
 
-    private func hiddenStates(_ x: MLXArray, caches: [KVCache]?, offset: Int) -> MLXArray {
+    private func unlockedHiddenStates(_ x: MLXArray, caches: [KVCache]?, offset: Int) -> MLXArray {
         var input = x
         if input.ndim == 1 {
             input = input.expandedDimensions(axis: 0)
@@ -574,7 +590,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         return h
     }
 
-    private func project(_ hidden: MLXArray) -> MLXArray {
+    private func unlockedProject(_ hidden: MLXArray) -> MLXArray {
         let h = finalNorm(hidden)
         let logits = lmHead.map { $0(h) } ?? embedding.asLinear(h)
         if let cap = config.finalSoftcap { return tanh(logits / cap) * cap }
@@ -588,19 +604,21 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     /// (`chunk × cachedLength × heads`) that dominated peak unified memory at `2048` (G-056).
     func prefill(_ tokens: [Int], caches: [KVCache], chunkSize: Int = 512) -> MLXArray? {
         precondition(!tokens.isEmpty && chunkSize > 0)
-        for start in stride(from: 0, to: tokens.count, by: chunkSize) {
-            if Task.isCancelled { return nil }
-            let end = min(start + chunkSize, tokens.count)
-            let input = MLXArray(Array(tokens[start..<end]), [1, end - start])
-            let h = hiddenStates(input, caches: caches, offset: start)
-            if end == tokens.count {
-                let logits = project(h[0, end - start - 1].reshaped([1, 1, config.hiddenDim]))[0, 0]
-                eval(logits)
-                return logits
+        return moduleLock.withLock {
+            for start in stride(from: 0, to: tokens.count, by: chunkSize) {
+                if Task.isCancelled { return nil }
+                let end = min(start + chunkSize, tokens.count)
+                let input = MLXArray(Array(tokens[start..<end]), [1, end - start])
+                let h = unlockedHiddenStates(input, caches: caches, offset: start)
+                if end == tokens.count {
+                    let logits = unlockedProject(h[0, end - start - 1].reshaped([1, 1, config.hiddenDim]))[0, 0]
+                    eval(logits)
+                    return logits
+                }
+                eval(caches.flatMap { [$0.keys, $0.values].compactMap { $0 } })
             }
-            eval(caches.flatMap { [$0.keys, $0.values].compactMap { $0 } })
+            return nil
         }
-        return nil
     }
 
     /// Executes the full N-layer decoder forward pass without KV caching.
@@ -615,10 +633,13 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
 
     private func compiledForward(seqLen: Int) -> (MLXArray) -> MLXArray {
         let bucket = seqLenBucket(seqLen)
-        if let cached = compiledForwardCache[bucket] { return cached }
+        if let cached = cacheLock.withLock({ compiledForwardCache[bucket] }) { return cached }
         let compiled = MLX.compile(self.callAsFunction)
-        compiledForwardCache[bucket] = compiled
-        return compiled
+        return cacheLock.withLock {
+            if let existing = compiledForwardCache[bucket] { return existing }
+            compiledForwardCache[bucket] = compiled
+            return compiled
+        }
     }
 
     private func seqLenBucket(_ seqLen: Int) -> Int {
@@ -645,7 +666,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         denseParameterMappings().filter(\.required).map(\.src)
     }
 
-    private func ensureLMHeadIfPresent(in weights: [String: MLXArray]) {
+    private func unlockedEnsureLMHeadIfPresent(in weights: [String: MLXArray]) {
         guard config.architecture == .gemma2 || config.architecture == .gemma3 || config.architecture == .gemma4,
               lmHead == nil,
               weights["lm_head.weight"] != nil || weights["lm_head.scales"] != nil || weights["lm_head.biases"] != nil
@@ -816,36 +837,38 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     @discardableResult
     public func loadWeights(_ weights: [String: MLXArray]) -> [String] {
         let normalized = CheckpointKeyNormalizer.normalizeWeights(weights)
-        let hasQuantizedHint = !pendingQuantizedTensors.isEmpty ||
-            !quantizedModulePaths.isEmpty ||
-            normalized.keys.contains(where: { $0.hasSuffix(".scales") || $0.hasSuffix(".biases") }) ||
-            normalized.values.contains(where: { $0.dtype == .uint32 })
-        if hasQuantizedHint {
-            return loadQuantizedWeightsNormalized(normalized, quantization: nil)
-        }
-
-        ensureLMHeadIfPresent(in: normalized)
-        var params: [String: MLXArray] = [:]
-        var missing: [String] = []
-
-        for m in linearModuleSpecs() {
-            let weightKey = m.src + ".weight"
-            if let weight = normalized[weightKey] {
-                params[m.dst + ".weight"] = weight
-            } else if m.required {
-                missing.append(weightKey)
+        return moduleLock.withLock {
+            let hasQuantizedHint = !pendingQuantizedTensors.isEmpty ||
+                !quantizedModulePaths.isEmpty ||
+                normalized.keys.contains(where: { $0.hasSuffix(".scales") || $0.hasSuffix(".biases") }) ||
+                normalized.values.contains(where: { $0.dtype == .uint32 })
+            if hasQuantizedHint {
+                return unlockedLoadQuantizedWeightsNormalized(normalized, quantization: nil)
             }
-            if let bias = normalized[m.src + ".bias"] {
-                params[m.dst + ".bias"] = bias
-            }
-        }
-        loadDenseParameters(normalized, params: &params, missing: &missing)
 
-        if !params.isEmpty {
-            self.update(parameters: NestedDictionary.unflattened(params))
+            unlockedEnsureLMHeadIfPresent(in: normalized)
+            var params: [String: MLXArray] = [:]
+            var missing: [String] = []
+
+            for m in linearModuleSpecs() {
+                let weightKey = m.src + ".weight"
+                if let weight = normalized[weightKey] {
+                    params[m.dst + ".weight"] = weight
+                } else if m.required {
+                    missing.append(weightKey)
+                }
+                if let bias = normalized[m.src + ".bias"] {
+                    params[m.dst + ".bias"] = bias
+                }
+            }
+            loadDenseParameters(normalized, params: &params, missing: &missing)
+
+            if !params.isEmpty {
+                self.update(parameters: NestedDictionary.unflattened(params))
+            }
+            cacheLock.withLock { compiledForwardCache.removeAll() }
+            return missing
         }
-        compiledForwardCache.removeAll()
-        return missing
     }
 
     // MARK: - Native quantized loading
@@ -876,13 +899,13 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         _ weights: [String: MLXArray],
         quantization: AffineQuantizationConfig? = nil
     ) -> [String] {
-        loadQuantizedWeightsNormalized(
-            CheckpointKeyNormalizer.normalizeWeights(weights),
-            quantization: quantization
-        )
+        let normalized = CheckpointKeyNormalizer.normalizeWeights(weights)
+        return moduleLock.withLock {
+            unlockedLoadQuantizedWeightsNormalized(normalized, quantization: quantization)
+        }
     }
 
-    private func loadQuantizedWeightsNormalized(
+    private func unlockedLoadQuantizedWeightsNormalized(
         _ weights: [String: MLXArray],
         quantization: AffineQuantizationConfig?
     ) -> [String] {
@@ -890,7 +913,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
             ? weights
             : pendingQuantizedTensors.merging(weights) { _, incoming in incoming }
 
-        ensureLMHeadIfPresent(in: combined)
+        unlockedEnsureLMHeadIfPresent(in: combined)
         let modules = linearModuleSpecs()
 
         // Infer or validate the quantization parameters from any complete quantized pair.
@@ -1035,7 +1058,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         if !params.isEmpty {
             self.update(parameters: NestedDictionary.unflattened(params))
         }
-        compiledForwardCache.removeAll()
+        cacheLock.withLock { compiledForwardCache.removeAll() }
         return missing
     }
 

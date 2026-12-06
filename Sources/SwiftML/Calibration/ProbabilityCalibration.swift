@@ -4,7 +4,7 @@ import Foundation
 
 /// Calibrates uncalibrated raw scores / logits into probabilities using sigmoid (Platt) scaling.
 /// Fits parameters `a` and `b` in `P(y=1|f) = sigmoid(a * f + b)` via gradient descent on log-loss.
-public final class PlattScaling: @unchecked Sendable {
+public struct PlattScaling: Sendable {
     /// The slope parameter `a`.
     public private(set) var a: Double = 1.0
     /// The intercept parameter `b`.
@@ -21,7 +21,7 @@ public final class PlattScaling: @unchecked Sendable {
     ///   - targets: Binary target labels (`0` or `1`).
     ///   - maxIterations: Maximum number of gradient descent iterations.
     ///   - lr: Gradient descent learning rate.
-    public func fit(scores: [Double], targets: [Int], maxIterations: Int = 100, lr: Double = 0.05) {
+    public mutating func fit(scores: [Double], targets: [Int], maxIterations: Int = 100, lr: Double = 0.05) {
         guard !scores.isEmpty, scores.count == targets.count else { return }
 
         // Gradient descent optimization for log loss parameters a and b
@@ -72,7 +72,7 @@ public final class PlattScaling: @unchecked Sendable {
 // MARK: - Isotonic Regression Calibration
 
 /// Non-parametric probability calibration using the Pool Adjacent Violators Algorithm (PAVA).
-public final class IsotonicRegression: @unchecked Sendable {
+public struct IsotonicRegression: Sendable {
     private var thresholds: [Double] = []
     private var probabilities: [Double] = []
     /// is fitted.
@@ -85,7 +85,7 @@ public final class IsotonicRegression: @unchecked Sendable {
     /// - Parameters:
     ///   - scores: The scores.
     ///   - targets: The targets.
-    public func fit(scores: [Double], targets: [Int]) {
+    public mutating func fit(scores: [Double], targets: [Int]) {
         guard !scores.isEmpty, scores.count == targets.count else { return }
 
         // Sort by score ascending

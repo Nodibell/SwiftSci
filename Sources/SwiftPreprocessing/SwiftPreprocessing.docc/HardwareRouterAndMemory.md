@@ -4,17 +4,17 @@ SwiftSci selects CPU or GPU execution using the requested device and algorithm-s
 
 ## Automatic routing
 
-`HardwareRouter.resolveDevice` currently uses these rules:
+`HardwareRouter.resolveDevice` compares the input's cells (rows × features) with ``HardwareRouter/Thresholds/current``. The thresholds are where the GPU started to win on an M4 Pro Mac and on an iPhone 15 Pro, measured with 32 and 128 features. Below them, `.auto` runs on the CPU:
 
-| Algorithm | CPU condition for `.auto` |
-| --- | --- |
-| KMeans | Fewer than 500,000 input cells |
-| PCA | Fewer than 2,000 samples and fewer than 500 features |
-| LinearSVC | Fewer than 50,000 input cells |
-| LinearRegression and LogisticRegression | Fewer than 1,000 samples |
-| MLP variants, tree models and other current algorithms | Always (MLP trains with Accelerate on the CPU) |
+| Algorithm | macOS | iOS and visionOS |
+| --- | --- | --- |
+| LinearRegression and LogisticRegression | below 100,000 cells | below 50,000 cells |
+| LinearSVC | below 250,000 cells | below 100,000 cells |
+| KMeans | below 500,000 cells | always (the iPhone GPU was slower up to 12.8 million cells) |
+| PCA | below 200,000 cells | below 200,000 cells |
+| MLP variants, tree models and other current algorithms | always | always |
 
-These are heuristics, not measured guarantees that a device is faster. A route can also change numerical representation and algorithm. For example, LinearRegression uses Double inputs for its CPU solver and converts inputs to Float for GPU gradient descent. Select the device explicitly when a workflow requires a particular numerical path.
+These are measurements on two devices, not guarantees that a device is faster on yours: other chips, shapes and iteration counts move the crossover. A route can also change numerical representation and algorithm. For example, LinearRegression uses Double inputs for its CPU solver and converts inputs to Float for GPU gradient descent. Select the device explicitly when a workflow requires a particular numerical path.
 
 ## Device conditions
 

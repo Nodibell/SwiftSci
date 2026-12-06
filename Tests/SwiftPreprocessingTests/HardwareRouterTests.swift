@@ -91,22 +91,36 @@ struct HardwareRouterTests {
         #expect(dtDev == .cpu)
     }
 
-    @Test("HardwareRouter thresholds sit exactly on documented boundaries", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))
+    @Test("HardwareRouter thresholds sit exactly on the measured boundaries", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))
     func testThresholdBoundaries() async {
         let r = HardwareRouter.shared
-        // KMeans: n*p < 500_000
-        #expect(await r.resolveDevice(for: "KMeans", sampleCount: 499_999, featureCount: 1, requestedDevice: .auto) == .cpu)
-        #expect(await r.resolveDevice(for: "KMeans", sampleCount: 500_000, featureCount: 1, requestedDevice: .auto) == .gpu)
-        // LinearSVC: n*p < 50_000
-        #expect(await r.resolveDevice(for: "LinearSVC", sampleCount: 49_999, featureCount: 1, requestedDevice: .auto) == .cpu)
-        #expect(await r.resolveDevice(for: "LinearSVC", sampleCount: 50_000, featureCount: 1, requestedDevice: .auto) == .gpu)
-        // PCA: both n < 2000 and p < 500
-        #expect(await r.resolveDevice(for: "PCA", sampleCount: 1_999, featureCount: 499, requestedDevice: .auto) == .cpu)
-        #expect(await r.resolveDevice(for: "PCA", sampleCount: 2_000, featureCount: 499, requestedDevice: .auto) == .gpu)
-        #expect(await r.resolveDevice(for: "PCA", sampleCount: 1_999, featureCount: 500, requestedDevice: .auto) == .gpu)
-        // Regressions: n < 1000
-        #expect(await r.resolveDevice(for: "LinearRegression", sampleCount: 999, featureCount: 5, requestedDevice: .auto) == .cpu)
-        #expect(await r.resolveDevice(for: "LogisticRegression", sampleCount: 1_000, featureCount: 5, requestedDevice: .auto) == .gpu)
+        let t = HardwareRouter.Thresholds.current
+        let rules: [(String, Int?)] = [("KMeans", t.kMeans), ("PCA", t.pca), ("LinearSVC", t.linearSVC),
+                                       ("LinearRegression", t.linearModels), ("LogisticRegression", t.linearModels)]
+        for (algorithm, threshold) in rules {
+            guard let threshold else {
+                #expect(await r.resolveDevice(for: algorithm, sampleCount: 1_000_000, featureCount: 1_000, requestedDevice: .auto) == .cpu)
+                continue
+            }
+            // Cells, not rows: the same boundary for any shape.
+            for features in [1, 16] {
+                let rows = threshold / features
+                #expect(await r.resolveDevice(for: algorithm, sampleCount: rows - 1, featureCount: features, requestedDevice: .auto) == .cpu)
+                #expect(await r.resolveDevice(for: algorithm, sampleCount: rows, featureCount: features, requestedDevice: .auto) == .gpu)
+            }
+        }
+    }
+
+    @Test("Measured thresholds: macOS and iOS differ where the hardware does")
+    func measuredThresholds() {
+        let mac = HardwareRouter.Thresholds.macOS, phone = HardwareRouter.Thresholds.iOS
+        #expect(mac == .init(linearModels: 100_000, linearSVC: 250_000, kMeans: 500_000, pca: 200_000))
+        #expect(phone == .init(linearModels: 50_000, linearSVC: 100_000, kMeans: nil, pca: 200_000))
+        #if os(macOS)
+        #expect(HardwareRouter.Thresholds.current == mac)
+        #else
+        #expect(HardwareRouter.Thresholds.current == phone)
+        #endif
     }
 
     @Test("HardwareRouter does not trap on invalid or overflowing dimensions", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))

@@ -78,12 +78,12 @@ struct LinearRegressionTests {
         let model = LinearRegression()
         
         // Empty input throws
-        await #expect(throws: MLError.self) {
+        await #expect(throws: SwiftMLError.self) {
             try await model.fit(features: [], targets: [])
         }
         
         // Transform before fit throws
-        await #expect(throws: MLError.self) {
+        await #expect(throws: SwiftMLError.self) {
             _ = try await model.predict(features: [[1.0, 2.0]])
         }
     }

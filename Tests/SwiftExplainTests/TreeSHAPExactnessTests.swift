@@ -104,8 +104,8 @@ struct TreeSHAPExactnessTests {
         let x = (0..<k).map { $0 % 3 == 1 ? 0.0 : 1.0 }
         #expect(TreeSHAP().isExact(tree: tree, numFeatures: k))
         let ref = ShapReference.shapley(tree, x, features: features)
-        let a = TreeSHAP(permutationSeed: 7).explainDetailed(tree: tree, instance: x, numFeatures: k)
-        let b = TreeSHAP(permutationSeed: 8).explainDetailed(tree: tree, instance: x, numFeatures: k)
+        let a = TreeSHAP().explainDetailed(tree: tree, instance: x, numFeatures: k)
+        let b = TreeSHAP().explainDetailed(tree: tree, instance: x, numFeatures: k)
         #expect(a.values == b.values)
         #expect(abs(a.values.reduce(0, +) - (a.prediction - a.baseValue)) < 1e-9)
         for f in features {

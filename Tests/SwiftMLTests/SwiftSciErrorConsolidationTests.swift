@@ -6,12 +6,6 @@ import Foundation
 @Suite("SwiftSci Error Consolidation Tests")
 struct SwiftSciErrorConsolidationTests {
 
-    @Test("Assert typealias equivalence for MLError and DataFrameError")
-    func testTypealiasEquivalence() {
-        #expect(MLError.self == SwiftMLError.self)
-        #expect(DataFrameError.self == SwiftMLError.self)
-    }
-
     @Test("SwiftMLError property descriptions")
     func testErrorDescriptions() {
         let err1 = SwiftMLError.modelNotFitted

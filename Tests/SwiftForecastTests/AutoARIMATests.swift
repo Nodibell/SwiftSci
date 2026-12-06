@@ -64,7 +64,7 @@ struct AutoARIMATests {
     @Test("Gate 8: AutoARIMA zero-variance resilience on constant series")
     func testAutoARIMAConstantSeriesZeroVariance() async throws {
         let constantSeries = [Double](repeating: 42.0, count: 50)
-        let autoArima = try AutoARIMA(maxP: 2, maxD: 2, maxQ: 2, maxIterations: 50)
+        let autoArima = try AutoARIMA(maxP: 2, maxD: 2, maxQ: 2, maxCandidates: 50)
         _ = try await autoArima.fit(series: constantSeries)
 
         let bestOrder = await autoArima.bestOrder

@@ -109,12 +109,6 @@ public actor AutoARIMA {
     /// > rather than performing a random subsampling or exhaustive evaluation of the entire grid.
     public let maxCandidates: Int
 
-    /// Deprecated backwards-compatible alias for `maxCandidates`.
-    @available(*, deprecated, renamed: "maxCandidates")
-    public var maxIterations: Int {
-        maxCandidates
-    }
-
     /// The winning model order found during fitting (nil if not fitted).
     public private(set) var bestOrder: AutoARIMAOrder?
 
@@ -192,36 +186,6 @@ public actor AutoARIMA {
         self.maxSeasonalQ = maxSeasonalQ
         self.maxCandidates = maxCandidates
         self.criterion = criterion
-    }
-
-    /// Backwards-compatible convenience initializer using `maxIterations`.
-    @available(*, deprecated, renamed: "init(maxP:maxD:maxQ:d:seasonal:seasonalPeriod:maxSeasonalP:maxSeasonalD:maxSeasonalQ:maxCandidates:criterion:)")
-    public init(
-        maxP: Int = 3,
-        maxD: Int = 2,
-        maxQ: Int = 3,
-        d: Int? = nil,
-        seasonal: Bool = false,
-        seasonalPeriod: Int = 1,
-        maxSeasonalP: Int = 1,
-        maxSeasonalD: Int = 1,
-        maxSeasonalQ: Int = 1,
-        maxIterations: Int,
-        criterion: AutoARIMACriterion = .aic
-    ) throws {
-        try self.init(
-            maxP: maxP,
-            maxD: maxD,
-            maxQ: maxQ,
-            d: d,
-            seasonal: seasonal,
-            seasonalPeriod: seasonalPeriod,
-            maxSeasonalP: maxSeasonalP,
-            maxSeasonalD: maxSeasonalD,
-            maxSeasonalQ: maxSeasonalQ,
-            maxCandidates: maxIterations,
-            criterion: criterion
-        )
     }
 
     // MARK: - Stationarity & Invertibility Checks

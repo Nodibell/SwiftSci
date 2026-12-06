@@ -18,7 +18,6 @@ public enum VisionScenePrintRevision: Int, Sendable, Equatable {
 ///
 /// | Method | Output | Status |
 /// |--------|--------|--------|
-/// | ``exportLinearModel(name:inputNames:outputName:weights:bias:)`` | JSON metadata | ⚠️ Deprecated |
 /// | ``exportBinaryLinearModel(name:inputNames:outputName:weights:bias:)`` | `.mlmodel` binary | ✅ Recommended |
 /// | ``exportBinaryLogisticModel(name:inputNames:outputName:weights:bias:classLabels:)`` | `.mlmodel` binary | ✅ |
 /// | ``exportBinaryDecisionTreeClassifier(state:featureNames:outputName:classLabels:)`` | `.mlmodel` binary | ✅ |
@@ -53,42 +52,6 @@ public enum VisionScenePrintRevision: Int, Sendable, Equatable {
 public enum CoreMLExporter {
 
     // MARK: - Deprecated JSON export (legacy)
-
-    /// Serializes linear regression weights and bias into a CoreML JSON specification.
-    ///
-    /// - Important: This method produces a **JSON metadata blob**, not a loadable
-    ///   `.mlmodel` binary. Use ``exportBinaryLinearModel(name:inputNames:outputName:weights:bias:)``
-    ///   or ``CoreMLExportable/exportCoreML(featureNames:outputName:)`` for production deployments.
-    ///
-    /// - Parameters:
-    ///   - name: Display name embedded in the JSON payload.
-    ///   - inputNames: Input feature identifiers.
-    ///   - outputName: Output target feature identifier.
-    ///   - weights: Fitted regression coefficient array.
-    ///   - bias: Fitted intercept term.
-    /// - Throws: JSON encoding errors.
-    /// - Returns: JSON `Data` representing model metadata.
-    @available(*, deprecated, message: "Produces JSON metadata only — not a loadable .mlmodel. Use exportBinaryLinearModel or model.exportCoreML() instead.")
-    public static func exportLinearModel(
-        name: String = "SwiftSciLinearModel",
-        inputNames: [String],
-        outputName: String = "target",
-        weights: [Double],
-        bias: Double
-    ) throws -> Data {
-        let spec = CoreMLModelSpec(
-            modelName: name,
-            author: "SwiftSci Ecosystem",
-            license: "MIT",
-            inputFeatures: inputNames,
-            outputFeature: outputName,
-            weights: weights,
-            bias: bias
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(spec)
-    }
 
     // MARK: - Binary Linear Regression (GLMRegressor)
 
@@ -1069,31 +1032,5 @@ public enum CoreMLExporter {
             author: author,
             description: description
         )
-    }
-}
-
-// MARK: - Legacy JSON Spec (kept for backward compatibility)
-
-extension CoreMLExporter {
-    /// Represents a CoreML model specification metadata and parameter payload (JSON format).
-    ///
-    /// - Note: Retained for backward compatibility with ``exportLinearModel(name:inputNames:outputName:weights:bias:)``.
-    ///   New code should use binary export methods and ``CoreMLExportable`` protocol conformances.
-    @available(*, deprecated, message: "Use CoreMLExportable.exportCoreML() or CoreMLExporter.exportBinaryLinearModel() for loadable .mlmodel artifacts.")
-    public struct CoreMLModelSpec: Codable, Sendable {
-        /// Display name of the CoreML model.
-        public let modelName: String
-        /// Author metadata string.
-        public let author: String
-        /// License metadata string.
-        public let license: String
-        /// Array of input feature identifier names.
-        public let inputFeatures: [String]
-        /// Output target feature identifier name.
-        public let outputFeature: String
-        /// Feature weight coefficient array.
-        public let weights: [Double]
-        /// Intercept bias term.
-        public let bias: Double
     }
 }

@@ -3,21 +3,6 @@ import XCTest
 
 final class ExporterTests: XCTestCase {
 
-    func testCoreMLExporterJSON() throws {
-        let data = try CoreMLExporter.exportLinearModel(
-            name: "TestLinearModel",
-            inputNames: ["feature_1", "feature_2"],
-            outputName: "prediction",
-            weights: [1.5, -2.0],
-            bias: 0.5
-        )
-
-        XCTAssertFalse(data.isEmpty)
-        let jsonStr = String(data: data, encoding: .utf8) ?? ""
-        XCTAssertTrue(jsonStr.contains("TestLinearModel"))
-        XCTAssertTrue(jsonStr.contains("feature_1"))
-    }
-
     func testONNXExporterJSON() throws {
         let data = try ONNXExporter.exportLinearONNX(
             name: "TestONNXModel",

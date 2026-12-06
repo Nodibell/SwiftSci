@@ -3,6 +3,7 @@ import Foundation
 import MLX
 import SwiftSciBenchmarkSupport
 import SwiftVision
+import SwiftYOLO
 
 struct VisionLetterboxInput {
   let width: Int

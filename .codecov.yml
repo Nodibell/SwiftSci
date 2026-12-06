@@ -23,6 +23,7 @@ ignore:
   - "Sources/SwiftOptimize/**"
   - "Sources/SwiftLLM/**"
   - "Sources/SwiftVision/**"
+  - "Sources/SwiftYOLO/**"
   - "Sources/SwiftWorkflow/**"
   # Exclude test files from code coverage calculation
   - "Tests/**"

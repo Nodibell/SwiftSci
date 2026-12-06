@@ -580,7 +580,10 @@ public final class YOLOXTrainer: @unchecked Sendable {
     }
 
     /// A detector with the trained weights at ``YOLOXTrainingConfiguration/inputSize``.
-    /// - Parameter best: Use the weights of the best evaluation, if any ran.
+    /// - Parameters:
+    ///   - best: Use the weights of the best evaluation, if any ran.
+    ///   - confidenceThreshold: Minimum `objectness × class score` for a detection.
+    ///   - iouThreshold: NMS overlap threshold.
     public func detector(best: Bool = true, confidenceThreshold: Double = 0.25,
                          iouThreshold: Double = 0.45) throws -> YOLOXDetector {
         try YOLOXDetector(model: trainedModel(best: best), classNames: classNames,

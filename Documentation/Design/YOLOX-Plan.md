@@ -52,7 +52,7 @@ Rules for the port:
 | X5 | `YOLOXDetector`: decoding, `detect`, a `.yolox` engine in `NeuralObjectDetector`, mAP evaluation | COCO mAP close to the table above |
 | X6 | Training: SimOTA assignment; IoU, objectness BCE, class BCE and late-epoch L1 losses | Assignment and losses match YOLOX within `1e-4` on a fixed batch |
 | X7 | Augmentation and schedule: Mosaic, MixUp, random affine, HSV, flip, no strong augmentation in the last 15 epochs; SGD, warmup, cosine, EMA | Fine-tuning on a car and a facial-expression dataset compared with the same runs in PyTorch YOLOX |
-| X8 | Core ML and ONNX export, written fresh | Exported models match `YOLOXDetector` |
+| X8 | Core ML and ONNX export, written fresh | Exported models match `YOLOXDetector`: Core ML within `1e-4` on the official Nano and S weights; ONNX within `1e-6` in onnxruntime |
 | X9 | DocC, Cookbook recipes, a `YOLODetector` → `YOLOXDetector` migration guide; part of 4.0.0 | Docs gate |
 
 ## Afterwards

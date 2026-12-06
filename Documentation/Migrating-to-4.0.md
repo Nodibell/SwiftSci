@@ -100,6 +100,12 @@ var copy = encoder // independent copy
 
 `HashingVectorizer` and `KDTree` are immutable after initialization and gain `Sendable` value semantics directly.
 
+Remaining mutable reference types that retain `@unchecked Sendable` now enforce internal `NSLock` synchronization:
+- `RegressionPipeline` shares `ClassificationPipeline`'s `NSLock` state coordinator (concurrent fits and fits overlapping predictions are rejected).
+- `JSONGrammarDecoder`, `KVCache`, and `PagedKVCache` synchronize all mutable state under internal `NSLock`s.
+- `TransformerDecoder` serializes weight loading, `forward`/`prefill`, compile cache lookups, and `generationConfiguration` updates under an acyclic `moduleLock` → `cacheLock` / `configLock` lock hierarchy.
+- `YOLOXTrainer` keeps `requestStop()` non-blocking via `stopLock` while synchronizing `ema`, `bestParameters`, and single-flight `train()` exclusion (`VisionError.invalidInput` on overlapping calls) via `stateLock`.
+
 ## Still to come
 
 Later 4.0 pull requests add their entries here: extensible option types, `throws` on calls that

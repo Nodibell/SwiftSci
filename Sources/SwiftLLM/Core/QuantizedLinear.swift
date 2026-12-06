@@ -289,6 +289,7 @@ public final class MetalQuantizedEngine: @unchecked Sendable {
 ///
 /// ## Thread Safety
 /// Forward inference calls via MLX and native Metal pipelines are thread-safe and isolated to unified GPU device queues.
+// SAFETY: Inherits non-Sendable MLXNN.Module; all stored properties and packed weights are immutable after initialization.
 public final class QuantizedLinear: Module, @unchecked Sendable {
     /// The number of input features.
     public let inFeatures: Int

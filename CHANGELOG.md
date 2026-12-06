@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **YOLOX training loss (YOLOX plan, X6)**: `YOLOXLoss` computes YOLOX's training objective for a `YOLOXModel` in training mode, for use inside `valueAndGrad`. Labels are assigned with SimOTA: anchors within 1.5 strides of an object centre are candidates, the cost combines class score and IoU, and each object takes as many of the cheapest anchors as its top-10 IoUs sum to. The loss adds the IoU loss (×5), objectness and classification cross-entropy and, optionally, the L1 loss on raw box offsets; each part is divided by the number of foreground anchors. `YOLOXTarget` describes one ground-truth box in input pixels, and `YOLOXLossOutput` returns each part. On a fixed batch the assignment, every loss term and the parameter gradients match PyTorch YOLOX (fixtures from `scripts/yolox/make_training_fixtures.py`). Augmentation, the learning-rate schedule and a training loop follow in X7.
 - **`YOLOXDetector` (YOLOX plan, X5)**: object detection with YOLOX in `SwiftDetection`, usable without SwiftVision and its AGPL-3.0 code.
   - `YOLOXDetector(size:weightsURL:)` loads converted official weights. `detect(imageURL:)`, `detect(image:)` and the batched `detect(images:)` return `BoundingBox` values in image pixels, clipped to the image.
   - The preprocessing and postprocessing follow YOLOX: top-left letterbox with grey 114, BGR input from 0 to 255, `objectness × class score`, and per-class or class-agnostic NMS.

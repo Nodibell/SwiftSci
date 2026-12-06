@@ -63,34 +63,6 @@ public struct LLMOptions: Sendable {
     /// Additional token IDs that stop generation without being emitted.
     public var stopTokenIDs: Set<Int>
 
-    /// The temperature parameter.
-    @available(*, deprecated, message: "Use sampling.temperature instead")
-    public var temperature: Double {
-        get { Double(sampling.temperature) }
-        set { sampling.temperature = Float(newValue) }
-    }
-
-    /// The top-p nucleus threshold.
-    @available(*, deprecated, message: "Use sampling.topP instead")
-    public var topP: Double {
-        get { Double(sampling.topP) }
-        set { sampling.topP = Float(newValue) }
-    }
-
-    /// The top-k pool size.
-    @available(*, deprecated, message: "Use sampling.topK instead")
-    public var topK: Int {
-        get { sampling.topK }
-        set { sampling.topK = newValue }
-    }
-
-    /// The repetition penalty factor.
-    @available(*, deprecated, message: "Use sampling.repetitionPenalty instead")
-    public var repetitionPenalty: Float {
-        get { sampling.repetitionPenalty }
-        set { sampling.repetitionPenalty = newValue }
-    }
-
     /// Creates an LLMOptions instance with a dedicated SamplingConfiguration.
     /// - Parameters:
     ///   - sampling: The sampling pipeline configuration.

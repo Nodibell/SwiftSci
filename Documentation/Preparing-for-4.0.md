@@ -2,7 +2,7 @@
 
 SwiftSci 4.0 raises the minimum OS to macOS 26, iOS 26 and visionOS 26 and removes or changes the APIs listed
 below. It is still in development. The plan is in the [roadmap](../ROADMAP/ROADMAP.md) (version 4.0.0, Phase 3), and
-the full migration guide ships with 4.0.
+the migration guide, [Migrating to 4.0](Migrating-to-4.0.md), grows with each 4.0 pull request.
 
 3.17.0 marks everything that 4.0 removes or renames as deprecated, so the compiler points at each call site. Code
 that builds on 3.17.0 **without deprecation warnings** needs only the changes in [Breaking changes without a
@@ -30,7 +30,7 @@ deprecation](#breaking-changes-without-a-deprecation) to build on 4.0.
 - `AutoARIMA.maxIterations` and the initializer that takes it: use `maxCandidates`.
 - `WiredMemoryTicket` and `WiredMemoryManager`: use `MemoryReservation` / `MemoryBudget` for byte admission, or
   MLX's own types for wired-memory limits.
-- `LLMGenerationOptions.temperature`, `topP`, `topK` and `repetitionPenalty`: use the same fields on `sampling`.
+- `LLMOptions.temperature`, `topP`, `topK` and `repetitionPenalty`: use the same fields on `sampling`.
 
 ## Breaking changes without a deprecation
 

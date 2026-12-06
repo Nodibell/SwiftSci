@@ -553,7 +553,4 @@ public struct VisionImageClassifier: Sendable {
     }
 }
 
-/// Compatibility typealias for ``VisionImageClassifier``.
-@available(*, deprecated, renamed: "VisionImageClassifier", message: "Use VisionImageClassifier directly.")
-public typealias ZeroShotImageClassifier = VisionImageClassifier
 

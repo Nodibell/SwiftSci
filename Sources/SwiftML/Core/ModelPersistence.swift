@@ -169,7 +169,7 @@ public struct GradientBoostedTreesModelState: Codable, Sendable {
 extension LinearRegression {
     /// Saves trained Linear Regression model parameters to a JSON file URL.
     /// - Parameter url: Target file `URL`.
-    /// - Throws: `MLError.notFitted` if model is not fitted, or I/O encoding errors.
+    /// - Throws: `SwiftMLError.notFitted` if model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
         let (weightsOpt, biasOpt) = getWeightsAndBias()
         guard let weights = weightsOpt, let bias = biasOpt else {
@@ -196,7 +196,7 @@ extension LinearRegression {
 extension LogisticRegression {
     /// Saves trained Logistic Regression model parameters to a JSON file URL.
     /// - Parameter url: Target file `URL`.
-    /// - Throws: `MLError.notFitted` if model is not fitted, or I/O encoding errors.
+    /// - Throws: `SwiftMLError.notFitted` if model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
         let (weightsOpt, biasOpt) = getWeightsAndBias()
         guard let weights = weightsOpt, let bias = biasOpt else {

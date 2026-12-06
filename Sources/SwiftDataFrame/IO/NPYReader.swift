@@ -117,7 +117,7 @@ public struct NPYArray: Sendable {
     /// - 3D+ array `(N, D1, D2, ...)`: flattens inner dimensions to `(N, D1*D2)` columns (`"pixel_0" ...`).
     /// - Parameters:
     ///   - columnPrefix: Prefix string prepended to generated column names.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func toDataFrame(columnPrefix: String = "col") throws -> DataFrame {
         guard !shape.isEmpty else { return DataFrame.empty }
@@ -156,7 +156,7 @@ public enum NPYReader: Sendable {
     /// Reads a `.npy` file from a local URL.
     /// - Parameters:
     ///   - url: File or network URL endpoint.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: The computed NPYArray result instance.
     public static func read(url: URL) throws -> NPYArray {
         guard FileManager.default.fileExists(atPath: url.path) else {
@@ -169,7 +169,7 @@ public enum NPYReader: Sendable {
     /// Reads an NPY tensor array from raw data bytes.
     /// - Parameters:
     ///   - data: Raw input data array or matrix for transformation.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: The computed NPYArray result instance.
     public static func read(data: Data) throws -> NPYArray {
         guard data.count >= 10 else {

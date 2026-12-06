@@ -6,7 +6,7 @@ struct DataFrameInitTests {
 
     @Test("Empty columns list throws emptySchema")
     func emptyColumnsThrows() throws {
-        #expect(throws: DataFrameError.emptySchema) {
+        #expect(throws: SwiftMLError.emptySchema) {
             try DataFrame(columns: [])
         }
     }
@@ -15,7 +15,7 @@ struct DataFrameInitTests {
     func columnLengthMismatch() throws {
         let col1 = TypedColumn<Int64>(name: "a", values: [1, 2, 3])
         let col2 = TypedColumn<Int64>(name: "b", values: [1, 2])
-        #expect(throws: DataFrameError.self) {
+        #expect(throws: SwiftMLError.self) {
             try DataFrame(columns: [col1, col2])
         }
     }
@@ -24,7 +24,7 @@ struct DataFrameInitTests {
     func duplicateColumnName() throws {
         let col1 = TypedColumn<Int64>(name: "a", values: [1, 2])
         let col2 = TypedColumn<Int64>(name: "a", values: [3, 4])
-        #expect(throws: DataFrameError.self) {
+        #expect(throws: SwiftMLError.self) {
             try DataFrame(columns: [col1, col2])
         }
     }

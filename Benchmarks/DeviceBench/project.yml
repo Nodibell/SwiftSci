@@ -1,0 +1,7 @@
+# On-device measurements for 4.0 step 13 (MLX on iOS) and Phase 5. Generate with XcodeGen; see README.md.
+name: BenchHost
+options: { bundleIdPrefix: dev.swiftsci.bench, deploymentTarget: { iOS: "26.0" } }
+packages: { SwiftSci: { path: "../.." } }
+settings: { base: { GENERATE_INFOPLIST_FILE: YES, SWIFT_VERSION: "5.0", CODE_SIGN_STYLE: Automatic, INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES, INFOPLIST_KEY_UILaunchScreen_Generation: YES } }
+targets:
+  BenchHost: { type: application, platform: iOS, sources: [Bench], dependencies: [{package: SwiftSci, product: SwiftML}, {package: SwiftSci, product: SwiftCluster}, {package: SwiftSci, product: SwiftVision}, {package: SwiftSci, product: SwiftVisualization}, {package: SwiftSci, product: SwiftPreprocessing}] }

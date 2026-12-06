@@ -155,7 +155,7 @@ public actor PCA {
         }
         guard input.rowCount <= Int32.max, input.columnCount <= Int32.max,
               !input.rowCount.multipliedReportingOverflow(by: input.columnCount).overflow else {
-            throw ClusterError.invalidParameter("PCA dimensions exceed backend limits.")
+            throw ClusterError.resourceLimitExceeded(resource: .backendWorkspace, detail: "PCA dimensions exceed the LAPACK limits")
         }
         try requireFinite(input)
         let device = await HardwareRouter.shared.resolveDevice(
@@ -209,7 +209,7 @@ public actor PCA {
         try requireSchema(input.columnNames, fitted: fitted)
         try requireFinite(input)
         let (count, overflow) = input.rowCount.multipliedReportingOverflow(by: nComponents)
-        guard !overflow else { throw ClusterError.invalidParameter("PCA score dimensions overflow Int.") }
+        guard !overflow else { throw ClusterError.resourceLimitExceeded(resource: .inputSize, detail: "PCA score element count overflows Int") }
         var values = [Double](repeating: 0, count: count)
         for row in 0..<input.rowCount {
             for component in 0..<nComponents {

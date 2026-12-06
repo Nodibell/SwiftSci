@@ -51,8 +51,25 @@ The Ultralytics port is AGPL-3.0, so it leaves `SwiftVision`, which is now MIT (
 On a Mac, medium-sized linear models now stay on the CPU. `MLPClassifier` and `MLPRegressor` report `.cpu`, the device
 they always trained on. Pass `.cpu` or `.gpu` explicitly where a workflow needs a fixed numerical path.
 
+## Errors instead of crashes
+
+Preconditions that public input could reach now throw typed errors instead of trapping, and overflow / backend-limit
+guards use a dedicated `SwiftMLError` case.
+
+| Before (3.x) | Now (4.0) |
+| --- | --- |
+| `SparseMatrix(rowCount:colCount:values:colIndices:rowPointers:)`, `SparseMatrix(rowCount:colCount:format:values:innerIndices:outerPointers:)`, `SparseMatrix(dense:format:tolerance:)` trapped on negative sizes, mismatched lengths, non-monotonic outer pointers, or out-of-range indices (or ignored ragged dense rows). | All three initializers are `throws` (`SwiftMLError.invalidInput` for invalid sparse components, `SwiftMLError.dimensionMismatch` for ragged dense rows). Add `try`. Subscript indexing remains an `Array`-style trap on out-of-bounds indices. |
+| `RoPEEmbedding(dimensions:base:scale:traditional:scaling:)` trapped in `precondition` when scaling was configured with invalid values. | `throws` (`SwiftMLError.invalidParameter`) for odd or non-positive `dimensions`, non-finite or non-positive `base` or `scale`, or invalid `scaling`. Add `try`. |
+| `Llama3RoPEScaling(...)` and `LLMConfig(...)` trapped on invalid scaling or head layouts via `precondition`. | Both keep non-throwing value initializers and add `validate() throws` (`SwiftMLError.invalidParameter`). `TransformerDecoder` runs `try config.validate()` before building layers. |
+| `TransformerDecoder(config:tokenizer:)` and `TransformerDecoder(vocabSize:tokenizer:dimensions:numHeads:maxSeqLen:)` trapped on invalid configurations. | Both are `throws` (`SwiftMLError.invalidParameter`). Add `try`. |
+| `HNSWIndex(metric:M:efConstruction:efSearch:seed:)` trapped on invalid `M`, `efConstruction`, or `efSearch`; `search` trapped on `topK <= 0`. | `init` is `throws` (`HNSWError.invalidParameter(name:value:requirement:)`); add `try`. `searchValidated(query:topK:efSearch:)` throws on non-positive `topK` or `efSearch`, while `search` returns `[]` for `topK <= 0`. Exhaustive `switch` statements over `HNSWError` must handle `.invalidParameter`. |
+| Overflow and backend-limit guards threw `SwiftMLError.invalidParameter` or `SwiftMLError.invalidInput`. | `SwiftMLError.resourceLimitExceeded(resource: ResourceLimit, detail: String)` with `ResourceLimit` (`.inputSize`, `.modelSize`, `.backendWorkspace`) replaces 17 limit guards across `PCA`, `PCAComputation`, `PCAFullSVDLayout`, `RandomizedSVD`, `ChunkedDataFrame`, `DataFrame+Matrix`, `DataFrame+Pivot`, `IndexedNumericBatch`, `PreparedNumericBatch`, `GGUFParser`, `LinearRegression`, `LogisticRegression`, `ScopedGPURead`, and `StandardPreprocessingPlan`. Caller-set byte budgets still report `MemoryAdmissionError`. Exhaustive `switch` statements over `SwiftMLError` (and its typealiases) must handle `.resourceLimitExceeded`. |
+
+The remaining preconditions in `SystemsCSVParser` and `CSVEagerReader` are internal invariants that public input
+cannot reach, because public entry points validate `maxRows` and `chunkSize` before calling them.
+
 ## Still to come
 
-Later 4.0 pull requests add their entries here: typed resource-limit errors, errors instead of crashes, value-type
-encoders, extensible option types, `throws` on calls that hid failures, one model lifecycle and security-scoped file
-access. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.
+Later 4.0 pull requests add their entries here: value-type encoders, extensible option types, `throws` on calls that
+hid failures, one model lifecycle and security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists
+them in advance.

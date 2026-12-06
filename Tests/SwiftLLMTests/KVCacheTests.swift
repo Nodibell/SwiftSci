@@ -44,7 +44,7 @@ struct KVCacheTests {
             func stringToToken(string: String) -> Int? { 1 }
         }
         
-        let decoder = TransformerDecoder(vocabSize: 10, tokenizer: DummyTokenizer(), dimensions: 16, numHeads: 2, maxSeqLen: 32)
+        let decoder = try TransformerDecoder(vocabSize: 10, tokenizer: DummyTokenizer(), dimensions: 16, numHeads: 2, maxSeqLen: 32)
         let stream = decoder.generateStream(prompt: "Hello", options: LLMOptions(maxTokens: 3))
         
         var count = 0

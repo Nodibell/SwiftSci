@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 import SwiftNLP
 
 // Model configuration needs no MLX: it builds on every platform, so `config.json` parsing does too (audit A-061).
@@ -21,15 +22,28 @@ public struct Llama3RoPEScaling: Sendable, Equatable {
         highFrequencyFactor: Float = 4,
         originalContextLength: Int = 8192
     ) {
-        precondition(factor.isFinite && factor >= 1, "factor must be finite and at least one")
-        precondition(lowFrequencyFactor.isFinite && lowFrequencyFactor > 0 &&
-                     highFrequencyFactor.isFinite && highFrequencyFactor > lowFrequencyFactor,
-                     "frequency factors must be finite, positive, and increasing")
-        precondition(originalContextLength > 0, "originalContextLength must be positive")
         self.factor = factor
         self.lowFrequencyFactor = lowFrequencyFactor
         self.highFrequencyFactor = highFrequencyFactor
         self.originalContextLength = originalContextLength
+    }
+
+    /// Checks the values a checkpoint supplied. `RoPEEmbedding` and `TransformerDecoder` call this before use.
+    /// - Throws: `SwiftMLError.invalidParameter` when `factor` is below 1 or not finite, the frequency factors are
+    ///   not finite, positive and increasing, or `originalContextLength` is not positive.
+    public func validate() throws {
+        guard factor.isFinite, factor >= 1 else {
+            throw SwiftMLError.invalidParameter("Llama 3 RoPE factor must be finite and at least 1, got \(factor)")
+        }
+        guard lowFrequencyFactor.isFinite, lowFrequencyFactor > 0,
+              highFrequencyFactor.isFinite, highFrequencyFactor > lowFrequencyFactor else {
+            throw SwiftMLError.invalidParameter(
+                "Llama 3 RoPE frequency factors must be finite, positive and increasing, got \(lowFrequencyFactor) and \(highFrequencyFactor)")
+        }
+        guard originalContextLength > 0 else {
+            throw SwiftMLError.invalidParameter(
+                "Llama 3 RoPE originalContextLength must be positive, got \(originalContextLength)")
+        }
     }
 }
 
@@ -224,7 +238,6 @@ public struct LLMConfig: Sendable {
         self.positionalEncoding = positionalEncoding
         self.tieWordEmbeddings = tieWordEmbeddings
         self.eosTokenIDs = eosTokenIDs
-        _ = validatedKVHeadCount()
     }
 
     init(
@@ -253,9 +266,68 @@ public struct LLMConfig: Sendable {
         self.tieWordEmbeddings  = tieWordEmbeddings
         self.eosTokenIDs        = eosTokenIDs
         self.checkpointHeadDim  = checkpointHeadDim
-        _ = validatedKVHeadCount()
     }
 
+    /// Checks that the configuration describes a model `TransformerDecoder` can build.
+    ///
+    /// `TransformerDecoder.init(config:tokenizer:)` calls this, so a configuration read from a checkpoint fails with
+    /// an error instead of stopping the app.
+    /// - Throws: `SwiftMLError.invalidParameter` when a size is not positive, `hiddenDim` is not divisible by
+    ///   `numHeads` (without a checkpoint head dimension), `numKVHeads` does not divide `numHeads`, a rotary head
+    ///   dimension is odd, or a rotary base or scaling value is invalid.
+    public func validate() throws {
+        guard vocabSize > 0, numLayers >= 0, hiddenDim > 0, numHeads > 0 else {
+            throw SwiftMLError.invalidParameter(
+                "LLMConfig sizes must be positive: vocabSize \(vocabSize), numLayers \(numLayers), hiddenDim \(hiddenDim), numHeads \(numHeads)")
+        }
+        guard checkpointHeadDim != nil || hiddenDim % numHeads == 0 else {
+            throw SwiftMLError.invalidParameter("LLMConfig hiddenDim \(hiddenDim) must be divisible by numHeads \(numHeads)")
+        }
+        if let checkpointHeadDim, checkpointHeadDim <= 0 {
+            throw SwiftMLError.invalidParameter("LLMConfig head dimension must be positive, got \(checkpointHeadDim)")
+        }
+        let kvCount = numKVHeads ?? numHeads
+        guard kvCount > 0, numHeads % kvCount == 0 else {
+            throw SwiftMLError.invalidParameter("LLMConfig numKVHeads \(kvCount) must be positive and divide numHeads \(numHeads)")
+        }
+        let usesRoPE: Bool
+        switch positionalEncoding {
+        case .learned: usesRoPE = architecture == .gemma3 || architecture == .gemma4
+        case .rope(let base), .llama3RoPE(let base, _):
+            usesRoPE = true
+            guard base.isFinite, base > 0 else {
+                throw SwiftMLError.invalidParameter("LLMConfig rotary base must be finite and positive, got \(base)")
+            }
+        }
+        if case .llama3RoPE(_, let scaling) = positionalEncoding { try scaling.validate() }
+        if architecture == .gemma3 {
+            for theta in [gemma3LocalRopeTheta, gemma3GlobalRopeTheta] where !(theta.isFinite && theta > 0) {
+                throw SwiftMLError.invalidParameter("Gemma 3 rope_theta must be finite and positive, got \(theta)")
+            }
+        }
+        if architecture == .gemma4, let g4 = gemma4 {
+            for params in [g4.slidingRoPE, g4.fullRoPE] {
+                guard params.ropeTheta.isFinite, params.ropeTheta > 0 else {
+                    throw SwiftMLError.invalidParameter("Gemma 4 rope_theta must be finite and positive, got \(params.ropeTheta)")
+                }
+                guard params.partialRotaryFactor.isFinite, params.partialRotaryFactor > 0, params.partialRotaryFactor <= 1 else {
+                    throw SwiftMLError.invalidParameter(
+                        "Gemma 4 partial_rotary_factor must be in (0, 1], got \(params.partialRotaryFactor)")
+                }
+            }
+        }
+        if usesRoPE {
+            for layer in 0..<numLayers {
+                let dims = headDim(forLayer: layer)
+                guard dims > 0, dims.isMultiple(of: 2) else {
+                    throw SwiftMLError.invalidParameter(
+                        "LLMConfig rotary head dimension must be positive and even, got \(dims) in layer \(layer)")
+                }
+            }
+        }
+    }
+
+    /// The validated key/value head count. Call ``validate()`` first; this traps on a configuration it rejects.
     func validatedKVHeadCount() -> Int {
         precondition(numHeads > 0 && hiddenDim > 0 && (checkpointHeadDim != nil || hiddenDim % numHeads == 0),
                      "hiddenDim must be positive and divisible by a positive numHeads")

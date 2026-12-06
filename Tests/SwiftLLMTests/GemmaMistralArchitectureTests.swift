@@ -218,7 +218,7 @@ struct GemmaMistralArchitectureTests {
         #expect(cfg.slidingWindow == 2)
         #expect(cfg.numKVHeads == 2)
 
-        let decoder = TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["<a>": 0], merges: []))
+        let decoder = try TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["<a>": 0], merges: []))
         Self.populateDeterministicWeights(decoder)
         #expect(!(decoder.layers[0].norm1 is GemmaRMSNorm))
         // Verify SiLU activation on unit gate/up/down FFN basis vector: silu(1.0) ~= 0.7311
@@ -308,7 +308,7 @@ struct GemmaMistralArchitectureTests {
         #expect(cfg.attentionSoftcap == 5.0)
         #expect(cfg.finalSoftcap == 4.0)
 
-        let decoder = TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["<a>": 0], merges: []))
+        let decoder = try TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["<a>": 0], merges: []))
         Self.populateDeterministicWeights(decoder)
         #expect(decoder.layers[0].norm1 is GemmaRMSNorm)
         // Verify GELU (tanh approximation) FFN on unit gate/up/down: gelu_approx(1.0) ~= 0.8412 != silu(1.0)
@@ -393,7 +393,7 @@ struct GemmaMistralArchitectureTests {
         #expect(isFinite(clipped).all().item(Bool.self))
 
         // Embedding scale in Gemma 3 rounds via BFloat16
-        let decoder = TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["<a>": 0], merges: []))
+        let decoder = try TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["<a>": 0], merges: []))
         #expect(decoder.layers[0].qNorm is GemmaRMSNorm)
         #expect(decoder.layers[0].kNorm is GemmaRMSNorm)
         let expectedBF16Scale = MLXArray(Float(cfg.hiddenDim).squareRoot()).asType(.bfloat16).asType(.float32).item(Float.self)
@@ -622,7 +622,7 @@ struct GemmaMistralArchitectureTests {
             intermediateSize: 16,
             maxSeqLen: expectedTokens.count
         )
-        let decoder = TransformerDecoder(config: cfg, tokenizer: tokenizer)
+        let decoder = try TransformerDecoder(config: cfg, tokenizer: tokenizer)
         Self.populateDeterministicWeights(decoder)
 
         var completionInfo: GenerationCompletionInfo?
@@ -732,7 +732,7 @@ struct GemmaMistralArchitectureTests {
         try Self.makeMinimalGemmaTokenizerJSON(vocabSize: 300).write(to: dir.appendingPathComponent("tokenizer.json"))
         try MLX.save(arrays: packed, url: dir.appendingPathComponent("model.safetensors"))
 
-        let refDecoder = TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["<a>": 0], merges: []))
+        let refDecoder = try TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["<a>": 0], merges: []))
         #expect(refDecoder.loadWeights(dequantized).isEmpty)
 
         let quantDecoder = try TransformerDecoder.load(directory: dir)

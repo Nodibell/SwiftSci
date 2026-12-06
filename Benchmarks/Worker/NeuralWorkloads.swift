@@ -166,7 +166,7 @@ extension Worker {
           maxSeqLen: input.config.maxLength, rmsNormEps: 0.0009765625,
           positionalEncoding: input.position == "learned" ? .learned : .rope(base: 10000))
         let tokenizer = BPETokenizer(vocab: ["<unk>": 0], merges: [])
-        let model = TransformerDecoder(config: config, tokenizer: tokenizer)
+        let model = try TransformerDecoder(config: config, tokenizer: tokenizer)
         let tensors = input.weights.mapValues { MLXArray($0.values, $0.shape) }
         if input.loading == "direct" {
           try model.update(

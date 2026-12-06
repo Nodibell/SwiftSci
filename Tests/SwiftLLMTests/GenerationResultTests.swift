@@ -34,8 +34,8 @@ struct GenerationResultTests {
 
     private func model(capacity: Int = 8, stops: Set<Int> = [], bytes: Bool = false,
                        cancel: Bool = false, emptyByteToken: Bool = false,
-                       secondTokenText: String? = nil) -> TransformerDecoder {
-        let model = TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0,
+                       secondTokenText: String? = nil) throws -> TransformerDecoder {
+        let model = try TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0,
             hiddenDim: 8, numHeads: 1, maxSeqLen: capacity, eosTokenIDs: stops),
             tokenizer: FixtureTokenizer(bytes: bytes, emptyByteToken: emptyByteToken, cancel: cancel,
                                         secondTokenText: secondTokenText))
@@ -115,7 +115,7 @@ struct GenerationResultTests {
 
     @Test("An empty byte token stops generation and flushes the incomplete scalar")
     func emptyByteTokenStops() async throws {
-        let model = model(bytes: true, emptyByteToken: true)
+        let model = try model(bytes: true, emptyByteToken: true)
         let result = try await events(model)
         let completion = try info(result)
         #expect(completion.stopReason == .stop)
@@ -132,7 +132,7 @@ struct GenerationResultTests {
 
     @Test("Configured EOS IDs take precedence over empty or unknown decoded text", arguments: ["", "<unk>"])
     func configuredEOSOwnsStopping(secondTokenText: String) async throws {
-        let model = model(stops: [4], secondTokenText: secondTokenText)
+        let model = try model(stops: [4], secondTokenText: secondTokenText)
         let result = try await events(model)
         let completion = try info(result)
         let expected = "A" + secondTokenText + "C"
@@ -169,7 +169,7 @@ struct GenerationResultTests {
 
     @Test("Public generation preserves prompts spanning multiple prefill chunks")
     func multiChunkPrompt() async throws {
-        let model = model(capacity: 2053)
+        let model = try model(capacity: 2053)
         let prompt = String(repeating: "P", count: 2050)
         let result = try await events(model, prompt: prompt, maxTokens: 2)
         let completion = try info(result)
@@ -187,7 +187,7 @@ struct GenerationResultTests {
 
     @Test("Both legacy adapters preserve detailed-stream text")
     func adapters() async throws {
-        let model = model(stops: [3])
+        let model = try model(stops: [3])
         let options = LLMOptions(sampling: .greedy, maxTokens: 5)
         let detail = try await events(model).compactMap(\.chunk).joined()
         var plain = ""
@@ -208,7 +208,7 @@ struct GenerationResultTests {
             (-1, "P", 1, .invalidContextLimit(-1)),
             (Int.min, "P", 1, .invalidContextLimit(Int.min))
         ] {
-            let model = model(capacity: capacity)
+            let model = try model(capacity: capacity)
             #expect(model.config.maxSeqLen == capacity)
             var emitted = 0
             let options = LLMOptions(sampling: .greedy, maxTokens: budget)
@@ -252,7 +252,7 @@ struct GenerationResultTests {
 
     @Test("A cancelled caller cannot start generation", arguments: [0, 1, 2])
     func cancelledCaller(api: Int) async throws {
-        let model = TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0,
+        let model = try TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0,
             hiddenDim: 8, numHeads: 1, maxSeqLen: 8), tokenizer: UnexpectedTokenizer())
         let cancelled = await Task {
             withUnsafeCurrentTask { $0?.cancel() }

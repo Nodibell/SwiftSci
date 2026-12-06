@@ -110,7 +110,8 @@ public actor SemanticVectorMemory: AgentMemory {
         metric: VectorMetric = .cosineSimilarity,
         embedder: @escaping @Sendable (String) async throws -> [Double]
     ) {
-        self.index = HNSWIndex(metric: metric, M: 16, efConstruction: 200, efSearch: 50)
+        // These constants satisfy every HNSWIndex parameter check, so the initializer cannot throw here.
+        self.index = try! HNSWIndex(metric: metric, M: 16, efConstruction: 200, efSearch: 50)
         self.embedder = embedder
     }
 

@@ -195,7 +195,7 @@ public struct ChunkedDataFrame: AsyncSequence, Sendable {
         for try await chunk in self {
             let (newTotal, overflow) = total.addingReportingOverflow(chunk.rowCount)
             guard !overflow else {
-                throw SwiftMLError.invalidParameter("ChunkedDataFrame total row count overflows Int")
+                throw SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "ChunkedDataFrame total row count overflows Int")
             }
             total = newTotal
         }

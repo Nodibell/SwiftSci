@@ -355,7 +355,7 @@ extension TransformerDecoder {
         let shards = try ModelDownloader.shardNames(in: directory)
         let quantization = AffineQuantizationConfig(configJSON: configData)
 
-        let decoder = TransformerDecoder(config: config, tokenizer: tokenizer)
+        let decoder = try TransformerDecoder(config: config, tokenizer: tokenizer)
         decoder.setGenerationConfiguration(generationConfig)
         var missingAcrossShards: Set<String>?
         var missingNorms = Set(decoder.expectedDenseParameterKeys)

@@ -143,12 +143,40 @@ struct SwiftMLErrorCoverageTests {
             .fileNotFound(URL(fileURLWithPath: "/tmp/missing.csv")),
             .insufficientData(minimum: 10, got: 2),
             .emptyTimeSeries,
-            .invalidAlpha(1.5)
+            .invalidAlpha(1.5),
+            .resourceLimitExceeded(resource: .inputSize, detail: "Matrix element count overflows Int"),
+            .resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor 'w' element count overflows Int"),
+            .resourceLimitExceeded(resource: .backendWorkspace, detail: "PCA SVD dimensions exceed the LAPACK limits")
         ]
 
         for err in errors {
             #expect(!err.description.isEmpty)
             #expect(err.errorDescription != nil)
         }
+    }
+
+    @Test("ResourceLimit and resourceLimitExceeded preserve descriptions, equality, and coding")
+    func testResourceLimitErrors() throws {
+        #expect(ResourceLimit.inputSize.description == "Input size")
+        #expect(ResourceLimit.modelSize.description == "Model size")
+        #expect(ResourceLimit.backendWorkspace.description == "Backend workspace")
+
+        for limit in [ResourceLimit.inputSize, .modelSize, .backendWorkspace] {
+            let encoded = try JSONEncoder().encode(limit)
+            let decoded = try JSONDecoder().decode(ResourceLimit.self, from: encoded)
+            #expect(decoded == limit)
+
+            let error = SwiftMLError.resourceLimitExceeded(resource: limit, detail: "test limit")
+            #expect(error.errorDescription == "\(limit.description) limit exceeded: test limit")
+            #expect(error.description == error.errorDescription)
+        }
+
+        let errA = SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "overflow")
+        let errB = SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "overflow")
+        let errC = SwiftMLError.resourceLimitExceeded(resource: .backendWorkspace, detail: "overflow")
+        let errD = SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "other")
+        #expect(errA == errB)
+        #expect(errA != errC)
+        #expect(errA != errD)
     }
 }

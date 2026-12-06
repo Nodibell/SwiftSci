@@ -128,7 +128,7 @@ enum PCAComputation {
         dgesdd_(&job, &m, &n, &values, &lda, &singular, &u, &ldu, &vt, &ldvt, &query, &lwork, &iwork, &info)
         guard info == 0 else { throw ClusterError.svdFailed(info: info) }
         guard let workspace = Int32(exactly: query[0]), workspace > 0 else {
-            throw ClusterError.invalidParameter("PCA SVD workspace exceeds backend limits.")
+            throw ClusterError.resourceLimitExceeded(resource: .backendWorkspace, detail: "PCA SVD workspace exceeds the LAPACK limits")
         }
         lwork = workspace
         var work = [Double](repeating: 0, count: Int(lwork))

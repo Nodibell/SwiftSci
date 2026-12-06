@@ -185,7 +185,7 @@ public actor LinearRegression: RegressorEstimator {
         let numSamples = features.count, numFeatures = features.width
         guard numSamples <= Int32.max, numFeatures < Int32.max,
               !numSamples.multipliedReportingOverflow(by: numFeatures + 1).overflow else {
-            throw SwiftMLError.invalidParameter("Regression dimensions exceed the solver capacity")
+            throw SwiftMLError.resourceLimitExceeded(resource: .backendWorkspace, detail: "Regression dimensions exceed the LAPACK solver limits")
         }
         let device = await HardwareRouter.shared.resolveDevice(for: "LinearRegression", sampleCount: numSamples,
             featureCount: numFeatures, requestedDevice: requestedDevice)

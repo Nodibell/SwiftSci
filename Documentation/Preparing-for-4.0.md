@@ -40,7 +40,14 @@ pull request together with its migration-guide entry.
 - **Platforms.** Minimum macOS 26, iOS 26 and visionOS 26. MLX-backed modules move behind the default-on `MLX`
   package trait. MLX runs on macOS and iOS / iPadOS. visionOS has not been tested on a device and uses only the CPU path.
 - **Errors instead of crashes.** `precondition`s that public input can reach (`SparseMatrix`, `RoPEEmbedding`,
-  `TransformerDecoder`, CSV parsing, `HNSWIndex`) become thrown errors, so these calls gain `try`.
+  `TransformerDecoder`, `HNSWIndex`) become thrown errors, so those initializers gain `try`. `LLMConfig.validate()`
+  and `Llama3RoPEScaling.validate()` validate configuration parameters explicitly; `HNSWIndex.searchValidated` throws on
+  non-positive `topK` or `efSearch` while `HNSWIndex.search` returns `[]`. CSV preconditions in `SystemsCSVParser` and
+  `CSVEagerReader` stay internal invariants guarded by `maxRows` and `chunkSize` before public input reaches them.
+  Overflow and backend-limit guards across PCA/SVD, DataFrame matrices/batches/pivots, GGUF parsing, regression
+  solvers, and preprocessing report `SwiftMLError.resourceLimitExceeded(resource:detail:)` with `ResourceLimit`
+  (`.inputSize`, `.modelSize`, `.backendWorkspace`). Exhaustive `switch` statements over `SwiftMLError` or `HNSWError`
+  must handle the new cases.
 - **Value types.** `LabelEncoder`, `OneHotEncoder`, `OrdinalEncoder`, `ColumnTransformer`, `HashingVectorizer`,
   `PlattScaling`, `IsotonicRegression`, `CoxProportionalHazards` and `KDTree` become structs with `mutating fit`, like
   `StandardScaler`. Store them in `var`. Code that shares one instance by reference must pass the fitted value instead.

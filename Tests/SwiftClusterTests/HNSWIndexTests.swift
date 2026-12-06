@@ -6,8 +6,8 @@ import Foundation
 struct HNSWIndexTests {
 
     @Test("HNSWIndex basic insertion and exact nearest match")
-    func testBasicInsertionAndSearch() async {
-        let index = HNSWIndex(metric: .euclideanDistance, M: 8, efConstruction: 64, efSearch: 32, seed: 123)
+    func testBasicInsertionAndSearch() async throws {
+        let index = try HNSWIndex(metric: .euclideanDistance, M: 8, efConstruction: 64, efSearch: 32, seed: 123)
 
         await index.add(id: "origin", vector: [0.0, 0.0, 0.0], metadata: ["label": "zero"])
         await index.add(id: "near", vector: [0.1, 0.1, 0.0], metadata: ["label": "near"])
@@ -31,8 +31,8 @@ struct HNSWIndexTests {
     }
 
     @Test("HNSWIndex with Cosine Similarity metric")
-    func testCosineSimilaritySearch() async {
-        let index = HNSWIndex(metric: .cosineSimilarity, M: 8, efConstruction: 64, efSearch: 32, seed: 42)
+    func testCosineSimilaritySearch() async throws {
+        let index = try HNSWIndex(metric: .cosineSimilarity, M: 8, efConstruction: 64, efSearch: 32, seed: 42)
 
         await index.add(id: "north", vector: [0.0, 1.0])
         await index.add(id: "northeast", vector: [0.7071, 0.7071])
@@ -48,8 +48,8 @@ struct HNSWIndexTests {
     }
 
     @Test("HNSWIndex with Dot Product metric")
-    func testDotProductSearch() async {
-        let index = HNSWIndex(metric: .dotProduct, M: 8, efConstruction: 64, efSearch: 32, seed: 99)
+    func testDotProductSearch() async throws {
+        let index = try HNSWIndex(metric: .dotProduct, M: 8, efConstruction: 64, efSearch: 32, seed: 99)
 
         await index.add(id: "large", vector: [10.0, 10.0])
         await index.add(id: "medium", vector: [3.0, 3.0])
@@ -63,8 +63,8 @@ struct HNSWIndexTests {
     }
 
     @Test("HNSWIndex high-dimensional recall against linear scan")
-    func testHighDimensionalRecall() async {
-        let index = HNSWIndex(metric: .euclideanDistance, M: 16, efConstruction: 100, efSearch: 50, seed: 777)
+    func testHighDimensionalRecall() async throws {
+        let index = try HNSWIndex(metric: .euclideanDistance, M: 16, efConstruction: 100, efSearch: 50, seed: 777)
         let numVectors = 150
         let dim = 16
 
@@ -89,8 +89,8 @@ struct HNSWIndexTests {
     }
 
     @Test("HNSWIndex concurrent actor access")
-    func testConcurrentActorAccess() async {
-        let index = HNSWIndex(metric: .euclideanDistance, M: 8, efConstruction: 50, efSearch: 20)
+    func testConcurrentActorAccess() async throws {
+        let index = try HNSWIndex(metric: .euclideanDistance, M: 8, efConstruction: 50, efSearch: 20)
 
         await withTaskGroup(of: Void.self) { group in
             for i in 0..<50 {
@@ -111,7 +111,7 @@ struct HNSWIndexTests {
 
     @Test("HNSWIndex enforces dimension invariant via addValidated/searchValidated and prevents silent prefix truncation")
     func testDimensionInvariantAndValidatedAPIs() async throws {
-        let index = HNSWIndex(metric: .euclideanDistance, M: 8, efConstruction: 32, efSearch: 16, seed: 42)
+        let index = try HNSWIndex(metric: .euclideanDistance, M: 8, efConstruction: 32, efSearch: 16, seed: 42)
         #expect(await index.dimension == nil)
 
         // Empty vector throws in addValidated
@@ -143,5 +143,16 @@ struct HNSWIndexTests {
         #expect(validResults.count == 2)
         #expect(validResults[0].id == "B")
         #expect(validResults[1].id == "A")
+    }
+
+    @Test("HNSWIndex rejects invalid parameters with errors instead of crashing")
+    func testInvalidParametersThrow() async throws {
+        #expect(throws: HNSWError.self) { try HNSWIndex(M: 1) }
+        #expect(throws: HNSWError.self) { try HNSWIndex(M: 16, efConstruction: 8) }
+        #expect(throws: HNSWError.self) { try HNSWIndex(efSearch: 0) }
+        let index = try HNSWIndex(M: 4, efConstruction: 8, efSearch: 4)
+        try await index.addValidated(id: "a", vector: [1.0, 0.0])
+        await #expect(throws: HNSWError.self) { try await index.searchValidated(query: [1.0, 0.0], topK: 0) }
+        #expect(await index.search(query: [1.0, 0.0], topK: 0).isEmpty)
     }
 }

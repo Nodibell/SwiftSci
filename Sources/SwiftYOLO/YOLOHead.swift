@@ -299,14 +299,13 @@ extension YOLOHead {
     /// ConvBlocks; YOLO11 a 3×3 depthwise ConvBlock before each 1×1 ConvBlock.
     static func classBranch(input: Int, width: Int, architecture: YOLOArchitecture)
         -> (ConvBlock?, ConvBlock, ConvBlock?, ConvBlock) {
-        switch architecture {
-        case .yolov8:
-            return (nil, ConvBlock(cIn: input, cOut: width, k: 3, s: 1), nil, ConvBlock(cIn: width, cOut: width, k: 3, s: 1))
-        case .yolo11:
+        if architecture == .yolo11 {
             return (ConvBlock(cIn: input, cOut: input, k: 3, s: 1, p: nil, g: input, activates: true),
                     ConvBlock(cIn: input, cOut: width, k: 1, s: 1),
                     ConvBlock(cIn: width, cOut: width, k: 3, s: 1, p: nil, g: width, activates: true),
                     ConvBlock(cIn: width, cOut: width, k: 1, s: 1))
+        } else {
+            return (nil, ConvBlock(cIn: input, cOut: width, k: 3, s: 1), nil, ConvBlock(cIn: width, cOut: width, k: 3, s: 1))
         }
     }
 

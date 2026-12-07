@@ -48,4 +48,31 @@ struct TreeSHAPDefaultWeightingTests {
         #expect(a == b)
         #expect(a.baseValue == 4)
     }
+
+    @Test("TreeNodeWeighting supports Codable round-trip, Hashable, and legacy 3.x enum JSON decoding")
+    func treeNodeWeightingCodableAndHashable() throws {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        #expect(Set([TreeNodeWeighting.uniformLeaf, .empiricalCover, .uniformLeaf]).count == 2)
+        #expect(TreeNodeWeighting.uniformLeaf.rawValue == "uniformLeaf")
+        #expect(TreeNodeWeighting.empiricalCover.rawValue == "empiricalCover")
+
+        for weighting in [TreeNodeWeighting.uniformLeaf, .empiricalCover] {
+            let data = try encoder.encode(weighting)
+            let decoded = try decoder.decode(TreeNodeWeighting.self, from: data)
+            #expect(decoded == weighting)
+        }
+
+        // Legacy 3.x synthesized enum JSON payloads
+        let legacyUniform = Data(#"{"uniformLeaf":{}}"#.utf8)
+        let legacyCover = Data(#"{"empiricalCover":{}}"#.utf8)
+        #expect(try decoder.decode(TreeNodeWeighting.self, from: legacyUniform) == .uniformLeaf)
+        #expect(try decoder.decode(TreeNodeWeighting.self, from: legacyCover) == .empiricalCover)
+
+        // Unknown values fail decoding
+        #expect(throws: DecodingError.self) {
+            _ = try decoder.decode(TreeNodeWeighting.self, from: Data(#""unknownWeighting""#.utf8))
+        }
+    }
 }

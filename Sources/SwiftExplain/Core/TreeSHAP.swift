@@ -19,18 +19,76 @@ public struct TreeSHAPExplanation: Sendable, Codable, Equatable {
 }
 
 /// Leaf weighting strategy used by ``TreeSHAP`` when marginalizing unconditioned branches.
-public enum TreeNodeWeighting: Sendable, Codable, Equatable {
+public struct TreeNodeWeighting: Sendable, Equatable, Hashable, Codable {
+    private enum Kind: String, Sendable, Equatable, Hashable, Codable {
+        case uniformLeaf
+        case empiricalCover
+    }
+
+    private let kind: Kind
+
+    /// Stable string identifier for the leaf weighting strategy.
+    public var rawValue: String { kind.rawValue }
+
+    private init(kind: Kind) {
+        self.kind = kind
+    }
+
     /// Assigns uniform weight `1.0` to every leaf and sums internal node weights bottom-up.
     ///
     /// The resulting `baseValue` is the unweighted mean of the leaf values, not the expected training prediction,
     /// and attributions differ from the `shap` package. Use it only to reproduce results from before 3.16.2.
-    case uniformLeaf
+    public static let uniformLeaf = TreeNodeWeighting(kind: .uniformLeaf)
     /// Uses empirical training sample counts (`FlatTreeNode.cover`) on leaves when all reachable leaves provide finite positive `cover`,
     /// falling back gracefully to ``uniformLeaf`` otherwise (e.g., for legacy `<= 3.13.3` serialized models).
     ///
     /// This is the path-dependent TreeSHAP of Lundberg et al. and the `shap` package: `baseValue` is the expected
     /// prediction over the training rows that built the tree. The default since 3.16.2.
-    case empiricalCover
+    public static let empiricalCover = TreeNodeWeighting(kind: .empiricalCover)
+
+    private enum LegacyCodingKeys: String, CodingKey {
+        case uniformLeaf
+        case empiricalCover
+    }
+
+    private enum EmptyKeys: CodingKey {}
+
+    /// Encodes the leaf weighting strategy as a single string value.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(kind.rawValue)
+    }
+
+    /// Decodes a leaf weighting strategy from either its string identifier or the legacy 3.x synthesized enum JSON format.
+    public init(from decoder: any Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let raw = try? single.decode(String.self) {
+            guard let parsed = Kind(rawValue: raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: single,
+                    debugDescription: "Unknown TreeNodeWeighting rawValue: '\(raw)'"
+                )
+            }
+            self.kind = parsed
+            return
+        }
+
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        if legacy.contains(.uniformLeaf) {
+            _ = try legacy.nestedContainer(keyedBy: EmptyKeys.self, forKey: .uniformLeaf)
+            self.kind = .uniformLeaf
+        } else if legacy.contains(.empiricalCover) {
+            _ = try legacy.nestedContainer(keyedBy: EmptyKeys.self, forKey: .empiricalCover)
+            self.kind = .empiricalCover
+        } else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "Invalid TreeNodeWeighting representation"
+                )
+            )
+        }
+    }
 }
 
 /// TreeSHAP (Tree Shapley Additive Explanations) for decision trees, random forests, and gradient boosted trees

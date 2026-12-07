@@ -4,15 +4,25 @@ import SwiftML
 // MARK: - Task Type
 
 /// Specifies the machine learning problem domain for an AutoML session.
-public enum AutoMLTaskType: Sendable, Equatable {
+public struct AutoMLTaskType: Sendable, Equatable, Hashable, CustomStringConvertible {
+    /// Stable string identifier for the task type.
+    public let rawValue: String
+
+    /// Textual representation of the task type.
+    public var description: String { rawValue }
+
+    internal init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
     /// Inferred from target values using a conservative rule (see ``AutoML`` documentation).
     /// Throws ``AutoMLError/ambiguousTaskType(uniqueValues:sampleCount:)`` when the rule
     /// cannot decide with confidence; pass an explicit task type in that case.
-    case auto
+    public static let auto = AutoMLTaskType(rawValue: "auto")
     /// Discrete classification. Every target must be a finite whole number.
-    case classification
+    public static let classification = AutoMLTaskType(rawValue: "classification")
     /// Continuous regression.
-    case regression
+    public static let regression = AutoMLTaskType(rawValue: "regression")
 }
 
 // MARK: - Strategy
@@ -22,10 +32,20 @@ public enum AutoMLTaskType: Sendable, Equatable {
 /// Only strategies that are fully implemented are exposed. Hyperparameter search
 /// (grid / random over a typed search space) is intentionally not offered yet;
 /// use ``GridSearchCV`` or ``RandomizedSearchCV`` for tuning a single estimator.
-public enum AutoMLStrategy: Sendable, Equatable {
+public struct AutoMLStrategy: Sendable, Equatable, Hashable, CustomStringConvertible {
+    /// Stable string identifier for the AutoML strategy.
+    public let rawValue: String
+
+    /// Textual representation of the strategy.
+    public var description: String { rawValue }
+
+    internal init(rawValue: String) {
+        self.rawValue = rawValue
+    }
+
     /// Evaluates a fixed set of baseline architectures with default hyperparameters:
     /// Logistic/Linear Regression, Decision Tree, Random Forest and MLP.
-    case modelSelection
+    public static let modelSelection = AutoMLStrategy(rawValue: "modelSelection")
 }
 
 // MARK: - Errors
@@ -430,15 +450,14 @@ public actor AutoML {
         let uniqueCount = Set(targets).count
         guard uniqueCount >= 2 else { throw AutoMLError.constantTarget }
 
-        switch taskType {
-        case .classification:
+        if taskType == .classification {
             if let bad = targets.first(where: { !isWhole($0) }) {
                 throw AutoMLError.nonIntegerClassLabel(bad)
             }
             return true
-        case .regression:
+        } else if taskType == .regression {
             return false
-        case .auto:
+        } else {
             guard targets.allSatisfy(isWhole) else { return false }
             let maxClasses = Self.autoClassificationMaxClasses
             if uniqueCount <= maxClasses { return true }

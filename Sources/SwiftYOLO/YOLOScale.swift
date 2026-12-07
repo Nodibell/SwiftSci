@@ -10,26 +10,96 @@ import Foundation
 import SwiftVision
 
 /// YOLOv8 model size, matching the Ultralytics `n`, `s`, `m`, `l`, and `x` variants.
-public enum YOLOSize: String, CaseIterable, Sendable, Codable {
+public struct YOLOSize: RawRepresentable, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    /// Stable string identifier for the model size (`"n"`, `"s"`, `"m"`, `"l"`, or `"x"`).
+    public let rawValue: String
+
+    /// Creates a `YOLOSize` from its string identifier, returning `nil` for unknown sizes.
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "n", "s", "m", "l", "x":
+            self.rawValue = rawValue
+        default:
+            return nil
+        }
+    }
+
     /// Nano.
-    case n
+    public static let n = YOLOSize(rawValue: "n")!
     /// Small.
-    case s
+    public static let s = YOLOSize(rawValue: "s")!
     /// Medium.
-    case m
+    public static let m = YOLOSize(rawValue: "m")!
     /// Large.
-    case l
+    public static let l = YOLOSize(rawValue: "l")!
     /// Extra large.
-    case x
+    public static let x = YOLOSize(rawValue: "x")!
+
+    /// All standard Ultralytics sizes in ascending order (`n`, `s`, `m`, `l`, `x`).
+    public static let allCases: [YOLOSize] = [.n, .s, .m, .l, .x]
+
+    /// Encodes the size as a single string value.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    /// Decodes a size from its string raw value.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let value = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown YOLOSize rawValue: '\(raw)'"
+            )
+        }
+        self = value
+    }
 }
 
 /// Ultralytics architecture family of a ``YOLOScale``.
-public enum YOLOArchitecture: String, CaseIterable, Sendable, Codable {
+public struct YOLOArchitecture: RawRepresentable, CaseIterable, Sendable, Equatable, Hashable, Codable {
+    /// Stable string identifier for the architecture family (`"yolov8"` or `"yolo11"`).
+    public let rawValue: String
+
+    /// Creates a `YOLOArchitecture` from its string identifier, returning `nil` for unknown architectures.
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "yolov8", "yolo11":
+            self.rawValue = rawValue
+        default:
+            return nil
+        }
+    }
+
     /// YOLOv8: `C2f` blocks, `SPPF`, and a detection head at layer 22.
-    case yolov8
+    public static let yolov8 = YOLOArchitecture(rawValue: "yolov8")!
     /// YOLO11: `C3k2` blocks, `SPPF` followed by `C2PSA` attention, and a detection head at layer 23 whose class
     /// branch uses depthwise convolutions.
-    case yolo11
+    public static let yolo11 = YOLOArchitecture(rawValue: "yolo11")!
+
+    /// All supported Ultralytics architecture families.
+    public static let allCases: [YOLOArchitecture] = [.yolov8, .yolo11]
+
+    /// Encodes the architecture as a single string value.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    /// Decodes an architecture from its string raw value.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let value = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown YOLOArchitecture rawValue: '\(raw)'"
+            )
+        }
+        self = value
+    }
 }
 
 /// Depth and width multipliers that derive a YOLOv8 or YOLO11 variant from the base architecture.
@@ -95,11 +165,11 @@ public struct YOLOScale: Sendable, Equatable, Hashable, Codable {
     /// Detection scales from Ultralytics `yolov8.yaml`.
     public static func detection(_ size: YOLOSize) -> YOLOScale {
         switch size {
-        case .n: return YOLOScale(size: .n, depthMultiple: 0.33, widthMultiple: 0.25, maxChannels: 1024)
         case .s: return YOLOScale(size: .s, depthMultiple: 0.33, widthMultiple: 0.50, maxChannels: 1024)
         case .m: return YOLOScale(size: .m, depthMultiple: 0.67, widthMultiple: 0.75, maxChannels: 768)
         case .l: return YOLOScale(size: .l, depthMultiple: 1.00, widthMultiple: 1.00, maxChannels: 512)
         case .x: return YOLOScale(size: .x, depthMultiple: 1.00, widthMultiple: 1.25, maxChannels: 512)
+        default: return YOLOScale(size: .n, depthMultiple: 0.33, widthMultiple: 0.25, maxChannels: 1024)
         }
     }
 
@@ -108,9 +178,10 @@ public struct YOLOScale: Sendable, Equatable, Hashable, Codable {
     ///   - size: Model size.
     ///   - architecture: Architecture family.
     public static func detection(_ size: YOLOSize, architecture: YOLOArchitecture) -> YOLOScale {
-        switch architecture {
-        case .yolov8: return detection(size)
-        case .yolo11: return yolo11(size)
+        if architecture == .yolo11 {
+            return yolo11(size)
+        } else {
+            return detection(size)
         }
     }
 
@@ -119,20 +190,21 @@ public struct YOLOScale: Sendable, Equatable, Hashable, Codable {
     ///   - size: Model size.
     ///   - architecture: Architecture family.
     public static func classification(_ size: YOLOSize, architecture: YOLOArchitecture) -> YOLOScale {
-        switch architecture {
-        case .yolov8: return classification(size)
-        case .yolo11: return yolo11(size)
+        if architecture == .yolo11 {
+            return yolo11(size)
+        } else {
+            return classification(size)
         }
     }
 
     /// YOLO11 scales (`[depth, width, maxChannels]`), shared by `yolo11.yaml` and `yolo11-cls.yaml`.
     private static func yolo11(_ size: YOLOSize) -> YOLOScale {
         let (depth, width, maxChannels): (Double, Double, Int) = switch size {
-        case .n: (0.50, 0.25, 1024)
         case .s: (0.50, 0.50, 1024)
         case .m: (0.50, 1.00, 512)
         case .l: (1.00, 1.00, 512)
         case .x: (1.00, 1.50, 512)
+        default: (0.50, 0.25, 1024)
         }
         return YOLOScale(size: size, depthMultiple: depth, widthMultiple: width, maxChannels: maxChannels,
                            architecture: .yolo11)

@@ -1,22 +1,8 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import Metal
 import MLX
 import MLXNN
-
-/// The quantization scheme used for compressed model weights.
-public enum QuantizationScheme: Sendable, Equatable {
-    /// 4-bit symmetric quantization with block size 32 (GGUF Q4_0).
-    case q4_0
-    /// 4-bit asymmetric quantization with scale and min offset (GGUF Q4_1).
-    case q4_1
-    /// 8-bit symmetric quantization with block size 32 (GGUF Q8_0).
-    case q8_0
-    /// 4-bit activation-aware weight quantization with configurable group size (AWQ).
-    case awq4(groupSize: Int)
-    /// 8-bit activation-aware weight quantization with configurable group size (AWQ).
-    case awq8(groupSize: Int)
-}
 
 /// Errors occurring during Metal quantized kernel pipeline creation or GPU buffer execution.
 public enum MetalQuantizedError: Error, LocalizedError, Sendable {
@@ -53,6 +39,7 @@ public enum MetalQuantizedError: Error, LocalizedError, Sendable {
 }
 
 /// A thread-safe executor and pipeline cache for Metal quantized MSL GEMV / GEMM kernels.
+// SAFETY: Immutable device/queue handles after init; mutable pipeline cache is guarded by lock (NSLock).
 public final class MetalQuantizedEngine: @unchecked Sendable {
     /// Shared singleton instance.
     public static let shared = MetalQuantizedEngine()
@@ -302,6 +289,7 @@ public final class MetalQuantizedEngine: @unchecked Sendable {
 ///
 /// ## Thread Safety
 /// Forward inference calls via MLX and native Metal pipelines are thread-safe and isolated to unified GPU device queues.
+// SAFETY: Inherits non-Sendable MLXNN.Module; all stored properties and packed weights are immutable after initialization.
 public final class QuantizedLinear: Module, @unchecked Sendable {
     /// The number of input features.
     public let inFeatures: Int

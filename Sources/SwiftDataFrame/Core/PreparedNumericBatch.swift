@@ -63,7 +63,7 @@ public struct PreparedNumericBatch: Sendable {
             throw SwiftMLError.invalidParameter("Column \(columnNames[index]) contains missing values")
         }
         let (count, overflow) = rowCount.multipliedReportingOverflow(by: columnCount)
-        guard !overflow else { throw SwiftMLError.invalidParameter("Matrix element count overflows Int") }
+        guard !overflow else { throw SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "Matrix element count overflows Int") }
         let output: [Double]
         if columnCount == 1 {
             output = columns[0].values

@@ -3,13 +3,93 @@ import Foundation
 // MARK: - GBDT Loss Functions
 
 /// Loss functions available for Gradient Boosted Decision Tree optimization.
-public enum GBDTLoss: Sendable, Codable, Equatable {
+public struct GBDTLoss: Sendable, Equatable, Hashable, Codable {
+    fileprivate enum Kind: String, Sendable, Equatable, Hashable, Codable {
+        case squaredError
+        case absoluteError
+        case quantile
+    }
+
+    fileprivate let kind: Kind
+
+    /// Quantile level in `(0, 1)` for ``quantile(alpha:)``, `nil` otherwise.
+    public let alpha: Double?
+
+    private init(kind: Kind, alpha: Double?) {
+        self.kind = kind
+        self.alpha = alpha
+    }
+
     /// Squared error loss ($L_2$) for conditional mean regression.
-    case squaredError
+    public static let squaredError = GBDTLoss(kind: .squaredError, alpha: nil)
     /// Absolute error loss ($L_1$) for conditional median regression.
-    case absoluteError
+    public static let absoluteError = GBDTLoss(kind: .absoluteError, alpha: nil)
     /// Pinball loss for conditional quantile regression at quantile $\alpha \in (0, 1)$.
-    case quantile(alpha: Double)
+    public static func quantile(alpha: Double) -> GBDTLoss {
+        GBDTLoss(kind: .quantile, alpha: alpha)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case alpha
+    }
+
+    private enum LegacyCodingKeys: String, CodingKey {
+        case squaredError
+        case absoluteError
+        case quantile
+    }
+
+    private enum LegacyQuantileKeys: String, CodingKey {
+        case alpha
+    }
+
+    /// Encodes the loss function configuration using `"kind"` and optional `"alpha"`.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(kind, forKey: .kind)
+        try container.encodeIfPresent(alpha, forKey: .alpha)
+    }
+
+    /// Decodes a loss function from either the `"kind"`/`"alpha"` object format or the legacy 3.x synthesized enum JSON format.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        if container.contains(.kind) {
+            let decodedKind = try container.decode(Kind.self, forKey: .kind)
+            if decodedKind == .quantile {
+                let decodedAlpha = try container.decode(Double.self, forKey: .alpha)
+                self.kind = .quantile
+                self.alpha = decodedAlpha
+            } else {
+                self.kind = decodedKind
+                self.alpha = try container.decodeIfPresent(Double.self, forKey: .alpha)
+            }
+            return
+        }
+
+        let legacyContainer = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        if legacyContainer.contains(.squaredError) {
+            _ = try legacyContainer.nestedContainer(keyedBy: LegacyQuantileKeys.self, forKey: .squaredError)
+            self.kind = .squaredError
+            self.alpha = nil
+        } else if legacyContainer.contains(.absoluteError) {
+            _ = try legacyContainer.nestedContainer(keyedBy: LegacyQuantileKeys.self, forKey: .absoluteError)
+            self.kind = .absoluteError
+            self.alpha = nil
+        } else if legacyContainer.contains(.quantile) {
+            let quantileContainer = try legacyContainer.nestedContainer(keyedBy: LegacyQuantileKeys.self, forKey: .quantile)
+            let decodedAlpha = try quantileContainer.decode(Double.self, forKey: .alpha)
+            self.kind = .quantile
+            self.alpha = decodedAlpha
+        } else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "Invalid GBDTLoss representation"
+                )
+            )
+        }
+    }
 }
 
 // MARK: - Gradient Boosted Decision Trees (Regressor)
@@ -55,8 +135,8 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
         }
         guard maxDepth > 0 else { throw SwiftMLError.invalidParameter("maxDepth must be > 0") }
         guard minSamplesSplit >= 2 else { throw SwiftMLError.invalidParameter("minSamplesSplit must be >= 2") }
-        if case .quantile(let alpha) = loss {
-            guard alpha > 0.0 && alpha < 1.0 && alpha.isFinite else {
+        if loss.kind == .quantile {
+            guard let alpha = loss.alpha, alpha > 0.0 && alpha < 1.0 && alpha.isFinite else {
                 throw SwiftMLError.invalidParameter("quantile alpha must be finite and between 0 and 1 (exclusive)")
             }
         }
@@ -94,8 +174,8 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
         }
         guard maxDepth > 0 else { throw SwiftMLError.invalidParameter("maxDepth must be > 0") }
         guard minSamplesSplit >= 2 else { throw SwiftMLError.invalidParameter("minSamplesSplit must be >= 2") }
-        if case .quantile(let alpha) = loss {
-            guard alpha > 0.0 && alpha < 1.0 && alpha.isFinite else {
+        if loss.kind == .quantile {
+            guard let alpha = loss.alpha, alpha > 0.0 && alpha < 1.0 && alpha.isFinite else {
                 throw SwiftMLError.invalidParameter("quantile alpha must be finite and between 0 and 1 (exclusive)")
             }
         }
@@ -218,15 +298,15 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
         }
         
         let n = features.count
-        switch loss {
+        switch loss.kind {
         case .squaredError:
             initialPrediction = targets.mean()
         case .absoluteError:
             let sorted = targets.sorted()
             initialPrediction = GradientBoostedTreesRegressor.computeQuantile(sorted: sorted, alpha: 0.5)
-        case .quantile(let alpha):
+        case .quantile:
             let sorted = targets.sorted()
-            initialPrediction = GradientBoostedTreesRegressor.computeQuantile(sorted: sorted, alpha: alpha)
+            initialPrediction = GradientBoostedTreesRegressor.computeQuantile(sorted: sorted, alpha: loss.alpha!)
         }
         
         var currentPredictions = [Double](repeating: initialPrediction, count: n)
@@ -242,12 +322,13 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
             let rawResiduals = zip(targets, currentPredictions).map { $0 - $1 }
             let pseudoResiduals: [Double]
 
-            switch loss {
+            switch loss.kind {
             case .squaredError:
                 pseudoResiduals = rawResiduals
             case .absoluteError:
                 pseudoResiduals = rawResiduals.map { $0 >= 0 ? 1.0 : -1.0 }
-            case .quantile(let alpha):
+            case .quantile:
+                let alpha = loss.alpha!
                 pseudoResiduals = rawResiduals.map { $0 >= 0 ? alpha : (alpha - 1.0) }
             }
             
@@ -263,7 +344,7 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
                 nodes: &nodes
             )
 
-            switch loss {
+            switch loss.kind {
             case .squaredError:
                 break
             case .absoluteError:
@@ -273,12 +354,12 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
                     residuals: rawResiduals,
                     alpha: 0.5
                 )
-            case .quantile(let alpha):
+            case .quantile:
                 GradientBoostedTreesRegressor.updateLeafQuantileValues(
                     nodes: &nodes,
                     features: features,
                     residuals: rawResiduals,
-                    alpha: alpha
+                    alpha: loss.alpha!
                 )
             }
 
@@ -295,12 +376,13 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
                 for vi in 0..<valX.count {
                     valPredictions[vi] += lr * GradientBoostedTreesRegressor.predictSample(valX[vi], nodes: nodes)
                     let diff = valY[vi] - valPredictions[vi]
-                    switch loss {
+                    switch loss.kind {
                     case .squaredError:
                         valLoss += diff * diff
                     case .absoluteError:
                         valLoss += abs(diff)
-                    case .quantile(let alpha):
+                    case .quantile:
+                        let alpha = loss.alpha!
                         valLoss += diff >= 0 ? alpha * diff : (alpha - 1.0) * diff
                     }
                 }
@@ -348,6 +430,7 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
             let localTrees = trees
             results.withUnsafeMutableBufferPointer { buf in
                 guard let basePtr = buf.baseAddress else { return }
+                // SAFETY: concurrentPerform workers write only to disjoint index i before returning.
                 struct UnsafeSendablePtr: @unchecked Sendable {
                     let ptr: UnsafeMutablePointer<Double>
                 }

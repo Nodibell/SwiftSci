@@ -22,7 +22,7 @@ struct DataFrameSelectionTests {
     @Test("select with unknown column throws columnNotFound")
     func selectUnknown() throws {
         let df = try makeDF()
-        #expect(throws: DataFrameError.self) {
+        #expect(throws: SwiftMLError.self) {
             try df.select("nonexistent")
         }
     }

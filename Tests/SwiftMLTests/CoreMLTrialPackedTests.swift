@@ -5,7 +5,6 @@ import SwiftPreprocessing
 
 @Suite("Trial packed Core ML input", .serialized)
 struct CoreMLTrialPackedTests {
-    @available(macOS 15, *)
     @Test func copyIdentityAndRelease() async throws {
         try await withPreparedMatrixModel(2) { url in
             let input = try PreparedNumericBatch(columnNames: ["x", "y"], columns: [[1, 2, 3], [4, 5, 6]])
@@ -29,7 +28,6 @@ struct CoreMLTrialPackedTests {
         }
     }
 
-    @available(macOS 15, *)
     @Test(arguments: [2, 4]) func rejectsInvalidInputWithoutReserving(bytes: Int) async throws {
         try await withPreparedMatrixModel(bytes) { url in
             let input = try PreparedNumericBatch(columnNames: ["x", "y"], columns: [[1, 2, 3], [4, 5, 6]])

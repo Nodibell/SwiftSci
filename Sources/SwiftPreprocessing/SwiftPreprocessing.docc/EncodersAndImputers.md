@@ -13,7 +13,7 @@ import SwiftPreprocessing
 
 // One row per observation, one column per categorical feature
 let categories: [[String]] = [["Red"], ["Green"], ["Blue"], ["Red"]]
-let encoder = OneHotEncoder()
+var encoder = OneHotEncoder()
 let encoded = try encoder.fitTransform(categories)   // 4 rows × 3 one-hot columns
 ```
 
@@ -21,7 +21,7 @@ let encoded = try encoder.fitTransform(categories)   // 4 rows × 3 one-hot colu
 
 ```swift
 // Columns: [age, fare, pclass]; scale age/fare, min-max pclass
-let transformer = ColumnTransformer(routes: [
+var transformer = ColumnTransformer(routes: [
     .init(name: "num", transformer: StandardScaler(), columnIndices: [0, 1]),
     .init(name: "class", transformer: MinMaxScaler(), columnIndices: [2])
 ], remainder: .drop)

@@ -571,10 +571,48 @@ final class SwiftAgentOmniTests: XCTestCase {
             AgentStreamEvent.completed(finalAnswer: "done", trajectory: []),
             AgentStreamEvent.completed(finalAnswer: "done", trajectory: [])
         )
+        XCTAssertEqual(AgentStreamEvent.warning("mem failed"), AgentStreamEvent.warning("mem failed"))
+        XCTAssertNotEqual(AgentStreamEvent.warning("mem failed"), AgentStreamEvent.warning("other"))
         XCTAssertEqual(
             AgentStreamEvent.error(.toolTimeout(tool: "T", seconds: 5.0)),
             AgentStreamEvent.error(.toolTimeout(tool: "T", seconds: 5.0))
         )
+    }
+
+    func testStreamEmitsWarningWhenMemoryFailsAndPreservesCancellation() async {
+        struct MemoryFailure: Error, LocalizedError {
+            var errorDescription: String? { "disk offline" }
+        }
+        struct FailingMemory: AgentMemory {
+            func record(content: String, role: String, metadata: [String: String]) async throws {
+                throw MemoryFailure()
+            }
+            func retrieveContext(query: String, limit: Int) async throws -> [AgentMemoryRecord] {
+                throw MemoryFailure()
+            }
+            func clear() async throws {}
+        }
+
+        let agent = ReActAgent(tools: [], maxSteps: 2, memory: FailingMemory())
+        let stream = await agent.stream(query: "Hello") { _ in
+            "Thought: Done\nFinal Answer: Ready"
+        }
+
+        var warnings: [String] = []
+        var completedAnswer: String?
+        for await event in stream {
+            switch event {
+            case .warning(let msg):
+                warnings.append(msg)
+            case .completed(let finalAnswer, _):
+                completedAnswer = finalAnswer
+            default:
+                break
+            }
+        }
+        XCTAssertEqual(warnings.count, 3)
+        XCTAssertTrue(warnings.allSatisfy { $0.contains("disk offline") })
+        XCTAssertEqual(completedAnswer, "Ready")
     }
 
     // MARK: - 6. Dialogue Controller Tests

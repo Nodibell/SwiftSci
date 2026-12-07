@@ -1,39 +1,34 @@
 # ``SwiftVision``
 
-Computer Vision Neural Inference, Object Detection & Image Datasets.
+Object detection with YOLOX, image datasets, segmentation and vision-language projection.
 
 ## Overview
 
-`SwiftVision` provides GPU-accelerated computer vision neural architectures: native MLX YOLOv8 detection and classification (inference, training, evaluation and ONNX / Core ML export for every size), native ONNX weight parsing, U-Net semantic segmentation, and dataset preprocessing pipelines.
+`SwiftVision` is MIT-licensed; its YOLOX files are a port of Megvii's YOLOX and keep the Apache-2.0 notice (see `NOTICE`). YOLOv8 and YOLO11, a port of Ultralytics YOLO under the GNU AGPL-3.0, are in the separate `SwiftYOLO` module, so an app that imports only `SwiftVision` does not link AGPL code.
 
 ### Key Capabilities
 
-- **Pure-Swift Non-Maximum Suppression**: Native `NonMaximumSuppression.filter` algorithm with `BoundingBox.area`, `BoundingBox.iou(with:)` and `BoundingBoxSIMD.intersectionOverUnion(with:)` for efficient detection filtering.
-- **YOLOv8 and YOLO11 Detection and Classification**: ``YOLODetector`` and ``YOLOClassifier`` (named `YOLOv8Detector` / `YOLOv8Classifier` before 3.17.0) for every Ultralytics size (`n`–`x`, ``YOLOScale``, ``YOLOArchitecture``) reproduce Ultralytics outputs on real weights, train natively on MLX with the Ultralytics recipe, evaluate mAP / top-k accuracy, save checkpoints, and export ONNX and Core ML. See <doc:TrainingYOLOModels>.
-- **YOLOv8-Seg Building Blocks**: a `YOLOSegHead` module (prototype masks at `160x160` for a 640 input) and `YOLOSegHead.decodeMask`. There is no end-to-end segmentation detector or segmentation weight loader.
-- **CLIP Vision-Language Multimodal Projector**: Dual visual and text linear projection layers (`CLIPProjector`) mapping multi-modal embeddings into a shared latent metric space with temperature-scaled cosine similarity logits and zero-shot softmax classification.
-- **ONNX Weight Parsing**: `ONNXWeightReader` native binary Protobuf wire-format parser extracting model weights directly into `[String: MLXArray]` instances.
-- **Letterbox Preprocessor**: `YOLOPreprocessor` aspect-ratio preserving resizer with `(114, 114, 114)` gray padding and normalization.
-- **Segmentation Models**: `UNetSegmentationModel` neural architecture for semantic image segmentation.
-- **Image Datasets**: `ImageDataset` holds one decoded image; `ImageDataset.loadFolder(at:targetSize:classes:)` loads a `<class>/<image>` folder with resizing into an `ImageFolderDataset`, and `YOLOAnnotationParser` reads YOLO-format detection datasets.
-- **Evaluation Metrics**: `VisionMetrics.diceCoefficient` and `VisionMetrics.iouScore` for masks, and mAP@50 / mAP@50:95 for detectors.
+- **YOLOX detection and training**: ``YOLOXDetector`` loads converted official YOLOX weights and detects objects in image pixels; ``YOLOXTrainer`` trains or fine-tunes a ``YOLOXModel`` on a YOLO-format dataset with YOLOX's recipe. Both export to Core ML and ONNX (<doc:ExportingYOLOX>).
+- **Detection building blocks**: ``BoundingBox``, ``Letterbox``, ``NonMaximumSuppression`` and ``ObjectDetectionEvaluator`` (mAP@50 and mAP@50:95).
+- **High-level detection**: ``NeuralObjectDetector`` runs Apple Vision's built-in detectors or any ``ObjectDetectionModel``, such as ``YOLOXDetector``, and evaluates it on a dataset.
+- **CLIP vision-language projector**: `CLIPProjector` maps image and text embeddings into a shared space for zero-shot classification.
+- **Segmentation**: `UNetSegmentationModel` for semantic image segmentation.
+- **Image datasets**: `ImageDataset` holds one decoded image; `ImageDataset.loadFolder(at:targetSize:classes:)` loads a `<class>/<image>` folder, and `YOLOAnnotationParser` reads YOLO-format detection datasets.
+- **Metrics**: `VisionMetrics.diceCoefficient` and `VisionMetrics.iouScore` for masks.
 
 ### Example Usage
 
 ```swift
 import SwiftVision
 
-// 1. Initialize the YOLOv8n detector and load validated ONNX weights
-let detector = YOLODetector(confidenceThreshold: 0.25, iouThreshold: 0.45)
-try await detector.loadWeights(contentsOf: URL(fileURLWithPath: "yolov8n.onnx"))
-
-// 2. Run GPU-accelerated object detection (boxes normalized to [0, 1])
-let detections = try await detector.detect(imageURL: URL(fileURLWithPath: "image.jpg"))
+let detector = try YOLOXDetector(size: .s, weightsURL: URL(fileURLWithPath: "yolox_s.safetensors"))
+let boxes = try detector.detect(imageURL: URL(fileURLWithPath: "street.jpg"))
 ```
 
 ## Topics
 
 ### Guides & Tutorials
-- <doc:YOLOv8ObjectDetection>
-- <doc:TrainingYOLOModels>
+- <doc:MigratingToYOLOX>
+- <doc:ExportingYOLOX>
 - <doc:ImageDatasetsAndSegmentation>
+- <doc:UNetSegmentationArchitecture>

@@ -44,8 +44,7 @@ location so Core ML can reuse its device-specialization cache.
 - Named inputs must be Double scalar features. Their names must exactly match the
   configured columns; physical column order may differ.
 - A single vector input takes columns in the explicit `inputColumns` order. The model
-  must declare a positive one-dimensional Double or Float32 shape of that width.
-  Float16 vectors are also supported on macOS 15 or later.
+  must declare a positive one-dimensional Double, Float32 or Float16 shape of that width.
 - Missing values and nonfinite inputs throw. A finite Double that overflows the
   model's Float32 or Float16 element type also throws.
 - Output must be a Double scalar or a one-dimensional vector with a supported
@@ -56,8 +55,7 @@ location so Core ML can reuse its device-specialization cache.
 Float16 input converts each value to the model's declared type during packing.
 This conversion can round finite values or underflow them to zero. Selecting Float16
 is a model precision choice, not an automatic memory optimization. It does not
-change the configured compute units. On macOS 14, loading a Float16 contract through
-this adapter throws an availability error. Double and Float32 remain supported.
+change the configured compute units.
 
 Output storage is Double, but this does not imply Double computation inside Core ML.
 SwiftSci's neural exporter writes Float32 weights. Core ML may use lower-precision
@@ -74,8 +72,7 @@ outputs are outside this adapter's contract. Use Core ML directly for those mode
 
 Choose ``CoreMLInputLayout/matrix`` explicitly when the compiled model declares one
 floating-point input shaped `[rows, features]` and output shaped `[rows, outputs]`.
-Double and Float32 work on the package's minimum macOS version. Float16 requires
-macOS 15 or later. The input and output must have the same positive row count. Feature
+Double, Float32 and Float16 are supported. The input and output must have the same positive row count. Feature
 columns follow `inputColumns`; physical column order may differ.
 
 <!-- docc-snippet-setup
@@ -141,8 +138,8 @@ allocations. They do not demonstrate zero-copy access to Neural Engine memory.
 ## Verify placement and performance
 
 The `computeUnits` setting permits devices. It does not force every operation onto a
-particular device. On macOS 14.4 or later, `MLComputePlan` reports anticipated placement;
-use Instruments to confirm execution. The adapter itself retains the macOS 14 baseline.
+particular device. `MLComputePlan` reports anticipated placement;
+use Instruments to confirm execution.
 
 The [Core ML qualification](https://github.com/Nodibell/SwiftSci/tree/main/Benchmarks/CoreMLInference)
 compares fixed linear and multilayer workloads through native, MLX, and Core ML paths.
@@ -160,8 +157,7 @@ Apple references: [model ownership](https://developer.apple.com/documentation/co
 ## Reuse matrix buffers within a scope
 
 Use ``CoreMLMatrixPool`` when a fixed floating-point matrix model receives repeated
-or concurrent requests. Double and Float32 are supported on macOS 14. Float16
-requires macOS 15 or later. The pool keeps the model and private input/output buffers alive
+or concurrent requests. Double, Float32 and Float16 are supported. The pool keeps the model and private input/output buffers alive
 inside a scope. Callers receive owned `CoreMLPrediction` results and never manage buffer leases.
 
 <!-- docc-snippet-setup

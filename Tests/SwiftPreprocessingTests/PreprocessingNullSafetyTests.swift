@@ -42,16 +42,16 @@ struct PreprocessingNullSafetyTests {
         #expect(abs(actualStd - expectedStd) < 1e-5)
     }
 
-    @Test("withEWMA throws DataFrameError on invalid alpha and handles nil values")
+    @Test("withEWMA throws SwiftMLError on invalid alpha and handles nil values")
     func testEWMAInvalidAlphaAndNil() throws {
         let col = TypedColumn<Double>(name: "val", values: [10.0, nil, 20.0])
         let df = try DataFrame(columns: [col])
         
-        #expect(throws: DataFrameError.self) {
+        #expect(throws: SwiftMLError.self) {
             _ = try df.withEWMA(column: "val", alpha: 0.0)
         }
         
-        #expect(throws: DataFrameError.self) {
+        #expect(throws: SwiftMLError.self) {
             _ = try df.withEWMA(column: "val", alpha: 1.5)
         }
         

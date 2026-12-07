@@ -6,7 +6,19 @@ import Vision
 import CoreGraphics
 #endif
 
-/// High-level neural object detection engine supporting YOLOv8 deep networks and Apple Vision neural detectors.
+/// A detector that `NeuralObjectDetector` can run: YOLOX, or a model from another module such as SwiftYOLO.
+public protocol ObjectDetectionModel: Sendable {
+    /// Detects objects in an in-memory image.
+    /// - Parameter image: Source image.
+    /// - Returns: Detected boxes in image pixels.
+    func detect(image: ImageDataset) async throws -> [BoundingBox]
+}
+
+#if canImport(MLX)
+extension YOLOXDetector: ObjectDetectionModel {}
+#endif
+
+/// High-level object detection with Apple Vision's built-in detectors or a trained ``ObjectDetectionModel``.
 ///
 /// Enables out-of-the-box live bounding box prediction and empirical mAP@50 / IoU benchmarking
 /// across annotated image datasets without requiring synthetic metrics or manual boilerplate.
@@ -16,8 +28,8 @@ public struct NeuralObjectDetector: Sendable {
     public enum Engine: Sendable {
         /// Utilizes built-in system neural detectors (Apple Vision framework) requiring no external weights.
         case systemVision
-        /// Utilizes YOLOv8 deep convolutional forward pass on Apple Silicon (MLX).
-        case yolo(YOLODetector)
+        /// Runs a trained detector, such as ``YOLOXDetector``.
+        case model(any ObjectDetectionModel)
     }
 
     /// The active model engine.
@@ -42,13 +54,15 @@ public struct NeuralObjectDetector: Sendable {
         self.iouThreshold = iouThreshold
     }
 
-    /// Creates a NeuralObjectDetector backed by a custom configured YOLOv8 instance.
-    /// - Parameter yoloDetector: The YOLOv8 detector instance.
-    public init(yoloDetector: YOLODetector) {
-        self.engine = .yolo(yoloDetector)
-        self.confidenceThreshold = yoloDetector.confidenceThreshold
-        self.iouThreshold = yoloDetector.iouThreshold
+    #if canImport(MLX)
+    /// Creates a NeuralObjectDetector that runs a YOLOX detector with its own thresholds.
+    /// - Parameter yoloxDetector: The configured YOLOX detector.
+    public init(yoloxDetector: YOLOXDetector) {
+        self.init(engine: .model(yoloxDetector),
+                  confidenceThreshold: yoloxDetector.confidenceThreshold,
+                  iouThreshold: yoloxDetector.iouThreshold)
     }
+    #endif
 
     // MARK: - Live Detection
 
@@ -66,7 +80,7 @@ public struct NeuralObjectDetector: Sendable {
             let dataset = try ImageDataset.load(from: imageURL)
             return try await detect(image: dataset)
             #endif
-        case .yolo(let detector):
+        case .model(let detector):
             let dataset = try ImageDataset.load(from: imageURL)
             return try await detector.detect(image: dataset)
         }
@@ -79,7 +93,7 @@ public struct NeuralObjectDetector: Sendable {
     /// - Returns: List of detected `BoundingBox` instances.
     public func detect(image: ImageDataset) async throws -> [BoundingBox] {
         switch engine {
-        case .yolo(let detector):
+        case .model(let detector):
             return try await detector.detect(image: image)
         case .systemVision:
             #if canImport(Vision) && canImport(CoreGraphics)
@@ -88,9 +102,7 @@ public struct NeuralObjectDetector: Sendable {
             }
             return try await detectWithSystemVision(cgImage: cgImage)
             #else
-            // Fallback lightweight detector
-            let detector = YOLODetector(confidenceThreshold: confidenceThreshold, iouThreshold: iouThreshold)
-            return try await detector.detect(image: image)
+            throw VisionError.notImplemented("Apple Vision detection is not available on this platform")
             #endif
         }
     }
@@ -321,72 +333,4 @@ public struct NeuralObjectDetector: Sendable {
         return selected
     }
     #endif
-}
-
-// MARK: - YOLODetector File Loading Extensions
-
-extension YOLODetector {
-    /// Detects object bounding boxes from an image file at a local filesystem URL.
-    public func detect(imageURL: URL) async throws -> [BoundingBox] {
-        let dataset = try ImageDataset.load(from: imageURL)
-        return try await detect(image: dataset)
-    }
-
-    /// Detects object bounding boxes from raw encoded image byte data.
-    public func detect(imageData: Data) async throws -> [BoundingBox] {
-        let dataset = try ImageDataset.load(from: imageData)
-        return try await detect(image: dataset)
-    }
-}
-
-// MARK: - Training
-
-extension NeuralObjectDetector {
-    /// Trains a YOLOv8 detector natively on MLX and wraps it in a `NeuralObjectDetector`.
-    ///
-    /// Creates a ``YOLODetector`` for `classLabels`, optionally transfers `pretrainedWeights` (`.onnx` or
-    /// `.safetensors`; class layers are re-initialized when the class count differs), runs
-    /// ``YOLODetector/train(on:validation:configuration:progress:batchProgress:)``, and returns the trained detector with
-    /// `confidenceThreshold` and `iouThreshold` for inference. Use ``YOLODetector/saveWeights(to:)``,
-    /// ``YOLODetector/exportONNX(to:imageSize:)`` or ``YOLODetector/exportCoreML(to:imageSize:)`` on
-    /// `detector.engine` to keep the result.
-    /// - Parameters:
-    ///   - scale: Model size, e.g. `.detection(.n)`; must match `pretrainedWeights`.
-    ///   - classLabels: Class names in label-index order (YOLO label files store indices into this list).
-    ///   - pretrainedWeights: Optional starting checkpoint.
-    ///   - training: Training samples, e.g. from `YOLOAnnotationParser.parseDatasetSamples(...)`.
-    ///   - validation: Optional validation samples evaluated after every epoch.
-    ///   - configuration: Training settings.
-    ///   - confidenceThreshold: Inference confidence threshold of the returned detector.
-    ///   - iouThreshold: Inference NMS threshold of the returned detector.
-    ///   - progress: Called after every epoch (an unlabeled trailing closure binds here).
-    ///   - batchProgress: Called after every training batch.
-    ///     It runs synchronously on the training task, so keep it fast (for example, hand the value to the main
-    ///     actor) — a slow callback slows training.
-    /// - Returns: The trained detector and the training report.
-    /// - Throws: `VisionError.invalidInput` for invalid weights or settings, `CancellationError`, and decoding errors.
-    public static func trainYOLO(
-        scale: YOLOScale = .detection(.n),
-        classLabels: [String],
-        pretrainedWeights: URL? = nil,
-        training: [YOLODatasetSample],
-        validation: [YOLODatasetSample]? = nil,
-        configuration: YOLODetectionTrainingConfiguration = .init(),
-        confidenceThreshold: Double = 0.25,
-        iouThreshold: Double = 0.45,
-        progress: (@Sendable (YOLODetectionEpochReport) -> Void)? = nil,
-        batchProgress: (@Sendable (YOLOTrainingBatchProgress) -> Void)? = nil
-    ) async throws -> (detector: NeuralObjectDetector, report: YOLODetectionTrainingReport) {
-        guard !classLabels.isEmpty, Set(classLabels).count == classLabels.count else {
-            throw VisionError.invalidInput("classLabels must be non-empty and unique")
-        }
-        let yolo = YOLODetector(scale: scale, confidenceThreshold: confidenceThreshold, iouThreshold: iouThreshold,
-                                  classLabels: classLabels)
-        if let pretrainedWeights {
-            try await yolo.loadPretrainedWeights(contentsOf: pretrainedWeights)
-        }
-        let report = try await yolo.train(on: training, validation: validation, configuration: configuration,
-                                          progress: progress, batchProgress: batchProgress)
-        return (NeuralObjectDetector(yoloDetector: yolo), report)
-    }
 }

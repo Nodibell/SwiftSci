@@ -141,6 +141,7 @@ public enum AnySendableValue: Sendable, CustomStringConvertible, Equatable {
     }
 }
 
+// SAFETY: Owned exclusively by the SQLiteConnection actor; all access is actor-isolated or in deinit.
 private final class SQLiteHandleBox: @unchecked Sendable {
     var handle: OpaquePointer?
 

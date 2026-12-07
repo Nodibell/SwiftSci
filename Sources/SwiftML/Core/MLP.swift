@@ -81,7 +81,8 @@ public actor MLPClassifier: ClassifierEstimator {
     public let seed: Int
     /// The requested device.
     public let requestedDevice: ExecutionDevice
-    /// The resolved device.
+    /// The device training ran on: always `.cpu`, because training uses Accelerate on the CPU
+    /// whatever ``requestedDevice`` is.
     public private(set) var resolvedDevice: ExecutionDevice = .cpu
 
     private var layers: [LayerWeights]?
@@ -200,7 +201,6 @@ public actor MLPClassifier: ClassifierEstimator {
         guard !features.isEmpty, !features[0].isEmpty, !targets.isEmpty else {
             throw SwiftMLError.emptyInput
         }
-        let numSamples = features.count
         let numFeatures = try validateMLPTrainingInputs(
             features: features,
             targets: targets,
@@ -208,12 +208,8 @@ public actor MLPClassifier: ClassifierEstimator {
             validationTargets: validationTargets
         )
 
-        self.resolvedDevice = await HardwareRouter.shared.resolveDevice(
-            for: "MLPClassifier",
-            sampleCount: numSamples,
-            featureCount: numFeatures,
-            requestedDevice: requestedDevice
-        )
+        // Training runs with Accelerate on the CPU whatever device was requested (A-065).
+        self.resolvedDevice = .cpu
 
         let uniqueClasses = Array(Set(targets)).sorted()
         self.classes = uniqueClasses
@@ -368,7 +364,8 @@ public actor MLPRegressor: RegressorEstimator {
     public let seed: Int
     /// The requested device.
     public let requestedDevice: ExecutionDevice
-    /// The resolved device.
+    /// The device training ran on: always `.cpu`, because training uses Accelerate on the CPU
+    /// whatever ``requestedDevice`` is.
     public private(set) var resolvedDevice: ExecutionDevice = .cpu
 
     private var layers: [LayerWeights]?
@@ -485,7 +482,6 @@ public actor MLPRegressor: RegressorEstimator {
         guard !features.isEmpty, !features[0].isEmpty, !targets.isEmpty else {
             throw SwiftMLError.emptyInput
         }
-        let numSamples = features.count
         let numFeatures = try validateMLPTrainingInputs(
             features: features,
             targets: targets,
@@ -493,12 +489,8 @@ public actor MLPRegressor: RegressorEstimator {
             validationTargets: validationTargets
         )
 
-        self.resolvedDevice = await HardwareRouter.shared.resolveDevice(
-            for: "MLPRegressor",
-            sampleCount: numSamples,
-            featureCount: numFeatures,
-            requestedDevice: requestedDevice
-        )
+        // Training runs with Accelerate on the CPU whatever device was requested (A-065).
+        self.resolvedDevice = .cpu
 
         let layerSizes = [numFeatures] + hiddenLayerSizes + [1]
         var rng = SeededRandom(seed: seed)

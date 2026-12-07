@@ -521,20 +521,34 @@ public actor ReActAgent {
                 do {
                     try Task.checkCancellation()
                     // Record user input to memory if available
-                    try? await memory?.record(content: query, role: "user", metadata: [:])
+                    if let mem = memory {
+                        do {
+                            try await mem.record(content: query, role: "user", metadata: [:])
+                        } catch let error as CancellationError where Task.isCancelled {
+                            throw error
+                        } catch {
+                            continuation.yield(.warning("Memory record (user) failed: \(error.localizedDescription)"))
+                        }
+                    }
 
                     var trace: [AgentStep] = []
                     var invocationCounts: [String: Int] = [:]
                     var pastContext = ""
 
                     if let mem = memory {
-                        let retrieved = (try? await mem.retrieveContext(query: query, limit: 5)) ?? []
-                        if !retrieved.isEmpty {
-                            pastContext = "Relevant Long-Term Memory:\n"
-                            for r in retrieved {
-                                pastContext += "- [\(r.role)]: \(r.content)\n"
+                        do {
+                            let retrieved = try await mem.retrieveContext(query: query, limit: 5)
+                            if !retrieved.isEmpty {
+                                pastContext = "Relevant Long-Term Memory:\n"
+                                for r in retrieved {
+                                    pastContext += "- [\(r.role)]: \(r.content)\n"
+                                }
+                                pastContext += "\n"
                             }
-                            pastContext += "\n"
+                        } catch let error as CancellationError where Task.isCancelled {
+                            throw error
+                        } catch {
+                            continuation.yield(.warning("Memory retrieval failed: \(error.localizedDescription)"))
                         }
                     }
 
@@ -561,7 +575,15 @@ public actor ReActAgent {
                             continuation.yield(.answerDelta(answer))
                             let step = AgentStep(thought: parsed.thought, observation: answer, completionInfo: response.completionInfo)
                             trace.append(step)
-                            try? await memory?.record(content: answer, role: "assistant", metadata: [:])
+                            if let mem = memory {
+                                do {
+                                    try await mem.record(content: answer, role: "assistant", metadata: [:])
+                                } catch let error as CancellationError where Task.isCancelled {
+                                    throw error
+                                } catch {
+                                    continuation.yield(.warning("Memory record (assistant) failed: \(error.localizedDescription)"))
+                                }
+                            }
                             try Task.checkCancellation()
                             continuation.yield(.completed(finalAnswer: answer, trajectory: trace))
                             continuation.finish()
@@ -782,7 +804,7 @@ public actor ReActAgent {
         chatTemplate: ChatTemplate?
     ) -> (template: ChatTemplate?, options: LLMOptions) {
         let effectiveTemplate: ChatTemplate?
-        #if os(macOS)
+        #if canImport(MLX)
         effectiveTemplate = chatTemplate ?? (model as? TransformerDecoder)?.config.architecture.defaultChatTemplate()
         #else
         effectiveTemplate = chatTemplate

@@ -11,21 +11,13 @@ private func withHalfModel(_ name: String, body: (URL) async throws -> Void) asy
 
 @Suite("Core ML Float16 contracts", .serialized)
 struct CoreMLFloat16Tests {
-    @Test func availabilityPreservesExistingDeploymentTarget() async throws {
+    @Test func float16MatrixPredictorLoads() async throws {
         try await withHalfModel("matrix") { url in
-            if #available(macOS 15, *) {
-                _ = try CoreMLPredictor(compiledModelURL: url, inputColumns: ["x", "y"],
-                    outputName: "result", computeUnits: .cpuOnly, inputLayout: .matrix)
-            } else {
-                #expect(throws: SwiftMLError.self) {
-                    try CoreMLPredictor(compiledModelURL: url, inputColumns: ["x", "y"],
-                        outputName: "result", computeUnits: .cpuOnly, inputLayout: .matrix)
-                }
-            }
+            _ = try CoreMLPredictor(compiledModelURL: url, inputColumns: ["x", "y"],
+                outputName: "result", computeUnits: .cpuOnly, inputLayout: .matrix)
         }
     }
 
-    @available(macOS 15, *)
     @Test(arguments: [false, true]) func matrixPreservesIdentityAndCountsTwoByteElements(asynchronous: Bool) async throws {
         try await withHalfModel("matrix") { url in
             let predictor = try CoreMLPredictor(compiledModelURL: url, inputColumns: ["x", "y"],
@@ -50,7 +42,6 @@ struct CoreMLFloat16Tests {
         }
     }
 
-    @available(macOS 15, *)
     @Test(arguments: [1, 2]) func vectorSupportsSingleAndBatchedExamples(batchSize: Int) async throws {
         try await withHalfModel("vector") { url in
             let predictor = try CoreMLPredictor(compiledModelURL: url, inputColumns: ["x", "y"],
@@ -66,7 +57,6 @@ struct CoreMLFloat16Tests {
         }
     }
 
-    @available(macOS 15, *)
     @Test(arguments: ["matrix", "vector"]) func invalidValuesReleaseAdmissionAndAllowRecovery(layout: String) async throws {
         try await withHalfModel(layout) { url in
             let predictor = try CoreMLPredictor(compiledModelURL: url, inputColumns: ["x", "y"],
@@ -85,7 +75,6 @@ struct CoreMLFloat16Tests {
         }
     }
 
-    @available(macOS 15, *)
     @Test(arguments: [1, 4]) func poolConcurrentRequestsKeepOwnedResults(slots: Int) async throws {
         try await withHalfModel("matrix") { url in
             let input = try PreparedNumericBatch(columnNames: ["x", "y"], columns: [[1.1, -2, 3], [4, 5, 6]])

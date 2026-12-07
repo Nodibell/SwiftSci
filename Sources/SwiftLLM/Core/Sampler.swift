@@ -1,4 +1,4 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
 
@@ -145,4 +145,4 @@ public struct Sampler: Sendable {
         sample(logits: logits, config: options.sampling, pastTokens: pastTokens)
     }
 }
-#endif // os(macOS)
+#endif // canImport(MLX)

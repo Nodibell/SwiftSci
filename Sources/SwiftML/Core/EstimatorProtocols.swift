@@ -82,26 +82,6 @@ public struct FeatureImportance: Sendable, Codable, Equatable, Comparable {
     }
 }
 
-/// Generic predictor protocol. No SwiftSci type conforms to it.
-@available(*, deprecated, message: "No SwiftSci type conforms to Predictor. Use ClassifierEstimator or RegressorEstimator. Removed in 4.0.")
-public protocol Predictor: Sendable {
-    func predict(features: [[Double]]) async throws -> PredictionResult
-}
-
-/// Generic estimator protocol. No SwiftSci type conforms to it.
-@available(*, deprecated, message: "No SwiftSci type conforms to Estimator. Use ClassifierEstimator or RegressorEstimator. Removed in 4.0.")
-public protocol Estimator: Sendable {
-    associatedtype ModelType: Predictor
-    func fit(features: [[Double]], targets: [Double]) async throws -> ModelType
-}
-
-/// Generic data transformer protocol. No SwiftSci type conforms to it.
-@available(*, deprecated, message: "No SwiftSci type conforms to DataTransformer. Removed in 4.0.")
-public protocol DataTransformer: Sendable {
-    func fitTransform(data: DataFrame) async throws -> DataFrame
-    func transform(data: DataFrame) async throws -> DataFrame
-}
-
 /// Protocol representing a supervised classifier estimator.
 public protocol ClassifierEstimator: Sendable {
     /// Fits prepared columns. The default converts once for legacy classifiers.

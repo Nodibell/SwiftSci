@@ -40,7 +40,7 @@ let prepared = try await preparation.prepare(
 let prediction = try await pool.predict(prepared)
 ```
 
-The batch must match the model's fixed row count and the plan's column order. Imputation and scaling run in Double precision. Conversion to the model's Float16, Float32, or Double input type happens last. Float16 model input requires macOS 15 or later.
+The batch must match the model's fixed row count and the plan's column order. Imputation and scaling run in Double precision. Conversion to the model's Float16, Float32, or Double input type happens last.
 
 For concurrent requests, share the immutable plan and preparation value. Use bounded child tasks to prepare separate batches. Preprocessing runs outside the pool actor, while the pool limits simultaneous predictions.
 

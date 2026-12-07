@@ -1,12 +1,10 @@
-#if os(macOS)
 import Foundation
-import MLX
 #if canImport(SwiftDataFrame)
 import SwiftDataFrame
 #endif
 
 /// Parser for the GGUF (GGML Unified Format) file format.
-/// Decodes the metadata headers and maps the binary tensor blocks directly into MLXArrays.
+/// Decodes the metadata headers and keeps each tensor block packed in a ``QuantizedTensor``; needs no MLX.
 public enum GGUFParser {
     
     /// Represents metadata for a GGUF quantized model tensor.
@@ -169,7 +167,7 @@ public enum GGUFParser {
             for dim in info.shape {
                 let (product, overflow) = elementCount.multipliedReportingOverflow(by: dim)
                 guard !overflow, product <= Int.max / 8 else {
-                    throw SwiftMLError.invalidInput("GGUF tensor '\(info.name)' element count overflows")
+                    throw SwiftMLError.resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor '\(info.name)' element count overflows Int")
                 }
                 elementCount = product
             }
@@ -222,4 +220,3 @@ public enum GGUFParser {
         return tensors
     }
 }
-#endif // os(macOS)

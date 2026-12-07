@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import SwiftDataFrame
 import Metal
@@ -16,7 +17,7 @@ package enum ScopedGPURead {
         var count = 1
         for dimension in shape {
             let (next, overflow) = count.multipliedReportingOverflow(by: dimension)
-            guard !overflow else { throw SwiftMLError.invalidParameter("GPU input shape overflows Int") }
+            guard !overflow else { throw SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "GPU input element count overflows Int") }
             count = next
         }
         guard count == range.count else { throw SwiftMLError.invalidParameter("GPU input shape differs from extent") }
@@ -76,3 +77,4 @@ package enum ScopedGPURead {
         }
     }
 }
+#endif

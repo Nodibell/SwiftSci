@@ -64,7 +64,7 @@ struct AutoARIMATests {
     @Test("Gate 8: AutoARIMA zero-variance resilience on constant series")
     func testAutoARIMAConstantSeriesZeroVariance() async throws {
         let constantSeries = [Double](repeating: 42.0, count: 50)
-        let autoArima = try AutoARIMA(maxP: 2, maxD: 2, maxQ: 2, maxIterations: 50)
+        let autoArima = try AutoARIMA(maxP: 2, maxD: 2, maxQ: 2, maxCandidates: 50)
         _ = try await autoArima.fit(series: constantSeries)
 
         let bestOrder = await autoArima.bestOrder
@@ -278,5 +278,30 @@ struct AutoARIMATests {
         #expect(fc.forecast.predictions.count == 12)
         #expect(fc.forecast.predictions.allSatisfy { $0.isFinite })
         #expect(fc.forecast.aic?.isFinite == true)
+    }
+
+    @Test("AutoARIMACriterion preserves single-string Codable wire format and rejects unknown raw values")
+    func testAutoARIMACriterionExtensibleStruct() throws {
+        #expect(AutoARIMACriterion.aic.rawValue == "aic")
+        #expect(AutoARIMACriterion.bic.rawValue == "bic")
+        #expect(AutoARIMACriterion(rawValue: "aic") == .aic)
+        #expect(AutoARIMACriterion(rawValue: "bic") == .bic)
+        #expect(AutoARIMACriterion(rawValue: "hqic") == nil)
+        #expect(Set([AutoARIMACriterion.aic, .bic, .aic]).count == 2)
+
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        let aicData = try encoder.encode(AutoARIMACriterion.aic)
+        #expect(String(data: aicData, encoding: .utf8) == #""aic""#)
+        #expect(try decoder.decode(AutoARIMACriterion.self, from: aicData) == .aic)
+
+        let bicData = try encoder.encode(AutoARIMACriterion.bic)
+        #expect(String(data: bicData, encoding: .utf8) == #""bic""#)
+        #expect(try decoder.decode(AutoARIMACriterion.self, from: bicData) == .bic)
+
+        #expect(throws: DecodingError.self) {
+            _ = try decoder.decode(AutoARIMACriterion.self, from: Data(#""hqic""#.utf8))
+        }
     }
 }

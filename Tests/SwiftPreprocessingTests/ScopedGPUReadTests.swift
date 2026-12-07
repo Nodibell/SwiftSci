@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import SwiftDataFrame
 import Testing
 import Darwin
@@ -36,6 +37,12 @@ struct ScopedGPUReadTests {
         #expect(throws:(any Error).self) { try ScopedGPURead.withMatrix(rows:Int(Int32.max)+1,columns:1,value:{ _,_ in 0 }) { _ in } }
         #expect(throws:(any Error).self) { try ScopedGPURead.withBuffer(buffer,range:0..<0,shape:[0]) { _,_ in } }
         #expect(throws:(any Error).self) { try ScopedGPURead.withBuffer(buffer,range:0..<page+1,shape:[page+1]) { _,_ in } }
+        do {
+            try ScopedGPURead.withBuffer(buffer, range: 0..<1, shape: [Int(Int32.max), Int(Int32.max), Int(Int32.max)]) { _, _ in }
+            Issue.record("Expected resourceLimitExceeded for overflowing GPU shape")
+        } catch SwiftMLError.resourceLimitExceeded(let resource, _) {
+            #expect(resource == .inputSize)
+        }
     }
     @Test func constructedMatricesCompleteBeforeReturningOrThrowing() throws {
         enum Failure: Error { case afterSubmission }
@@ -81,3 +88,4 @@ struct ScopedGPUReadTests {
     }
 
 }
+#endif // canImport(MLX)

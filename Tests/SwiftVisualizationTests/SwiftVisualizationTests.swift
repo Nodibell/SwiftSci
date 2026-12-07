@@ -74,4 +74,21 @@ struct SwiftVisualizationTests {
         #expect(htmlOrder1.contains("AUC = 0.5000"))
         #expect(htmlOrder2.contains("AUC = 0.5000"))
     }
+
+    @Test("plotCorrelationHeatmap throws on constant columns and fewer than 2 overlapping rows")
+    func testCorrelationHeatmapThrowsOnUndefinedCorrelation() throws {
+        let constA = TypedColumn<Double>(name: "A", values: [5.0, 5.0, 5.0])
+        let colB = TypedColumn<Double>(name: "B", values: [1.0, 2.0, 3.0])
+        let constantDF = try DataFrame(columns: [constA, colB])
+        #expect(throws: StatsError.self) {
+            _ = try ChartExporter.plotCorrelationHeatmap(df: constantDF)
+        }
+
+        let sparseA = TypedColumn<Double>(name: "A", values: [1.0, nil, 3.0])
+        let sparseB = TypedColumn<Double>(name: "B", values: [1.0, 2.0, nil])
+        let sparseDF = try DataFrame(columns: [sparseA, sparseB])
+        #expect(throws: StatsError.insufficientData(minimum: 2, got: 1)) {
+            _ = try ChartExporter.plotCorrelationHeatmap(df: sparseDF)
+        }
+    }
 }

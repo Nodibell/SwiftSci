@@ -141,7 +141,7 @@ for point in coordinates2D.prefix(5) {
 | --- | --- |
 | `.auto` | Uses the existing hardware router to choose a fitting device. |
 | `.cpu` | Uses Double Accelerate LAPACK or randomized SVD, according to the selected solver. |
-| `.gpu` | Uses Float MLX conversion and centering, then SVD on the CPU stream. |
+| `.gpu` | Uses Float MLX conversion and centering, forms the p × p covariance matrix on the GPU, then eigen-decomposes it in Double with LAPACK. Squaring the input in Float loses precision for ill-conditioned data; use `.cpu` when small components matter. |
 | `.ane` | Uses the existing router fallback for unsupported ANE execution. |
 
 ---

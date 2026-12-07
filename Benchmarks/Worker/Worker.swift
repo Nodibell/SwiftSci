@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Darwin
 import Foundation
 import SwiftDataFrame
@@ -162,7 +164,7 @@ import SwiftStats
             case "csv-stream-filter":
               chunks.append(try chunk.filter(column: "x", where: .greaterThan(0)))
             case "csv-stream-group":
-              chunks.append(chunk.groupBy("group").agg(["x": .sum, "y": .mean]))
+              chunks.append(try chunk.groupBy("group").agg(["x": .sum, "y": .mean]))
             default: throw BenchmarkFailure("Unsupported streaming operation")
             }
           }
@@ -288,10 +290,10 @@ import SwiftStats
     case "inner-join":
       guard let right else { throw BenchmarkFailure("Missing right join table") }
       return .frame(try frame.joinSIMD(right, on: "id", how: .inner))
-    case "group-sum-mean": return .frame(frame.groupBy("group").agg(["x": .sum, "y": .mean]))
+    case "group-sum-mean": return .frame(try frame.groupBy("group").agg(["x": .sum, "y": .mean]))
     case "filter": return .frame(try frame.filter(column: "x", where: .greaterThan(0)))
     case "sort": return .frame(try frame.sortBy("x"))
-    case "group-sum": return .frame(frame.groupBy("group").agg(["x": .sum]))
+    case "group-sum": return .frame(try frame.groupBy("group").agg(["x": .sum]))
     case "flat-matrix": return .values(try frame.toFlatFeatureMatrix(["x", "y"]).flat)
     case "target": return .values(try frame.toTargetVector("x"))
     case "standard-scale":
@@ -304,3 +306,4 @@ import SwiftStats
     }
   }
 }
+#endif // canImport(MLX)

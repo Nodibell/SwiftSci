@@ -177,7 +177,7 @@ public struct SelectKBest: PreprocessingTransformer, Sendable {
             return
         }
         
-        var scores: [(index: Int, score: Double)] = []
+        var scores: [(index: Int, score: Double, tieBreak: Double)] = []
         scores.reserveCapacity(numFeatures)
         
         if let targets {
@@ -187,36 +187,60 @@ public struct SelectKBest: PreprocessingTransformer, Sendable {
                 let canonicalTarget = t == 0.0 ? 0.0 : t
                 classIndices[canonicalTarget, default: []].append(i)
             }
+            guard classIndices.count >= 2 else {
+                throw StatsError.invalidGroupCount(minimum: 2, got: classIndices.count)
+            }
             
             for f in 0..<numFeatures {
                 let groups: [[Double]] = classIndices.values.map { indices in
                     indices.map { features[$0][f] }
                 }
                 let score: Double
-                if let result = try? Stats.oneWayANOVA(groups: groups),
-                   !result.fStatistic.isNaN, !result.fStatistic.isInfinite {
-                    score = result.fStatistic
-                } else {
-                    // Fallback to variance/spread when ANOVA cannot be computed
-                    // (e.g. only one target class present in the dataset)
-                    let moments = stableFeatureMoments(in: features, column: f)
-                    score = moments.variance.isFinite ? moments.variance : moments.spread
+                let tieBreak: Double
+                do {
+                    let result = try Stats.oneWayANOVA(groups: groups)
+                    score = result.fStatistic.isNaN ? 0.0 : result.fStatistic
+                    tieBreak = Self.betweenGroupSumOfSquares(groups)
+                } catch StatsError.divisionByZero {
+                    let ssBetween = Self.betweenGroupSumOfSquares(groups)
+                    if ssBetween > 0 {
+                        score = Double.infinity
+                        tieBreak = ssBetween
+                    } else {
+                        score = 0.0
+                        tieBreak = 0.0
+                    }
                 }
-                scores.append((f, score))
+                scores.append((f, score, tieBreak))
             }
         } else {
             // Unsupervised fallback: rank by feature spread (monotone in variance, overflow-safe)
             for f in 0..<numFeatures {
-                scores.append((f, stableFeatureMoments(in: features, column: f).spread))
+                scores.append((f, stableFeatureMoments(in: features, column: f).spread, 0.0))
             }
         }
         
         scores.sort {
             if $0.score != $1.score { return $0.score > $1.score }
+            if $0.tieBreak != $1.tieBreak { return $0.tieBreak > $1.tieBreak }
             return $0.index < $1.index
         }
         self.selectedIndices = scores.prefix(kActual).map { $0.index }.sorted()
         self.inputFeatureCount = numFeatures
+    }
+
+    private static func betweenGroupSumOfSquares(_ groups: [[Double]]) -> Double {
+        let n = groups.reduce(0) { $0 + $1.count }
+        guard n > 0 else { return 0.0 }
+        let origin = groups[0][0]
+        let means = groups.map { group in
+            group.reduce(0.0) { $0 + ($1 - origin) } / Double(group.count)
+        }
+        let grandMean = zip(groups, means).reduce(0.0) { $0 + Double($1.0.count) * $1.1 } / Double(n)
+        return zip(groups, means).reduce(0.0) { acc, pair in
+            let diff = pair.1 - grandMean
+            return acc + Double(pair.0.count) * diff * diff
+        }
     }
     
     /// Transform.

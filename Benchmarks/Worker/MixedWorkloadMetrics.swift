@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Foundation
 import SwiftPreprocessing
 import SwiftSciBenchmarkSupport
@@ -53,3 +55,4 @@ actor MixedSampler {
         guard rss < 1_073_741_824 else { throw BenchmarkFailure("Mixed workload exceeded 1 GiB sampled RSS cutoff") }
     }
 }
+#endif // canImport(MLX)

@@ -61,7 +61,7 @@ struct CheckedIntegerSumTests {
         #expect(result[column: "double", as: Double.self]?.values == [1])
         #expect(result[column: "float", as: Double.self]?.values == [1])
         #expect(frame.groupBy("key").sum()[column: "int32", as: Double.self] != nil)
-        #expect(frame.groupBy("key").agg(["int32": .sum])[column: "int32_sum", as: Double.self] != nil)
+        #expect(try frame.groupBy("key").agg(["int32": .sum])[column: "int32_sum", as: Double.self] != nil)
     }
 
     @Test func emptyAndMultiKeyGroups() throws {
@@ -93,31 +93,29 @@ struct CheckedIntegerSumTests {
     }
 
     @Test func wideAccumulatorMatchesIndependentInt128Reference() throws {
-        if #available(macOS 15.0, *) {
-            var seed: UInt64 = 42
-            for _ in 0..<200 {
-                var values: [Int64] = []
-                for _ in 0..<40 {
-                    seed = seed &* 6_364_136_223_846_793_005 &+ 1
-                    values.append(Int64(bitPattern: seed))
-                }
-                // Cancellation restores a small exact result after arbitrary wide prefixes.
-                values += values.reversed().map { ~$0 }
-                let expected = values.reduce(Int128(0)) { $0 + Int128($1) }
-                let frame = try DataFrame(columns: [
-                    TypedColumn<Int64>(name: "key", values: Array(repeating: 0, count: values.count)),
-                    TypedColumn<Int64>(name: "value", values: values)])
-                #expect(try frame.groupBy("key").sumChecked()[column: "value", as: Int64.self]?.values == [Int64(exactly: expected)])
-                let partial = try DataFrame(columns: [
-                    TypedColumn<Int64>(name: "key", values: Array(repeating: 0, count: 40)),
-                    TypedColumn<Int64>(name: "value", values: Array(values.prefix(40)))])
-                let partialSum = values.prefix(40).reduce(Int128(0)) { $0 + Int128($1) }
-                if let expected = Int64(exactly: partialSum) {
-                    #expect(try partial.groupBy("key").sumChecked()[column: "value", as: Int64.self]?.values == [expected])
-                } else {
-                    #expect(throws: SwiftMLError.integerOverflow(column: "value", group: 0)) {
-                        try partial.groupBy("key").sumChecked()
-                    }
+        var seed: UInt64 = 42
+        for _ in 0..<200 {
+            var values: [Int64] = []
+            for _ in 0..<40 {
+                seed = seed &* 6_364_136_223_846_793_005 &+ 1
+                values.append(Int64(bitPattern: seed))
+            }
+            // Cancellation restores a small exact result after arbitrary wide prefixes.
+            values += values.reversed().map { ~$0 }
+            let expected = values.reduce(Int128(0)) { $0 + Int128($1) }
+            let frame = try DataFrame(columns: [
+                TypedColumn<Int64>(name: "key", values: Array(repeating: 0, count: values.count)),
+                TypedColumn<Int64>(name: "value", values: values)])
+            #expect(try frame.groupBy("key").sumChecked()[column: "value", as: Int64.self]?.values == [Int64(exactly: expected)])
+            let partial = try DataFrame(columns: [
+                TypedColumn<Int64>(name: "key", values: Array(repeating: 0, count: 40)),
+                TypedColumn<Int64>(name: "value", values: Array(values.prefix(40)))])
+            let partialSum = values.prefix(40).reduce(Int128(0)) { $0 + Int128($1) }
+            if let expected = Int64(exactly: partialSum) {
+                #expect(try partial.groupBy("key").sumChecked()[column: "value", as: Int64.self]?.values == [expected])
+            } else {
+                #expect(throws: SwiftMLError.integerOverflow(column: "value", group: 0)) {
+                    try partial.groupBy("key").sumChecked()
                 }
             }
         }

@@ -1,7 +1,8 @@
-#if os(macOS)
 import Foundation
 import Accelerate
+#if canImport(MLX)
 import MLX
+#endif
 import SwiftPreprocessing
 
 private protocol RegressionFeatures {
@@ -52,12 +53,20 @@ public enum LinearRegressionSolver: String, Sendable, Codable {
     case gradientDescent = "gradient_descent"
 }
 
-/// Ordinary Least Squares linear regression using LAPACK analytical OLS or gradient descent.
+/// Ordinary least squares linear regression.
+///
+/// Every fit first solves the problem exactly with LAPACK (`dgels`) in Double precision, whichever device was
+/// requested, because the closed-form solution is both faster and more accurate than iterating. Gradient descent is
+/// used only when that is impossible (fewer rows than columns plus one, or a failed solve): on the GPU when the
+/// resolved device is `.gpu` and MLX is linked, otherwise on the CPU. ``resolvedDevice`` and ``solverUsed`` report
+/// what ran.
 public actor LinearRegression: RegressorEstimator {
-    /// The weights.
+    #if canImport(MLX)
+    /// The learned weights as an MLX column vector, for MLX callers.
     public private(set) var weights: MLXArray?
-    /// The bias.
+    /// The learned bias as an MLX array, for MLX callers.
     public private(set) var bias: MLXArray?
+    #endif
     
     /// The requested device.
     public let requestedDevice: ExecutionDevice
@@ -89,10 +98,14 @@ public actor LinearRegression: RegressorEstimator {
         self.requestedDevice = device
         self.cpuWeights = weights
         self.cpuBias = bias
+        #if canImport(MLX)
         // Supplied Double parameters need no training workload for automatic routing.
         self.resolvedDevice = (device == .auto || device == .cpu) ? .cpu : .gpu
         self.weights = MLXArray(weights.map { Float($0) }).reshaped([weights.count, 1])
         self.bias = MLXArray([Float(bias)])
+        #else
+        self.resolvedDevice = .cpu
+        #endif
     }
 
     /// Get weights and bias.
@@ -172,14 +185,23 @@ public actor LinearRegression: RegressorEstimator {
         let numSamples = features.count, numFeatures = features.width
         guard numSamples <= Int32.max, numFeatures < Int32.max,
               !numSamples.multipliedReportingOverflow(by: numFeatures + 1).overflow else {
-            throw SwiftMLError.invalidParameter("Regression dimensions exceed the solver capacity")
+            throw SwiftMLError.resourceLimitExceeded(resource: .backendWorkspace, detail: "Regression dimensions exceed the LAPACK solver limits")
         }
         let device = await HardwareRouter.shared.resolveDevice(for: "LinearRegression", sampleCount: numSamples,
             featureCount: numFeatures, requestedDevice: requestedDevice)
+        // Audit A-085: the exact solution first, on every device. Gradient descent on the GPU stopped short of it.
+        do {
+            try fitCPUAnalytical(features: features, targets: targets)
+            resolvedDevice = .cpu
+            return
+        } catch {
+            fallbackReason = "\(error)"
+        }
         resolvedDevice = device
+        #if canImport(MLX)
         switch device {
         case .cpu:
-            try fitCPU(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
+            try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
         case .gpu, .ane, .auto:
             try Device.withDefaultDevice(.gpu) {
                 if numFeatures == 0 {
@@ -194,20 +216,13 @@ public actor LinearRegression: RegressorEstimator {
                 }
             }
         }
+        #else
+        resolvedDevice = .cpu
+        try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
+        #endif
     }
 
     // MARK: - CPU Backend (LAPACK OLS & Fallback GD)
-    
-    private func fitCPU<F: RegressionFeatures>(features: F, targets: [Double], learningRate lr: Double, epochs: Int) throws {
-        do {
-            try fitCPUAnalytical(features: features, targets: targets)
-            self.solverUsed = .analyticalOLS
-            self.fallbackReason = nil
-        } catch {
-            self.fallbackReason = "\(error)"
-            try fitCPUGradientDescent(features: features, targets: targets, learningRate: lr, epochs: epochs)
-        }
-    }
 
     /// Analytical OLS linear regression solver using LAPACK dgels_.
     private func fitCPUAnalytical<F: RegressionFeatures>(features: F, targets: [Double]) throws {
@@ -317,10 +332,11 @@ public actor LinearRegression: RegressorEstimator {
 
         self.cpuWeights = w
         self.cpuBias = b
-
+        #if canImport(MLX)
         // Sync to MLXArray variables for public API compatibility
         self.weights = MLXArray(w.map { Float($0) }).reshaped([numFeatures, 1])
         self.bias = MLXArray([Float(b)])
+        #endif
         self.solverUsed = .analyticalOLS
         self.fallbackReason = nil
     }
@@ -413,14 +429,16 @@ public actor LinearRegression: RegressorEstimator {
         
         self.cpuWeights = w
         self.cpuBias = b
-        
+        #if canImport(MLX)
         // Sync to MLXArray variables for public API compatibility
         self.weights = MLXArray(w.map { Float($0) }).reshaped([numFeatures, 1])
         self.bias = MLXArray([Float(b)])
+        #endif
         self.solverUsed = .gradientDescent
     }
     
     // MARK: - GPU Backend (MLX)
+    #if canImport(MLX)
     
     private func fitGPU(
         X: MLXArray,
@@ -475,8 +493,8 @@ public actor LinearRegression: RegressorEstimator {
         self.cpuWeights = w.asArray(Float.self).map { Double($0) }
         self.cpuBias = Double(b.item(Float.self))
         self.solverUsed = .gradientDescent
-        self.fallbackReason = nil
     }
+    #endif
     
     /// Predicts target values for the given features matrix (Sendable interface).
     /// - Parameters:
@@ -499,6 +517,7 @@ public actor LinearRegression: RegressorEstimator {
         }
         try features.requireFinite()
         guard features.rowCount > 0 else { return [] }
+        #if canImport(MLX)
         if resolvedDevice == .gpu && features.columnCount > 0 {
             guard let weights = cpuWeights, cpuBias != nil else { throw SwiftMLError.modelNotFitted }
             guard features.columnCount == weights.count else {
@@ -508,26 +527,31 @@ public actor LinearRegression: RegressorEstimator {
                 try predict(X: input).asArray(Float.self).map { Double($0) }
             }
         }
+        #endif
         return try predictValidated(features: RegressionColumns(batch: features))
     }
 
     private func predictValidated<F: RegressionFeatures>(features: F) throws -> [Double] {
         guard let w = cpuWeights, let b = cpuBias else { throw SwiftMLError.modelNotFitted }
         guard features.width == w.count else { throw SwiftMLError.dimensionMismatch(expected: w.count, got: features.width) }
-        if resolvedDevice == .cpu {
-            return (0..<features.count).map { row in
-                var sum = 0.0
-                for j in w.indices { sum += features[row,j] * w[j] }
-                return sum + b
+        #if canImport(MLX)
+        if resolvedDevice != .cpu {
+            if features.width == 0 {
+                return try predict(X: MLXArray([Float]()).reshaped([features.count, 0])).asArray(Float.self).map { Double($0) }
+            }
+            return try ScopedGPURead.withMatrix(rows:features.count,columns:features.width,value: { features[$0,$1] }) { X in
+                try predict(X: X).asArray(Float.self).map { Double($0) }
             }
         }
-        if features.width == 0 {
-            return try predict(X: MLXArray([Float]()).reshaped([features.count, 0])).asArray(Float.self).map { Double($0) }
-        }
-        return try ScopedGPURead.withMatrix(rows:features.count,columns:features.width,value: { features[$0,$1] }) { X in
-            try predict(X: X).asArray(Float.self).map { Double($0) }
+        #endif
+        return (0..<features.count).map { row in
+            var sum = 0.0
+            for j in w.indices { sum += features[row,j] * w[j] }
+            return sum + b
         }
     }
+
+    #if canImport(MLX)
 
     /// Predicts targets for the given feature matrix X (MLX interface).
     /// - Parameters:
@@ -552,22 +576,17 @@ public actor LinearRegression: RegressorEstimator {
         
         return matmul(X, weights) + bias
     }
+    #endif
     
     /// Returns the learned weights as a standard Sendable Double array.
     /// - Returns: Array of learned model parameters, or `nil` if the estimator is not yet fitted.
     public func getWeights() -> [Double]? {
-        if let cpuWeights { return cpuWeights }
-        return weights?.asArray(Float.self).map { Double($0) }
+        cpuWeights
     }
     
     /// Returns the learned bias as a standard Sendable Double array.
     /// - Returns: Computed scalar value, or `nil` if the model or parameter is uninitialized.
     public func getBias() -> Double? {
-        if let cpuBias { return cpuBias }
-        if let biasValue = bias {
-            return Double(biasValue.item(Float.self))
-        }
-        return nil
+        cpuBias
     }
 }
-#endif // os(macOS)

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate YOLOX training fixtures (SimOTA and losses) for SwiftDetectionTests (YOLOX plan, X6).
+"""Generate YOLOX training fixtures (SimOTA and losses) for SwiftVisionTests (YOLOX plan, X6).
 
 Runs Megvii's own YOLOX training head (Apache-2.0) on a fixed batch with the committed
 random-weight model (yolox-tiny-random.weights.safetensors, width 0.0625, 3 classes),
@@ -13,7 +13,7 @@ Records:
   <mode>.grad.<param>      gradients of the total loss for a few parameters (PyTorch layout)
 
 Usage:
-  python3 make_training_fixtures.py --yolox-src YOLOX --fixtures Tests/SwiftDetectionTests/Fixtures
+  python3 make_training_fixtures.py --yolox-src YOLOX --fixtures Tests/SwiftVisionTests/Fixtures
 """
 
 from __future__ import annotations

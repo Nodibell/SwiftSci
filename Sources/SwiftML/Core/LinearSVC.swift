@@ -1,20 +1,23 @@
-#if os(macOS)
 import Foundation
+#if canImport(MLX)
 import MLX
+#endif
 import SwiftPreprocessing
 
 /// Linear Support Vector Classifier (LinearSVC) with L2 regularization and Hinge / Squared Hinge Loss.
-/// Supports both CPU execution and MLX Metal GPU acceleration on Apple Silicon.
+/// Runs on the CPU everywhere, and on the GPU through MLX where MLX is linked.
 ///
 /// `LinearSVC` is a binary classifier. `fit` treats every target greater than `0.5` as the positive class and
 /// every other target as negative, `predict` returns `0` or `1`, and `predictProbability` returns `[P(0), P(1)]`.
 /// Multiclass targets are accepted without an error but are collapsed to two classes; use
 /// ``LinearSVCOneVsRest`` or ``OneVsRestClassifier`` for more than two classes.
 public actor LinearSVC: ClassifierEstimator {
-    /// The weights array.
+    #if canImport(MLX)
+    /// The learned weights as an MLX column vector, for MLX callers.
     public private(set) var weights: MLXArray?
-    /// The bias array.
+    /// The learned bias as an MLX array, for MLX callers.
     public private(set) var bias: MLXArray?
+    #endif
     
     /// Regularization parameter C (inverse regularization strength).
     public let C: Double
@@ -104,6 +107,7 @@ public actor LinearSVC: ClassifierEstimator {
         )
         self.resolvedDevice = deviceToUse
         
+        #if canImport(MLX)
         if deviceToUse == .gpu {
             let flatX = features.flatMap { $0.map { Float($0) } }
             let X = MLXArray(flatX).reshaped([features.count, numFeatures])
@@ -116,10 +120,14 @@ public actor LinearSVC: ClassifierEstimator {
         } else {
             try fitCPU(features: features, targets: targets, learningRate: Double(lr), epochs: epochs)
         }
+        #else
+        try fitCPU(features: features, targets: targets, learningRate: Double(lr), epochs: epochs)
+        #endif
     }
     
     // MARK: - GPU Backend (MLX Metal)
-    
+    #if canImport(MLX)
+
     private func fitGPU(
         X: MLXArray,
         y: MLXArray,
@@ -166,6 +174,7 @@ public actor LinearSVC: ClassifierEstimator {
         self.cpuWeights = wArray.map { Double($0) }
         self.cpuBias = Double(b.item(Float.self))
     }
+    #endif
     
     // MARK: - CPU Backend
 
@@ -263,8 +272,10 @@ public actor LinearSVC: ClassifierEstimator {
         }
         self.cpuWeights = w
         self.cpuBias = b
+        #if canImport(MLX)
         self.weights = MLXArray(w.map { Float($0) }).reshaped([numFeatures, 1])
         self.bias = MLXArray([Float(b)])
+        #endif
     }
     
     /// Predicts binary class labels (0 or 1) for feature matrix.
@@ -299,6 +310,7 @@ public actor LinearSVC: ClassifierEstimator {
             }
         }
         
+        #if canImport(MLX)
         guard let w = weights, let b = bias else {
             throw SwiftMLError.modelNotFitted
         }
@@ -314,6 +326,9 @@ public actor LinearSVC: ClassifierEstimator {
         let scores = matmul(X, w) + b
         eval(scores)
         return scores.asArray(Float.self).map { Double($0) }
+        #else
+        throw SwiftMLError.modelNotFitted
+        #endif
     }
     
     /// Predicts probabilities using sigmoid calibration over decision values.
@@ -330,4 +345,3 @@ public actor LinearSVC: ClassifierEstimator {
 
     }
 }
-#endif

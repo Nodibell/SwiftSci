@@ -19,10 +19,10 @@ struct IntegerGroupTests {
         #expect(grouped.min()[column: "value", as: Double.self]?.values == [1, nil, 3, 6])
         #expect(grouped.max()[column: "value", as: Double.self]?.values == [5, nil, 8, 6])
         #expect(grouped.count()[column: "value", as: Int64.self]?.values == [2, 2, 2, 2])
-        #expect(grouped.agg(["value": .count])[column: "value_count", as: Double.self]?.values == [2, 0, 2, 1])
-        #expect(grouped.agg(["value": .first])[column: "value_first", as: Double.self]?.values == [1, nil, 3, 6])
-        #expect(grouped.agg(["value": .last])[column: "value_last", as: Double.self]?.values == [5, nil, 8, 6])
-        #expect(grouped.transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [6, nil, 11, 6, 6, 6, nil, 11])
+        #expect(try grouped.agg(["value": .count])[column: "value_count", as: Double.self]?.values == [2, 0, 2, 1])
+        #expect(try grouped.agg(["value": .first])[column: "value_first", as: Double.self]?.values == [1, nil, 3, 6])
+        #expect(try grouped.agg(["value": .last])[column: "value_last", as: Double.self]?.values == [5, nil, 8, 6])
+        #expect(try grouped.transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [6, nil, 11, 6, 6, 6, nil, 11])
         #expect(frame[column: "key", as: Int64.self]?.values == keys)
     }
 

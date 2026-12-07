@@ -1,4 +1,4 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
 
@@ -10,10 +10,12 @@ import MLX
 /// amortized `O(T)` rather than `O(T²)` for `T` generated tokens. Other layouts fall back to concatenation.
 /// ``keys``, ``values``, and the tensors returned by ``update(keys:values:axis:)`` always cover exactly the
 /// cached steps.
+// SAFETY: All mutable cache buffers and counters (keyStorage, valueStorage, bufferedCount, isBuffered) are synchronized by lock (NSLock).
 public final class KVCache: @unchecked Sendable {
     /// Number of sequence positions allocated at a time for buffered four-dimensional caches.
     static let growthStep = 256
 
+    private let lock = NSLock()
     private var keyStorage: MLXArray?
     private var valueStorage: MLXArray?
     /// Number of valid sequence positions in the buffers when `isBuffered` is `true`.
@@ -23,22 +25,22 @@ public final class KVCache: @unchecked Sendable {
 
     /// Accumulated keys over all cached steps, or `nil` when the cache is empty.
     public var keys: MLXArray? {
-        guard let storage = keyStorage else { return nil }
-        return isBuffered ? storage[.ellipsis, ..<bufferedCount, 0...] : storage
+        lock.withLock { unlockedKeys() }
     }
 
     /// Accumulated values over all cached steps, or `nil` when the cache is empty.
     public var values: MLXArray? {
-        guard let storage = valueStorage else { return nil }
-        return isBuffered ? storage[.ellipsis, ..<bufferedCount, 0...] : storage
+        lock.withLock { unlockedValues() }
     }
 
     /// Number of cached token steps along the sequence dimension.
     public var count: Int {
-        if isBuffered { return bufferedCount }
-        guard let k = keyStorage else { return 0 }
-        let seqAxis = k.ndim == 4 ? 2 : (k.ndim > 1 ? 1 : 0)
-        return k.dim(seqAxis)
+        lock.withLock {
+            if isBuffered { return bufferedCount }
+            guard let k = keyStorage else { return 0 }
+            let seqAxis = k.ndim == 4 ? 2 : (k.ndim > 1 ? 1 : 0)
+            return k.dim(seqAxis)
+        }
     }
 
     /// Creates an empty key-value attention cache instance for an autoregressive decoder layer.
@@ -55,32 +57,44 @@ public final class KVCache: @unchecked Sendable {
         values newValues: MLXArray,
         axis: Int? = nil
     ) -> (keys: MLXArray, values: MLXArray) {
-        let concatAxis = axis ?? (newKeys.ndim == 4 ? 2 : 1)
-        if newKeys.ndim == 4 && newValues.ndim == 4 && concatAxis == 2 && (keyStorage == nil || isBuffered) {
-            return bufferedUpdate(keys: newKeys, values: newValues)
-        }
+        lock.withLock {
+            let concatAxis = axis ?? (newKeys.ndim == 4 ? 2 : 1)
+            if newKeys.ndim == 4 && newValues.ndim == 4 && concatAxis == 2 && (keyStorage == nil || isBuffered) {
+                return unlockedBufferedUpdate(keys: newKeys, values: newValues)
+            }
 
-        // Concatenation fallback for non-4D layouts or explicit non-sequence axes.
-        if isBuffered {
-            keyStorage = keys
-            valueStorage = values
-            isBuffered = false
-            bufferedCount = 0
-        }
-        if let existingK = keyStorage, let existingV = valueStorage {
-            let updatedK = concatenated([existingK, newKeys], axis: concatAxis)
-            let updatedV = concatenated([existingV, newValues], axis: concatAxis)
-            keyStorage = updatedK
-            valueStorage = updatedV
-            return (updatedK, updatedV)
-        } else {
-            keyStorage = newKeys
-            valueStorage = newValues
-            return (newKeys, newValues)
+            // Concatenation fallback for non-4D layouts or explicit non-sequence axes.
+            if isBuffered {
+                keyStorage = unlockedKeys()
+                valueStorage = unlockedValues()
+                isBuffered = false
+                bufferedCount = 0
+            }
+            if let existingK = keyStorage, let existingV = valueStorage {
+                let updatedK = concatenated([existingK, newKeys], axis: concatAxis)
+                let updatedV = concatenated([existingV, newValues], axis: concatAxis)
+                keyStorage = updatedK
+                valueStorage = updatedV
+                return (updatedK, updatedV)
+            } else {
+                keyStorage = newKeys
+                valueStorage = newValues
+                return (newKeys, newValues)
+            }
         }
     }
 
-    private func bufferedUpdate(keys newKeys: MLXArray, values newValues: MLXArray) -> (keys: MLXArray, values: MLXArray) {
+    private func unlockedKeys() -> MLXArray? {
+        guard let storage = keyStorage else { return nil }
+        return isBuffered ? storage[.ellipsis, ..<bufferedCount, 0...] : storage
+    }
+
+    private func unlockedValues() -> MLXArray? {
+        guard let storage = valueStorage else { return nil }
+        return isBuffered ? storage[.ellipsis, ..<bufferedCount, 0...] : storage
+    }
+
+    private func unlockedBufferedUpdate(keys newKeys: MLXArray, values newValues: MLXArray) -> (keys: MLXArray, values: MLXArray) {
         let previous = isBuffered ? bufferedCount : 0
         let incoming = newKeys.dim(2)
         let required = previous + incoming
@@ -96,7 +110,7 @@ public final class KVCache: @unchecked Sendable {
                 [newKeys.dim(0), newKeys.dim(1), capacity, newKeys.dim(3)], dtype: newKeys.dtype)
             let newV = MLXArray.zeros(
                 [newValues.dim(0), newValues.dim(1), capacity, newValues.dim(3)], dtype: newValues.dtype)
-            if previous > 0, let oldK = keys, let oldV = values {
+            if previous > 0, let oldK = unlockedKeys(), let oldV = unlockedValues() {
                 newK[.ellipsis, 0 ..< previous, 0...] = oldK
                 newV[.ellipsis, 0 ..< previous, 0...] = oldV
             }
@@ -107,15 +121,17 @@ public final class KVCache: @unchecked Sendable {
             isBuffered = true
         }
         bufferedCount = required
-        return (keys!, values!)
+        return (unlockedKeys()!, unlockedValues()!)
     }
 
     /// Resets the cache state for new prompt generation.
     public func reset() {
-        keyStorage = nil
-        valueStorage = nil
-        bufferedCount = 0
-        isBuffered = false
+        lock.withLock {
+            keyStorage = nil
+            valueStorage = nil
+            bufferedCount = 0
+            isBuffered = false
+        }
     }
 }
 #endif

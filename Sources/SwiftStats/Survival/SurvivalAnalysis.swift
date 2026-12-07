@@ -98,7 +98,7 @@ public struct KaplanMeier: Sendable {
 // MARK: - Cox Proportional Hazards Model
 
 /// Cox Proportional Hazards model for semi-parametric survival time regression.
-public final class CoxProportionalHazards: @unchecked Sendable {
+public struct CoxProportionalHazards: Sendable {
     /// The coefficients.
     public private(set) var coefficients: [Double] = []
     /// is fitted.
@@ -114,7 +114,7 @@ public final class CoxProportionalHazards: @unchecked Sendable {
     ///   - events: The events.
     ///   - maxIterations: The max iterations.
     ///   - lr: The lr.
-    public func fit(features: [[Double]], durations: [Double], events: [Int], maxIterations: Int = 50, lr: Double = 0.01) {
+    public mutating func fit(features: [[Double]], durations: [Double], events: [Int], maxIterations: Int = 50, lr: Double = 0.01) {
         let n = features.count
         guard n > 0 && n == durations.count && n == events.count else { return }
 

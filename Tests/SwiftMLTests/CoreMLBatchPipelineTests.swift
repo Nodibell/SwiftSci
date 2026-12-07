@@ -9,7 +9,6 @@ struct CoreMLBatchPipelineTests {
         try await checkParity(bytes: bytes)
     }
 
-    @available(macOS 15, *)
     @Test func float16MatchesDirectPreparation() async throws { try await checkParity(bytes: 2) }
 
     private func checkParity(bytes: Int) async throws {

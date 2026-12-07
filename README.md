@@ -17,7 +17,7 @@ It seamlessly blends hardware-accelerated tensor operations on the Apple Silicon
 
 - 🚀 **Apple Silicon Native (UMA)**: Zero-copy tensor and columnar memory sharing between CPU and Metal GPU via MLX.
 - 🛡️ **Swift 6 Strict Concurrency**: Designed for Swift 6 strict concurrency, with Sendable-safe APIs and actor isolation where required.
-- 📦 **15 Integrated Modules**: Full end-to-end data stack from Apache Parquet & Arrow DataFrames to GBDT, Time Series ARIMA, XAI (TreeSHAP/LIME), Local LLMs, Computer Vision (including native YOLOv8 and YOLO11 training), ReAct Agents, and persisted ML Workflows.
+- 📦 **17 Integrated Modules**: Full end-to-end data stack from Apache Parquet & Arrow DataFrames to GBDT, Time Series ARIMA, XAI (TreeSHAP/LIME), Local LLMs, Computer Vision (including native YOLOv8 and YOLO11 training), ReAct Agents, and persisted ML Workflows.
 - **Compact numeric storage:** Typed columns and reusable batches reduce intermediate conversions and allocations in supported workflows.
 - 🧩 **Zero-Boilerplate Ingestion**: Pure-Swift readers for Apache Parquet, Apache Arrow Feather, NumPy `.npy`/`.npz`, and automatic SQLite schema discovery.
 
@@ -46,7 +46,9 @@ Or add individual targeted modules to your target dependencies:
 )
 ```
 
-> **Platform & Toolchain Requirements:** macOS 14+ (Apple Silicon M-Series), Swift 6.3+ (use an Xcode toolchain that provides Swift 6.3 or later).
+> **Platform & Toolchain Requirements:** macOS 26+, iOS 26+ or visionOS 26+ on Apple silicon, Swift 6.3+ (an Xcode toolchain that provides Swift 6.3 or later). GPU acceleration through MLX is on by default (the `MLX` package trait) and runs on macOS and on iOS / iPadOS (tested on an iPhone 15 Pro and an iPad Pro M2). **visionOS has not been tested on a device**: it builds in CI, MLX is not linked there, and everything runs on the CPU.
+>
+> **4.0 in development:** this is the `release/4.0.0` integration branch. Until Phase 2 of the [roadmap](ROADMAP/ROADMAP.md) is complete, the package builds only on macOS with the `MLX` trait on.
 
 ---
 
@@ -110,7 +112,8 @@ in one versioned JSON artifact. The other 14 modules remain independently usable
 | **`SwiftExplain`** | Model interpretability: parallel `KernelSHAP` with zero-division guards and exact paths for $M \le 2$, exact polynomial-time **`TreeSHAP`** (Lundberg path-dependent algorithm) for trees of any width, **`LIMEExplainer`**, Partial Dependence Plots (PDP), Permutation Importance. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftexplain/) |
 | **`SwiftNLP`** | Linguistic engine: byte-level UTF-8 invertible **`BPETokenizer`**, lemmatization, Porter stemmer, POS tagger, **`VADERSentimentAnalyzer`**, `NaiveBayesClassifier`, dense embeddings. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftnlp/) |
 | **`SwiftLLM`** | **`LLMModel` protocol**, custom Metal `q4_0` / `q8_0` matrix-vector kernels compiled from inline source, 4-bit/8-bit quantized linear layers (`QuantizedLinear`), block-growing `KVCache` and a paged KV-cache allocator (`PagedKVCache`), a JSON grammar decoder that keeps output syntactically valid (no schema enforcement), seeded sampling, streaming generation. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftllm/) |
-| **`SwiftVision`** | Native MLX **YOLOv8** and **YOLO11** detection and classification for every size (`n`–`x`) with Ultralytics-matching inference, training, ONNX/Core ML export and checkpoints; YOLO dataset parsing and mAP evaluation; zero-heap **`BoundingBoxSIMD`** NMS; a YOLOv8-Seg head module (`YOLOSegHead`, no end-to-end segmentation pipeline); CLIP projector; U-Net segmentation. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvision/) |
+| **`SwiftVision`** | **YOLOX** detection and training on MLX (Apache-2.0 port of Megvii's YOLOX); letterbox, NMS, YOLO-format dataset parsing and mAP evaluation; `NeuralObjectDetector` with Apple Vision; CLIP projector; U-Net segmentation. MIT. |
+| **`SwiftYOLO`** | Native MLX **YOLOv8** and **YOLO11** detection and classification for every size (`n`–`x`) with Ultralytics-matching inference, training, ONNX/Core ML export and checkpoints; zero-heap **`BoundingBoxSIMD`** NMS; a YOLOv8-Seg head module (`YOLOSegHead`, no end-to-end segmentation pipeline). **AGPL-3.0** ([NOTICE](NOTICE)). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvision/) |
 | **`SwiftDatabase`** | Zero-copy SQL ingestion/export: SQLite with **1024-row column buffer ingestion**, auto-discovery, and C-API read-only query mode; native PostgreSQL (`SCRAM-SHA-256` / `MD5`) and MySQL (`mysql_native_password` SHA-1; unsupported plugins fail closed) wire connectors. Native TLS is not implemented: `sslMode: .require` throws instead of connecting in plain text. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftdatabase/) |
 | **`SwiftAgent`** | Omni-module autonomous agents: **`SwiftSciToolbox`** scientific tools, typed **`StructuredAgentTool`** with JSON parameter schemas (`AgentParameterSchema`), **`ReActAgent`** with real-time async event streaming, **`SemanticVectorMemory`** (HNSW graph recall), and native SwiftUI **`AgentDialogueController`** (`@Observable`). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftagent/) |
 | **`SwiftVisualization`** | Native SwiftUI `Canvas` interactive charts (`SwiftSciChartView`) and HTML-escaped Plotly HTML export (`ChartExporter`; the page loads Plotly.js from a CDN). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvisualization/) |
@@ -181,10 +184,10 @@ See the [performance report](PERFORMANCE/3.15.0.md) and [accuracy report](ACCURA
 
 SwiftSci is available under the MIT License. See [LICENSE](LICENSE) for details.
 
-**Exception: the YOLO implementation is licensed under the GNU AGPL-3.0.** `Sources/SwiftVision/YOLO/` and the `YOLODetector` type are a Swift/MLX port of [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0), so the AGPL applies to them; see [NOTICE](NOTICE) and [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0). This has been true since YOLO arrived in 3.3.0; releases before 3.17.1 labelled it MIT by mistake.
+**Exception: the YOLO implementation is licensed under the GNU AGPL-3.0.** The `SwiftYOLO` module (`Sources/SwiftYOLO/`; before 4.0, `Sources/SwiftVision/YOLO/` and the `YOLODetector` type) is a Swift/MLX port of [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0), so the AGPL applies to it; see [NOTICE](NOTICE) and [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0). This has been true since YOLO arrived in 3.3.0; releases before 3.17.1 labelled it MIT by mistake.
 
-- **Without the YOLO types:** MIT only.
-- **With the YOLO types, commercially or not:** allowed, but the AGPL-3.0 then applies to your app or service, including publishing its complete source code to its users.
-- **Closed-source products:** don't use the YOLO types. A YOLOX-based detector (Apache-2.0) is planned for that case.
+- **Without `SwiftYOLO`:** MIT only (YOLOX in `SwiftVision`: Apache-2.0).
+- **With `SwiftYOLO`, commercially or not:** allowed, but the AGPL-3.0 then applies to your app or service, including publishing its complete source code to its users.
+- **Closed-source products:** don't use `SwiftYOLO`. Use `YOLOXDetector` in `SwiftVision` (Apache-2.0) instead.
 
 Complying with the AGPL-3.0 when you use the YOLO code is your responsibility; like all of SwiftSci, it comes without warranty. This is how the maintainer understands the licensing, not legal advice.

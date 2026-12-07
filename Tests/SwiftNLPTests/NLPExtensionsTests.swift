@@ -6,26 +6,6 @@ import SwiftDataFrame
 @Suite("SwiftNLP Ecosystem Extensions Suite")
 struct NLPExtensionsTests {
 
-    @Test("TextPipeline - End-to-End Fitting and Prediction")
-    func testTextPipeline() async throws {
-        let pipeline = TextPipeline(alpha: 1.0)
-        let docs = [
-            "soccer match goal score penalty stadium",
-            "football player tournament champion world cup",
-            "python swift code algorithm function compiler",
-            "binary tree sorting matrix GPU optimization"
-        ]
-        let labels = ["sports", "sports", "tech", "tech"]
-
-        try await pipeline.fit(documents: docs, labels: labels)
-
-        let sportsPred = try await pipeline.predict(document: "goal penalty football match")
-        #expect(sportsPred == "sports")
-
-        let techPred = try await pipeline.predict(document: "swift code function compiler")
-        #expect(techPred == "tech")
-    }
-
     @Test("LLM Context Window - Token Counting and Truncation")
     func testLLMContextWindow() {
         let contextWindow = LLMContextWindow(maxTokens: 5, tokenizer: AppleWordTokenizer())

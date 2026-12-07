@@ -36,7 +36,7 @@ public actor CoreMLPredictor {
     /// Loads a compiled `.mlmodelc` with an explicit ordered input-column contract.
     ///
     /// Scalar Double models match columns by name. A model with one fixed-size vector
-    /// input receives values in `inputColumns` order. Vectors support Double and Float32, plus Float16 on macOS 15 or later.
+    /// input receives values in `inputColumns` order. Vectors support Double, Float32 and Float16.
     /// With `inputLayout: .matrix`, one fixed rank-two input receives all prepared rows
     /// in one call and requires a fixed rank-two output with the same row count.
     /// Example outputs must be a Double scalar or a supported floating-point vector. Integer class labels,

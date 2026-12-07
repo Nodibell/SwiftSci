@@ -12,7 +12,7 @@ struct PCAFullSVDLayout: Sendable {
         guard rows > 0, columns > 0,
               let lapackRows = Int32(exactly: rows),
               let lapackColumns = Int32(exactly: columns) else {
-            throw ClusterError.invalidParameter("PCA SVD dimensions exceed backend limits.")
+            throw ClusterError.resourceLimitExceeded(resource: .backendWorkspace, detail: "PCA SVD dimensions exceed the LAPACK limits")
         }
         self.rows = lapackRows
         self.columns = lapackColumns
@@ -26,7 +26,7 @@ struct PCAFullSVDLayout: Sendable {
     private static func product(_ lhs: Int, _ rhs: Int) throws -> Int {
         let (count, overflow) = lhs.multipliedReportingOverflow(by: rhs)
         guard !overflow else {
-            throw ClusterError.invalidParameter("PCA SVD workspace size overflowed Int.")
+            throw ClusterError.resourceLimitExceeded(resource: .backendWorkspace, detail: "PCA SVD workspace size overflows Int")
         }
         return count
     }

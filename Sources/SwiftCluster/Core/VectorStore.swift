@@ -84,6 +84,7 @@ public struct VectorSearchResult: Sendable, Codable, Equatable {
 /// let results = store.search(query: [0.9, 0.1, 0.0], topK: 1)
 /// print(results.first?.id) // "doc_1"
 /// ```
+// SAFETY: All mutable state (entries, idToIndex) is synchronized by lock (NSLock).
 public final class VectorStore: @unchecked Sendable {
 
     /// Distance/similarity metric used for nearest neighbor evaluation.

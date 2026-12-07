@@ -63,12 +63,10 @@ public enum EstimatorModelState: Codable, Sendable {
         case let model as CalibratedClassifier:
             self = .calibratedClassifier(try await model.modelState())
         default:
-            #if os(macOS)
             if let model = classifier as? LinearSVC {
                 self = .linearSVC(try await model.modelState())
                 return
             }
-            #endif
             throw SwiftMLError.unsupportedOperation(
                 "\(type(of: classifier)) cannot be persisted; supported: LogisticRegression, LinearSVC, "
                 + "DecisionTreeClassifier, RandomForestClassifier, HistGradientBoostingClassifier, MLPClassifier, "
@@ -139,12 +137,7 @@ public enum EstimatorModelState: Codable, Sendable {
         case let .calibratedClassifier(state):
             return try CalibratedClassifier(modelState: state)
         case let .linearSVC(state):
-            #if os(macOS)
             return try LinearSVC(modelState: state)
-            #else
-            _ = state
-            throw SwiftMLError.unsupportedOperation("LinearSVC is available on macOS only")
-            #endif
         default:
             throw SwiftMLError.invalidInput("Estimator state holds a regressor, not a classifier")
         }

@@ -16,7 +16,7 @@ concurrency:
 
 env:
   SWIFT_PACKAGE_DIR: "."
-  MACOSX_DEPLOYMENT_TARGET: "14.0"
+  MACOSX_DEPLOYMENT_TARGET: "26.0"
 
 jobs:
   # ─────────────────────────────────────────────────────────────
@@ -76,6 +76,55 @@ jobs:
 
 
   # ─────────────────────────────────────────────────────────────
+  # 2b. iOS and visionOS builds (4.0 Phase 2-A)
+  # ─────────────────────────────────────────────────────────────
+  # Builds every library and test target for the device SDKs. iOS links MLX (decision D2, step 13); visionOS builds
+  # the CPU path until a device test. Since Phase 2-D every module builds without MLX: MLX-only types are behind
+  # `canImport(MLX)` and the rest has a CPU path.
+  build-apple-platforms:
+    name: Build (${{ matrix.platform }})
+    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [iOS, visionOS]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "latest"
+
+      - name: Build for ${{ matrix.platform }}
+        run: |
+          xcodebuild build-for-testing \
+            -scheme SwiftSci-Package \
+            -destination 'generic/platform=${{ matrix.platform }}' \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO
+
+
+  build-cpu-only:
+    name: Build (macOS, MLX trait off)
+    runs-on: macos-26
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "latest"
+
+      - name: Build without MLX
+        run: swift build --build-tests --disable-default-traits
+
+
+  # ─────────────────────────────────────────────────────────────
   # 3. Unit Tests + Coverage
   # ─────────────────────────────────────────────────────────────
   test:
@@ -109,8 +158,8 @@ jobs:
             --skip SwiftPreprocessingTests \
             --skip SwiftOptimizeTests \
             --skip SwiftLLMTests \
-            --skip SwiftVisionTests \
-            --skip 'SwiftDetectionTests\.YOLOX(Detector|FineTune|Optimization|Parity|Trainer|Training)Tests' \
+            --skip 'SwiftVisionTests\.(?!LetterboxAndNMSTests|YOLOXAugmentationTests)' \
+            --skip SwiftYOLOTests \
             --skip SwiftWorkflowTests
 
           # Two-Tier Testing Policy:
@@ -124,8 +173,8 @@ jobs:
           # do not provide the Metal GPU environment required by MLX:
           # - SwiftPreprocessingTests, SwiftMLTests, SwiftClusterTests,
           #   SwiftExplainTests, SwiftOptimizeTests, SwiftLLMTests,
-          #   SwiftVisionTests, SwiftWorkflowTests, and the SwiftDetectionTests suites that
-          #   run the YOLOX network (its CPU suites, such as augmentation and NMS, run here).
+          #   SwiftWorkflowTests, SwiftYOLOTests, and SwiftVisionTests except its CPU suites
+          #   (LetterboxAndNMSTests, YOLOXAugmentationTests), which run here.
 
       - name: Export coverage
         run: |
@@ -181,8 +230,8 @@ jobs:
             --target SwiftExplain \
             --target SwiftVisualization \
             --target SwiftSafeTensors \
-            --target SwiftDetection \
             --target SwiftVision \
+            --target SwiftYOLO \
             --target SwiftDatabase \
             --target SwiftAgent \
             --target SwiftWorkflow

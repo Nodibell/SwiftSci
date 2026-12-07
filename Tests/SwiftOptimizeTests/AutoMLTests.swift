@@ -283,4 +283,19 @@ extension AutoMLTests {
         #expect(preds1 == preds2)
         #expect(preds1 == [0.0, 1.0])
     }
+
+    @Test("AutoMLStrategy and AutoMLTaskType provide Equatable, Hashable, and CustomStringConvertible")
+    func extensibleOptionTypes() {
+        let strategies: Set<AutoMLStrategy> = [.modelSelection, .modelSelection]
+        #expect(strategies.count == 1)
+        #expect(AutoMLStrategy.modelSelection.description == "modelSelection")
+        #expect(AutoMLStrategy.modelSelection.rawValue == "modelSelection")
+
+        let taskTypes: [AutoMLTaskType] = [.auto, .classification, .regression]
+        #expect(Set(taskTypes).count == 3)
+        #expect(AutoMLTaskType.auto.description == "auto")
+        #expect(AutoMLTaskType.classification.description == "classification")
+        #expect(AutoMLTaskType.regression.description == "regression")
+        #expect(AutoMLTaskType.auto != .classification)
+    }
 }

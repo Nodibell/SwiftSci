@@ -9,6 +9,7 @@ import Glibc
 ///
 /// `MemoryMappedReader` maps a file directly into the virtual address space using POSIX `mmap`,
 /// allowing high-throughput tabular reading and chunk partitioning without loading entire files into physical RAM.
+// SAFETY: Maps the file read-only (PROT_READ) with immutable fileDescriptor and mappedPointer freed in deinit.
 public final class MemoryMappedReader: @unchecked Sendable {
     /// The URL of the mapped file.
     public let fileURL: URL
@@ -66,7 +67,7 @@ public final class MemoryMappedReader: @unchecked Sendable {
     ///
     /// - Parameter body: A closure taking an `UnsafeRawBufferPointer` to the mapped memory.
     /// - Returns: The value returned by `body`.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R {
         guard let ptr = mappedPointer, size > 0 else {
             return try body(UnsafeRawBufferPointer(start: nil, count: 0))

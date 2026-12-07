@@ -120,7 +120,23 @@ or surface explicit diagnostics:
 | `SelectKBest.fit(features:targets:)` | Fell back to raw variance on single-class targets or any ANOVA error | Throws `StatsError.invalidGroupCount` for `< 2` classes, propagates unexpected ANOVA errors, and assigns `Double.infinity` (with `ssBetween > 0`) or `0.0` (constant feature) on `StatsError.divisionByZero` |
 | `ReActAgent.stream` & `AgentStreamEvent` | Swallowed `AgentMemory` failures with `try?` | Adds `AgentStreamEvent.warning(String)` (breaks exhaustive switches); emits `.warning` on memory errors and propagates `CancellationError` when cancelled |
 
+## Extensible option types (`A-002`)
+
+Seven option-like `enum` types that are expected to grow in 4.x are now `struct`s with static members (`YOLOScale` already followed this pattern). Dotted call-site syntax (such as `.modelSelection`, `.auto`, `.squaredError`, `.aic`, `.empiricalCover`, `.s`, `.yolo11`) continues to compile unchanged, while exhaustive `switch` statements over these types now require a `default:` case (or `if`/`else` equality checks):
+
+| Type | Module | Key details |
+| --- | --- | --- |
+| `AutoMLStrategy` | `SwiftOptimize` | `Sendable, Equatable, Hashable, CustomStringConvertible` with `rawValue: String`, `description`, and `.modelSelection`. |
+| `AutoMLTaskType` | `SwiftOptimize` | `Sendable, Equatable, Hashable, CustomStringConvertible` with `rawValue: String`, `description`, `.auto`, `.classification`, and `.regression`. |
+| `GBDTLoss` | `SwiftML` | `Sendable, Equatable, Hashable, Codable` with `alpha: Double?`, `.squaredError`, `.absoluteError`, and `.quantile(alpha:)`. Decodes both the new `{"kind": ..., "alpha": ...}` format and legacy 3.x synthesized enum JSON (`{"squaredError":{}}`, `{"absoluteError":{}}`, `{"quantile":{"alpha":...}}`). |
+| `AutoARIMACriterion` | `SwiftForecast` | `RawRepresentable, Sendable, Equatable, Hashable, Codable` (`"aic"`, `"bic"`), preserving single-string JSON wire compatibility. |
+| `TreeNodeWeighting` | `SwiftExplain` | `Sendable, Equatable, Hashable, Codable` with `rawValue: String`, `.uniformLeaf`, and `.empiricalCover`. Decodes both single-string JSON and legacy 3.x synthesized enum JSON (`{"uniformLeaf":{}}`, `{"empiricalCover":{}}`). |
+| `YOLOSize` | `SwiftYOLO` | `RawRepresentable, CaseIterable, Sendable, Equatable, Hashable, Codable` (`"n"`, `"s"`, `"m"`, `"l"`, `"x"`), preserving single-string JSON and the deprecated `YOLOv8Size` alias. |
+| `YOLOArchitecture` | `SwiftYOLO` | `RawRepresentable, CaseIterable, Sendable, Equatable, Hashable, Codable` (`"yolov8"`, `"yolo11"`), preserving single-string JSON. |
+
+Closed-set enums, caseless namespace enums, and error enums remain `enum`s per the 4.0 release policy (`Documentation/Audit/4.0.0.md` §1.1: new error cases ship in minor releases only).
+
 ## Still to come
 
-Later 4.0 pull requests add their entries here: extensible option types, one model lifecycle and
+Later 4.0 pull requests add their entries here: one model lifecycle and
 security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.

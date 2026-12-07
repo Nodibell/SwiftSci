@@ -10,7 +10,13 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Breaking
 
-<<<<<<< HEAD
+- **Extensible option structs (`A-002`, Phase 3.3, Sub-PR 3/3)**: converted seven option-like `enum` types that are expected to grow into `struct`s with static members so new options can be added in 4.x minor releases without breaking client `switch` statements (exhaustive `switch` statements over these types now require `default:`):
+  - `AutoMLStrategy` and `AutoMLTaskType` (`SwiftOptimize`): `struct: Sendable, Equatable, Hashable, CustomStringConvertible` with `rawValue: String`, `description`, and static members (`.modelSelection`; `.auto`, `.classification`, `.regression`).
+  - `GBDTLoss` (`SwiftML`): `struct: Sendable, Equatable, Hashable, Codable` with `alpha: Double?`, `.squaredError`, `.absoluteError`, and `.quantile(alpha:)`. Encodes `{"kind": ..., "alpha": ...}` and decodes both that format and legacy 3.x synthesized enum JSON (`{"squaredError":{}}`, `{"absoluteError":{}}`, `{"quantile":{"alpha":...}}`).
+  - `AutoARIMACriterion` (`SwiftForecast`): `struct: RawRepresentable, Sendable, Equatable, Hashable, Codable` (`"aic"`, `"bic"`) with single-string JSON wire compatibility.
+  - `TreeNodeWeighting` (`SwiftExplain`): `struct: Sendable, Equatable, Hashable, Codable` with `rawValue: String`, `.uniformLeaf`, and `.empiricalCover`, decoding both single-string JSON and legacy 3.x synthesized enum JSON (`{"uniformLeaf":{}}`, `{"empiricalCover":{}}`).
+  - `YOLOSize` and `YOLOArchitecture` (`SwiftYOLO`): `struct: RawRepresentable, CaseIterable, Sendable, Equatable, Hashable, Codable` (`"n"`…`"x"`; `"yolov8"`, `"yolo11"`) with single-string JSON wire compatibility and deprecated `YOLOv8Size` alias preserved.
+  - Closed-set, caseless namespace, and error enums remain `enum`s per `Documentation/Audit/4.0.0.md` §1.1 (new error cases ship in minor releases only).
 - **No silent failures (`A-031`, `A-032`, `A-034`, `A-036`, Phase 3, item 3)**: operations that previously skipped invalid columns or swallowed failures now throw or surface diagnostics.
   - **`GroupedDataFrame.agg(_:)` and `transform(_:)` throw (`A-031`, `A-032`)**: missing columns throw `SwiftMLError.columnNotFound`, non-numeric columns throw `SwiftMLError.typeMismatch`, and result-table construction errors propagate. (`sum()`, `mean()`, `count()`, `min()`, and `max()` stay non-throwing.)
   - **`ClusterLeaderboardMetrics.silhouette` is now `Double?` (`A-034`)**: `ClusteringMetrics.evaluateClustering(features:labels:)` propagates errors from `SilhouetteScore.compute` and returns `silhouette: nil` and `compositeScore: 0.0` when `n <= 1`, fewer than 2 non-noise clusters exist, or every non-noise cluster is a singleton.

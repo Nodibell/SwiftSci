@@ -2,11 +2,43 @@ import Foundation
 import Accelerate
 
 /// Information criterion utilized for model selection in `AutoARIMA`.
-public enum AutoARIMACriterion: String, Sendable, Codable {
+public struct AutoARIMACriterion: RawRepresentable, Sendable, Equatable, Hashable, Codable {
+    /// Stable string identifier for the information criterion (`"aic"` or `"bic"`).
+    public let rawValue: String
+
+    /// Creates an `AutoARIMACriterion` from its string identifier, returning `nil` for unsupported values.
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "aic", "bic":
+            self.rawValue = rawValue
+        default:
+            return nil
+        }
+    }
+
     /// Akaike Information Criterion: \(2k - 2\ln(L)\).
-    case aic
+    public static let aic = AutoARIMACriterion(rawValue: "aic")!
     /// Bayesian Information Criterion: \(k\ln(N) - 2\ln(L)\).
-    case bic
+    public static let bic = AutoARIMACriterion(rawValue: "bic")!
+
+    /// Encodes the criterion as a single string value.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    /// Decodes a criterion from its string raw value.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let value = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown AutoARIMACriterion rawValue: '\(raw)'"
+            )
+        }
+        self = value
+    }
 }
 
 /// A structure identifying the selected ARIMA / SARIMA order.
@@ -372,10 +404,9 @@ public actor AutoARIMA {
                                 return nil
                             }
 
-                            switch self.criterion {
-                            case .aic:
+                            if self.criterion == .aic {
                                 score = try await model.aic()
-                            case .bic:
+                            } else {
                                 score = try await model.bic()
                             }
                         } else {
@@ -390,10 +421,9 @@ public actor AutoARIMA {
                                 return nil
                             }
 
-                            switch self.criterion {
-                            case .aic:
+                            if self.criterion == .aic {
                                 score = try await model.aic()
-                            case .bic:
+                            } else {
                                 score = try await model.bic()
                             }
                         }

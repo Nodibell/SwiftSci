@@ -297,5 +297,38 @@ struct YOLOModelNameTests {
         #expect(detect.modelName == "YOLO11l")
         #expect(classify.modelName == "YOLOv8s-cls")
     }
+
+    @Test("YOLOSize and YOLOArchitecture preserve RawRepresentable, CaseIterable, Hashable, and single-string Codable")
+    func yoloOptionStructs() throws {
+        #expect(YOLOSize.allCases == [.n, .s, .m, .l, .x])
+        #expect(YOLOArchitecture.allCases == [.yolov8, .yolo11])
+        #expect(Set(YOLOSize.allCases).count == 5)
+        #expect(Set(YOLOArchitecture.allCases).count == 2)
+        #expect(YOLOSize(rawValue: "unknown") == nil)
+        #expect(YOLOArchitecture(rawValue: "yolov99") == nil)
+
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        for size in YOLOSize.allCases {
+            #expect(YOLOSize(rawValue: size.rawValue) == size)
+            let encoded = try encoder.encode(size)
+            #expect(String(data: encoded, encoding: .utf8) == "\"\(size.rawValue)\"")
+            #expect(try decoder.decode(YOLOSize.self, from: encoded) == size)
+        }
+        #expect(throws: DecodingError.self) {
+            _ = try decoder.decode(YOLOSize.self, from: Data(#""xxl""#.utf8))
+        }
+
+        for arch in YOLOArchitecture.allCases {
+            #expect(YOLOArchitecture(rawValue: arch.rawValue) == arch)
+            let encoded = try encoder.encode(arch)
+            #expect(String(data: encoded, encoding: .utf8) == "\"\(arch.rawValue)\"")
+            #expect(try decoder.decode(YOLOArchitecture.self, from: encoded) == arch)
+        }
+        #expect(throws: DecodingError.self) {
+            _ = try decoder.decode(YOLOArchitecture.self, from: Data(#""yolov99""#.utf8))
+        }
+    }
 }
 #endif // canImport(MLX)

@@ -714,7 +714,9 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 4. **Extensible option types** (A-002): option-like public enums (`AutoMLStrategy`, `GBDTLoss`, `AutoARIMACriterion`, `TreeNodeWeighting`, `YOLOSize`, and the rest of the audit's list) become structs with static members. Error enums stay enums.
 5. ✅ **Honest names** (A-011): shipped early in 3.17.0. `YOLOv8Detector` / `YOLOv8Classifier` / `YOLOv8ClassificationModel` / `YOLOv8Scale` / `YOLOv8Size` are now `YOLO…`, with deprecated `YOLOv8…` typealiases kept through 4.x. 4.0 needs no change here.
 6. **No silent results** (A-031, A-032, A-034, A-036): `GroupedDataFrame.agg` / `transform` throw; silhouette becomes `Double?`; silent `try?` paths surface as `nil` or diagnostics.
-7. **One model lifecycle** (A-040, A-003): justified by the audit. `fit` is `async throws` everywhere; `save(to:)` / `load(from:)` for every `SwiftML`, `SwiftForecast` and `SwiftCluster` model; shared `Fittable` / `Persistable` protocols with `CoreMLExportable`; the unused `Estimator` / `Predictor` / `DataTransformer` protocols are removed. YOLO keeps `train` but adopts `save` / `load`. A design note precedes the PR.
+7. **One model lifecycle** (A-040, A-003): justified by the audit. `fit` is `async throws` everywhere; `save(to:)` / `load(from:)` for every `SwiftML`, `SwiftForecast` and `SwiftCluster` model; shared `Fittable` / `Persistable` protocols with `CoreMLExportable`; the unused `Estimator` / `Predictor` / `DataTransformer` protocols are removed. YOLO keeps `train` but adopts `save` / `load`. A design note precedes the PR. Two requirements prepare for 4.1 (Local Adaptive Learning, below):
+   - **Room for incremental learning.** The protocols are designed so that a later protocol for models that update on each new observation can be added in 4.1 without breaking `Fittable` / `Persistable` a second time.
+   - **Saved state, not only parameters.** State that a model carries between calls is `Codable` and covered by `save` / `load`; for example, `KalmanFilter`'s `KalmanState` is not `Codable` today. Acceptance test: fit, save, load in a new process, continue with the next observations, and get the same forecast as without the restart.
 8. **One enum shape on every platform** (A-082).
 9. **Sandbox-friendly, security-scoped file access** for all readers and writers.
 10. **Adaptive `SwiftVisualization` views** for compact and regular size classes.
@@ -751,7 +753,12 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 #### Phase 5 — Quality
 
 1. **CI matrix**: macOS tests; iOS and visionOS builds; iOS simulator tests for the CPU modules.
-2. On-device benchmarks (iPhone, iPad, Vision Pro).
+2. On-device benchmarks (iPhone, iPad, Vision Pro). Together with step 13 (MLX on iOS), measure on a physical device:
+   - training time per epoch on the GPU (MLX) against the CPU path;
+   - peak memory footprint;
+   - thermal state and throttling over a long run;
+   - stability of training for an extended time;
+   - training while an interactive chart updates at the same time.
 3. `.spi.yml` for Swift Package Index platform badges and documentation.
 4. DocC platform-availability annotations.
 
@@ -768,6 +775,24 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 - **MLX on iOS / visionOS at all** — if the spike says no-go, iOS and visionOS ship CPU-only; the release does not wait for MLX.
 - **LLMs on iPhone** — only small quantized models are realistic.
 - **Minimum OS 26** — an accepted trade-off: it simplifies the code but excludes devices and users that cannot update. Clients that need older systems stay on 3.x.
+
+### Version 4.1: Local Adaptive Learning *(📋 Direction, after 4.0.0)*
+
+SwiftSci can train models, but it cannot yet build a model that keeps learning inside an app: one that takes each new observation, checks its previous error, updates its state, notices when the data changes, checks that it now predicts better, and resumes after a restart. 4.1 adds this as one capability, not as a list of algorithms. It is not part of 4.0: 4.0 lays the foundation (platforms, CPU and MLX paths, one model lifecycle, persistence).
+
+**What is missing today** (checked against `release/4.0.0`): no incremental `fit` on any model; no Hoeffding tree or adaptive random forest; no contextual bandits; no drift detector that triggers a reaction (ADWIN, Page-Hinkley); no prequential evaluation; forecasting state such as `KalmanState` cannot be saved.
+
+**Planned order:**
+1. **Shared foundation:** a protocol for models that learn one observation at a time and keep `Codable` state; prequential evaluation (predict, then learn, on every observation); drift detectors (ADWIN, Page-Hinkley).
+2. **Incremental models:** online linear and logistic regression (`SwiftML`); Hoeffding tree; adaptive forecasting with saved state (`SwiftForecast`).
+3. **Decisions:** contextual bandits (LinUCB, Thompson sampling).
+4. **Later in 4.x:** adaptive random forest; model sessions per user.
+
+The code goes into the existing modules (online regression into `SwiftML`, adaptive forecasting into `SwiftForecast`). A separate module is created only if enough shared infrastructure appears.
+
+**Proof of concept:** an original small game in `Examples/` (Mac and iPhone) whose opponent learns the player's tactics, notices when the player's style changes, and adapts without a restart. It is measured against a scripted player that changes style mid-game: the opponent's win rate before and after the change, and the time it takes to recover, compared with an opponent that does not learn.
+
+**4.2 and later:** reinforcement learning, multi-agent learning, adaptive simulation, more on-device GPU training and interactive visualization.
 
 ---
 

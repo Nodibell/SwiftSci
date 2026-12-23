@@ -63,6 +63,16 @@ public struct YOLOXTrainingConfiguration: Sendable, Equatable {
     public var shear = 2.0
     /// Seed for shuffling, augmentation and multiscale sizes.
     public var seed: UInt64 = 0
+    /// Folder for training checkpoints (`nil`: none). When set, after each epoch writes
+    /// `last.safetensors` (evaluated EMA or raw weights), `best.safetensors` (when validation
+    /// mAP improves, or after the first epoch when validation is empty), `epoch_<N>.safetensors`
+    /// every ``checkpointPeriod`` epochs, and `last.training.safetensors` (full resumable
+    /// training state).
+    public var checkpointDirectory: URL? = nil
+    /// Also save `epoch_<N>.safetensors` every this many epochs (`nil` saves none).
+    public var checkpointPeriod: Int? = nil
+    /// URL of a `*.training.safetensors` checkpoint written by ``YOLOXTrainer`` to resume from.
+    public var resumeFrom: URL? = nil
     /// Most bytes MLX keeps in its buffer cache while training; the previous limit is restored
     /// afterwards. Multiscale sizes leave buffers that rarely fit again: an unbounded cache grows
     /// to many gigabytes and slows the step, while clearing it every step costs time in the
@@ -162,6 +172,23 @@ public struct YOLOXTrainingResult: Sendable {
     public var best: YOLOXEvaluationReport? { evaluations.last(where: \.isBest) }
     /// `true` if ``YOLOXTrainer/requestStop()`` ended the run early.
     public let stopped: Bool
+    /// `last.safetensors` in ``YOLOXTrainingConfiguration/checkpointDirectory``, when configured.
+    public let lastCheckpoint: URL?
+    /// `best.safetensors` in ``YOLOXTrainingConfiguration/checkpointDirectory``, when configured.
+    public let bestCheckpoint: URL?
+    /// `last.training.safetensors` in ``YOLOXTrainingConfiguration/checkpointDirectory``, when configured.
+    public let trainingCheckpoint: URL?
+
+    /// Creates a training result.
+    public init(iterations: Int, evaluations: [YOLOXEvaluationReport], stopped: Bool,
+                lastCheckpoint: URL? = nil, bestCheckpoint: URL? = nil, trainingCheckpoint: URL? = nil) {
+        self.iterations = iterations
+        self.evaluations = evaluations
+        self.stopped = stopped
+        self.lastCheckpoint = lastCheckpoint
+        self.bestCheckpoint = bestCheckpoint
+        self.trainingCheckpoint = trainingCheckpoint
+    }
 }
 
 #if canImport(MLX) && canImport(ImageIO) && canImport(CoreGraphics)
@@ -312,12 +339,15 @@ final class YOLOXBatchPreparer: @unchecked Sendable {
     let configuration: YOLOXTrainingConfiguration
     let settings: YOLOXAugmentationSettings
     let iterationsPerEpoch: Int
+    let seed: UInt64
 
-    init(dataset: YOLOXTrainingDataset, configuration: YOLOXTrainingConfiguration, iterationsPerEpoch: Int) {
+    init(dataset: YOLOXTrainingDataset, configuration: YOLOXTrainingConfiguration, iterationsPerEpoch: Int,
+         seed: UInt64? = nil) {
         self.dataset = dataset
         self.configuration = configuration
         self.settings = configuration.augmentationSettings
         self.iterationsPerEpoch = iterationsPerEpoch
+        self.seed = seed ?? configuration.seed
     }
 
     // SAFETY: Mutable images, targets, and failure are guarded by lock (NSLock).
@@ -338,9 +368,10 @@ final class YOLOXBatchPreparer: @unchecked Sendable {
         let c = configuration
         let mosaic = iteration / iterationsPerEpoch < c.closingEpoch
         let results = Results(count: indices.count)
+        let baseSeed = seed
         DispatchQueue.concurrentPerform(iterations: indices.count) { k in
             var random = YOLOXGeneratorSource(generator: YOLODatasetSampling.Generator(
-                seed: c.seed ^ (UInt64(iteration) &* 0x9E37_79B9_7F4A_7C15) ^ (UInt64(k) &* 0xD1B5_4A32_D192_ED03)))
+                seed: baseSeed ^ (UInt64(iteration) &* 0x9E37_79B9_7F4A_7C15) ^ (UInt64(k) &* 0xD1B5_4A32_D192_ED03)))
             let (image, targets) = YOLOXAugmentation.sample(
                 index: indices[k], count: dataset.count, inputWidth: c.inputSize, inputHeight: c.inputSize,
                 mosaic: mosaic, settings: settings,
@@ -461,6 +492,16 @@ public final class YOLOXTrainer: @unchecked Sendable {
         guard dataset.boxes.contains(where: { !$0.isEmpty }) else {
             throw VisionError.invalidInput("YOLOXTrainer: no training sample has a box.")
         }
+        if let checkpointFolder = c.checkpointDirectory {
+            do {
+                try SecurityScopedFileAccess.withWriteAccess(to: checkpointFolder) {
+                    try FileManager.default.createDirectory(at: checkpointFolder, withIntermediateDirectories: true)
+                }
+            } catch {
+                throw VisionError.invalidInput(
+                    "YOLOXTrainer: cannot create checkpoint directory \(checkpointFolder.path): \(error.localizedDescription)")
+            }
+        }
         stopLock.withLock { stopRequested = false }
         let previousCacheLimit = Memory.cacheLimit
         let conditions = conditionsProvider
@@ -473,20 +514,67 @@ public final class YOLOXTrainer: @unchecked Sendable {
             minimumRateRatio: c.minimumLearningRateRatio)
         let optimizer = YOLOXOptimizer(momentum: c.momentum, weightDecay: c.weightDecay)
         model.train(true)
-        let localEMA = c.emaDecay.map { YOLOXModelEMA(model: model, decay: $0) }
+        var localEMA = c.emaDecay.map { YOLOXModelEMA(model: model, decay: $0) }
+        var restoredBestParameters: [String: MLXArray]?
+        var startEpoch = 0
+        var startIteration = 0
+        var bestFitness = -1.0
+        var bestEpoch: Int?
+        var effectiveSeed = c.seed
+        var order: [Int] = []
+        var permutations: UInt64 = 0
+        var sizeGenerator = YOLOXGeneratorSource(generator: YOLODatasetSampling.Generator(seed: c.seed &+ 0x512e))
+        var inputSize = c.inputSize
+
+        if let resumeURL = c.resumeFrom {
+            let restored = try loadTrainingState(from: resumeURL, datasetCount: dataset.count)
+            model.update(parameters: ModuleParameters.unflattened(restored.modelParameters))
+            eval(model)
+            if let decay = c.emaDecay {
+                if let emaParams = restored.emaParameters {
+                    localEMA = YOLOXModelEMA(parameters: emaParams, decay: decay, updates: restored.emaUpdates)
+                } else {
+                    localEMA = YOLOXModelEMA(model: model, decay: decay, updates: restored.emaUpdates)
+                }
+            } else {
+                localEMA = nil
+            }
+            optimizer.restoreBuffers(restored.optimizerBuffers)
+            restoredBestParameters = restored.bestParameters
+            startEpoch = restored.completedEpoch
+            startIteration = restored.globalStep
+            bestFitness = restored.bestFitness
+            bestEpoch = restored.bestEpoch
+            effectiveSeed = restored.rngState.seed
+            order = restored.rngState.order
+            permutations = restored.rngState.permutations
+            sizeGenerator = YOLOXGeneratorSource(
+                generator: YOLODatasetSampling.Generator(seed: restored.rngState.sizeGeneratorState))
+            inputSize = restored.rngState.inputSize
+        }
+
         stateLock.withLock {
             ema = localEMA
-            bestParameters = nil
+            bestParameters = restoredBestParameters
+        }
+
+        let lastCheckpointURL = c.checkpointDirectory?.appendingPathComponent("last.safetensors")
+        let bestCheckpointURL = c.checkpointDirectory?.appendingPathComponent("best.safetensors")
+        let trainingCheckpointURL = c.checkpointDirectory?.appendingPathComponent("last.training.safetensors")
+
+        if startEpoch >= c.epochs {
+            return YOLOXTrainingResult(
+                iterations: 0, evaluations: [], stopped: false,
+                lastCheckpoint: lastCheckpointURL, bestCheckpoint: bestCheckpointURL,
+                trainingCheckpoint: trainingCheckpointURL)
         }
 
         // InfiniteSampler: a fresh seeded permutation each time the previous one is used up.
-        var order: [Int] = []
-        var permutations: UInt64 = 0
         func nextIndices() -> [Int] {
             var batch: [Int] = []
             while batch.count < c.batchSize {
                 if order.isEmpty {
-                    var generator = YOLODatasetSampling.Generator(seed: c.seed &+ 0x5eed &+ permutations)
+                    var generator = YOLODatasetSampling.Generator(seed: effectiveSeed &+ 0x5eed &+ permutations)
                     order = Array(0..<dataset.count).shuffled(using: &generator)
                     permutations += 1
                 }
@@ -494,7 +582,8 @@ public final class YOLOXTrainer: @unchecked Sendable {
             }
             return batch
         }
-        let preparer = YOLOXBatchPreparer(dataset: dataset, configuration: c, iterationsPerEpoch: iterationsPerEpoch)
+        let preparer = YOLOXBatchPreparer(
+            dataset: dataset, configuration: c, iterationsPerEpoch: iterationsPerEpoch, seed: effectiveSeed)
 
         final class StepInputs { var targets: [[YOLOXTarget]] = []; var useL1 = false }
         let inputs = StepInputs()
@@ -505,10 +594,12 @@ public final class YOLOXTrainer: @unchecked Sendable {
             return [output.total, output.iou, output.objectness, output.classification, output.l1]
         }
 
-        var sizeGenerator = YOLOXGeneratorSource(generator: YOLODatasetSampling.Generator(seed: c.seed &+ 0x512e))
-        var inputSize = c.inputSize
         var evaluations: [YOLOXEvaluationReport] = []
         var evaluationInterval = c.evaluationInterval
+        if startEpoch >= c.closingEpoch {
+            inputs.useL1 = true
+            evaluationInterval = c.evaluationInterval > 0 ? 1 : 0
+        }
         let total = iterationsPerEpoch * c.epochs
         let queue = DispatchQueue(label: "SwiftSci.YOLOXTrainer.prefetch")
         let pending = YOLOXBatchSlot()
@@ -522,11 +613,13 @@ public final class YOLOXTrainer: @unchecked Sendable {
                 group.leave()
             }
         }
-        prefetch(0)
-        var iteration = 0
+        var iteration = startIteration
+        prefetch(iteration)
         var stopped = false
-        epochs: for epoch in 0..<c.epochs {
-            if epoch == c.closingEpoch {
+        var epochEndOrder = order
+        var epochEndPermutations = permutations
+        epochs: for epoch in startEpoch..<c.epochs {
+            if epoch >= c.closingEpoch {
                 inputs.useL1 = true
                 evaluationInterval = c.evaluationInterval > 0 ? 1 : 0
             }
@@ -543,6 +636,10 @@ public final class YOLOXTrainer: @unchecked Sendable {
                 guard let batch = pending.batch else { break epochs }
                 pending.batch = nil
                 if let error = batch.error { throw error }
+                if inner == iterationsPerEpoch - 1 {
+                    epochEndOrder = order
+                    epochEndPermutations = permutations
+                }
                 prefetch(iteration + 1)
 
                 var images = MLXArray(batch.pixels, [c.batchSize, c.inputSize, c.inputSize, 3]).asType(.float32)
@@ -578,10 +675,15 @@ public final class YOLOXTrainer: @unchecked Sendable {
                 }
                 iteration += 1
             }
+            var evaluatedThisEpoch = false
+            var isBest = false
             if !validation.isEmpty, evaluationInterval > 0, (epoch + 1) % evaluationInterval == 0 {
+                evaluatedThisEpoch = true
                 let metrics = try evaluate(validation)
-                let isBest = metrics.map50_95 > (evaluations.filter(\.isBest).last?.metrics.map50_95 ?? -1)
+                isBest = metrics.map50_95 > bestFitness
                 if isBest {
+                    bestFitness = metrics.map50_95
+                    bestEpoch = epoch + 1
                     let snapshot = currentAveragedParameters()
                     stateLock.withLock { bestParameters = snapshot }
                 }
@@ -589,9 +691,50 @@ public final class YOLOXTrainer: @unchecked Sendable {
                 evaluations.append(report)
                 evaluated?(report)
             }
+            if let checkpointFolder = c.checkpointDirectory {
+                let evaluatedParameters = currentAveragedParameters()
+                let weightsMeta = ["format": "pt", "producer": "SwiftSci YOLOXTrainer", "epoch": String(epoch + 1)]
+                let weightsFile = try YOLOXModel.makeWeightsFile(
+                    parameters: Array(evaluatedParameters), metadata: weightsMeta)
+                try weightsFile.write(to: checkpointFolder.appendingPathComponent("last.safetensors"))
+                let shouldWriteBest = evaluatedThisEpoch ? isBest : (validation.isEmpty || evaluationInterval == 0) && bestEpoch == nil
+                if shouldWriteBest {
+                    if !evaluatedThisEpoch && bestEpoch == nil {
+                        bestEpoch = epoch + 1
+                    }
+                    try weightsFile.write(to: checkpointFolder.appendingPathComponent("best.safetensors"))
+                }
+                if let period = c.checkpointPeriod, period > 0, (epoch + 1) % period == 0 {
+                    let epochURL = checkpointFolder.appendingPathComponent("epoch_\(epoch + 1).safetensors")
+                    try weightsFile.write(to: epochURL)
+                }
+                let rngState = YOLOXTrainingRNGState(
+                    seed: effectiveSeed,
+                    order: epochEndOrder,
+                    permutations: epochEndPermutations,
+                    sizeGeneratorState: sizeGenerator.generator.state,
+                    inputSize: inputSize
+                )
+                try saveTrainingState(
+                    to: checkpointFolder.appendingPathComponent("last.training.safetensors"),
+                    completedEpoch: epoch + 1,
+                    globalStep: iteration,
+                    ema: localEMA,
+                    optimizer: optimizer,
+                    bestFitness: bestFitness,
+                    bestEpoch: bestEpoch,
+                    rngState: rngState
+                )
+            }
         }
         group.wait()
-        return YOLOXTrainingResult(iterations: iteration, evaluations: evaluations, stopped: stopped)
+        return YOLOXTrainingResult(
+            iterations: iteration - startIteration,
+            evaluations: evaluations,
+            stopped: stopped,
+            lastCheckpoint: lastCheckpointURL,
+            bestCheckpoint: bestCheckpointURL,
+            trainingCheckpoint: trainingCheckpointURL)
     }
 
     private func currentAveragedParameters() -> [String: MLXArray] {
@@ -627,6 +770,195 @@ public final class YOLOXTrainer: @unchecked Sendable {
     private func evaluate(_ samples: [YOLODatasetSample]) throws -> DetectionMetrics {
         let detector = try detector(best: false)
         return try detector.evaluate(samples: samples, batchSize: configuration.batchSize)
+    }
+
+    // MARK: - Resumable Training Checkpoints
+
+    private static let trainingCheckpointFormat = "swiftsci-yolox-training-v1"
+
+    private struct YOLOXTrainingRNGState: Codable {
+        let seed: UInt64
+        let order: [Int]
+        let permutations: UInt64
+        let sizeGeneratorState: UInt64
+        let inputSize: Int
+    }
+
+    private struct RestoredTrainingState {
+        let modelParameters: [String: MLXArray]
+        let emaParameters: [String: MLXArray]?
+        let emaUpdates: Int
+        let optimizerBuffers: [String: MLXArray]
+        let bestParameters: [String: MLXArray]?
+        let completedEpoch: Int
+        let globalStep: Int
+        let bestFitness: Double
+        let bestEpoch: Int?
+        let rngState: YOLOXTrainingRNGState
+    }
+
+    private static func modelSizeTag(_ configuration: YOLOXConfiguration) -> String {
+        for size in YOLOXModelSize.allCases {
+            if configuration.depth == size.depth && configuration.width == size.width
+                && configuration.depthwise == size.depthwise {
+                return size.rawValue
+            }
+        }
+        return "\(configuration.depth):\(configuration.width):\(configuration.depthwise)"
+    }
+
+    private static func encodeTensors(_ arrays: [String: MLXArray], prefix: String,
+                                      into tensors: inout [String: SafeTensor]) throws {
+        let pairs = arrays.sorted { $0.key < $1.key }.map { ($0.key, $0.value.asType(.float32)) }
+        eval(pairs.map(\.1))
+        for (key, array) in pairs {
+            tensors[prefix + key] = try SafeTensor(float32: array.asArray(Float.self), shape: array.shape)
+        }
+    }
+
+    private static func decodeTensor(_ tensor: SafeTensor, name: String, expectedShape: [Int]) throws -> MLXArray {
+        guard tensor.shape == expectedShape else {
+            throw VisionError.invalidInput(
+                "YOLOXTrainer: checkpoint tensor '\(name)' has shape \(tensor.shape), expected \(expectedShape).")
+        }
+        let values: [Float]
+        do {
+            values = try tensor.floats()
+        } catch {
+            throw VisionError.invalidInput(
+                "YOLOXTrainer: checkpoint tensor '\(name)' has invalid dtype \(tensor.dtype.rawValue).")
+        }
+        return MLXArray(values, tensor.shape)
+    }
+
+    private func saveTrainingState(to url: URL, completedEpoch: Int, globalStep: Int, ema: YOLOXModelEMA?,
+                                   optimizer: YOLOXOptimizer, bestFitness: Double, bestEpoch: Int?,
+                                   rngState: YOLOXTrainingRNGState) throws {
+        var tensors: [String: SafeTensor] = [:]
+        let modelParams = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
+        try Self.encodeTensors(modelParams, prefix: "model.", into: &tensors)
+        if let emaParams = stateLock.withLock({ ema?.parameters }) {
+            try Self.encodeTensors(emaParams, prefix: "ema.", into: &tensors)
+        }
+        try Self.encodeTensors(optimizer.snapshotBuffers(), prefix: "opt.", into: &tensors)
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let rngJSON = String(decoding: try encoder.encode(rngState), as: UTF8.self)
+        let metadata: [String: String] = [
+            "format": Self.trainingCheckpointFormat,
+            "completedEpoch": String(completedEpoch),
+            "globalStep": String(globalStep),
+            "emaUpdates": String(stateLock.withLock { ema?.updates ?? 0 }),
+            "bestFitness": String(bestFitness),
+            "bestEpoch": bestEpoch.map(String.init) ?? "",
+            "rngState": rngJSON,
+            "modelSize": Self.modelSizeTag(model.configuration),
+            "numClasses": String(model.configuration.numClasses),
+        ]
+        try SafeTensorsFile(tensors: tensors, metadata: metadata).write(to: url)
+    }
+
+    private func loadTrainingState(from url: URL, datasetCount: Int) throws -> RestoredTrainingState {
+        let file: SafeTensorsFile
+        do {
+            file = try SafeTensorsFile(contentsOf: url)
+        } catch {
+            throw VisionError.invalidInput(
+                "YOLOXTrainer: failed to read training checkpoint at \(url.path): \(error.localizedDescription)")
+        }
+        let meta = file.metadata
+        guard meta["format"] == Self.trainingCheckpointFormat else {
+            throw VisionError.invalidInput(
+                "YOLOXTrainer: incompatible training checkpoint format '\(meta["format"] ?? "<missing>")'.")
+        }
+        let expectedSize = Self.modelSizeTag(model.configuration)
+        guard meta["modelSize"] == expectedSize else {
+            throw VisionError.invalidInput(
+                "YOLOXTrainer: checkpoint modelSize '\(meta["modelSize"] ?? "<missing>")' does not match '\(expectedSize)'.")
+        }
+        let expectedClasses = String(model.configuration.numClasses)
+        guard meta["numClasses"] == expectedClasses else {
+            throw VisionError.invalidInput(
+                "YOLOXTrainer: checkpoint numClasses '\(meta["numClasses"] ?? "<missing>")' does not match \(expectedClasses).")
+        }
+        guard let completedEpochStr = meta["completedEpoch"], let completedEpoch = Int(completedEpochStr), completedEpoch >= 0,
+              let globalStepStr = meta["globalStep"], let globalStep = Int(globalStepStr), globalStep >= 0,
+              let emaUpdatesStr = meta["emaUpdates"], let emaUpdates = Int(emaUpdatesStr), emaUpdates >= 0,
+              let bestFitnessStr = meta["bestFitness"], let bestFitness = Double(bestFitnessStr), bestFitness.isFinite,
+              let rngJSON = meta["rngState"], let rngData = rngJSON.data(using: .utf8),
+              let rngState = try? JSONDecoder().decode(YOLOXTrainingRNGState.self, from: rngData),
+              rngState.inputSize > 0, rngState.inputSize % 32 == 0,
+              rngState.order.allSatisfy({ $0 >= 0 && $0 < datasetCount }) else {
+            throw VisionError.invalidInput("YOLOXTrainer: corrupt or incomplete training checkpoint metadata at \(url.path).")
+        }
+        let bestEpoch: Int?
+        if let bestEpochStr = meta["bestEpoch"], !bestEpochStr.isEmpty {
+            guard let parsed = Int(bestEpochStr), parsed > 0 else {
+                throw VisionError.invalidInput("YOLOXTrainer: invalid bestEpoch in training checkpoint at \(url.path).")
+            }
+            bestEpoch = parsed
+        } else {
+            bestEpoch = nil
+        }
+
+        let currentModel = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
+        var restoredModel: [String: MLXArray] = [:]
+        restoredModel.reserveCapacity(currentModel.count)
+        for (key, target) in currentModel {
+            guard let tensor = file.tensors["model." + key] else {
+                throw VisionError.invalidInput("YOLOXTrainer: training checkpoint is missing 'model.\(key)'.")
+            }
+            restoredModel[key] = try Self.decodeTensor(tensor, name: "model." + key, expectedShape: target.shape)
+        }
+
+        let hasEMA = file.tensors.keys.contains { $0.hasPrefix("ema.") }
+        var restoredEMA: [String: MLXArray]?
+        if hasEMA {
+            var emaDict: [String: MLXArray] = [:]
+            emaDict.reserveCapacity(currentModel.count)
+            for (key, target) in currentModel {
+                guard let tensor = file.tensors["ema." + key] else {
+                    throw VisionError.invalidInput("YOLOXTrainer: training checkpoint is missing 'ema.\(key)'.")
+                }
+                emaDict[key] = try Self.decodeTensor(tensor, name: "ema." + key, expectedShape: target.shape)
+            }
+            restoredEMA = emaDict
+        }
+
+        let trainable = Dictionary(uniqueKeysWithValues: model.trainableParameters().flattened())
+        var restoredOptimizer: [String: MLXArray] = [:]
+        for (name, tensor) in file.tensors where name.hasPrefix("opt.") {
+            let key = String(name.dropFirst("opt.".count))
+            guard let target = trainable[key] else {
+                throw VisionError.invalidInput("YOLOXTrainer: unexpected optimizer buffer '\(name)' in training checkpoint.")
+            }
+            restoredOptimizer[key] = try Self.decodeTensor(tensor, name: name, expectedShape: target.shape)
+        }
+
+        var restoredBest: [String: MLXArray]?
+        if bestEpoch != nil, bestFitness >= 0 {
+            let siblingBest = url.deletingLastPathComponent().appendingPathComponent("best.safetensors")
+            if let bestFile = try? SafeTensorsFile(contentsOf: siblingBest) {
+                let copy = YOLOXModel(configuration: model.configuration)
+                if (try? copy.loadWeights(bestFile)) != nil {
+                    restoredBest = Dictionary(uniqueKeysWithValues: copy.parameters().flattened())
+                }
+            }
+        }
+
+        return RestoredTrainingState(
+            modelParameters: restoredModel,
+            emaParameters: restoredEMA,
+            emaUpdates: emaUpdates,
+            optimizerBuffers: restoredOptimizer,
+            bestParameters: restoredBest,
+            completedEpoch: completedEpoch,
+            globalStep: globalStep,
+            bestFitness: bestFitness,
+            bestEpoch: bestEpoch,
+            rngState: rngState
+        )
     }
 
     /// `F.interpolate(mode="bilinear", align_corners=False)` for NHWC batches.

@@ -208,8 +208,9 @@ struct YOLOTrainingCheckpointTests {
         configuration.optimization.warmupEpochs = 0
         let report = try await classifier.train(on: data, validation: data, configuration: configuration)
         let files = Set(try FileManager.default.contentsOfDirectory(atPath: checkpoints.path))
-        #expect(files == ["last.safetensors", "best.safetensors", "epoch_2.safetensors"])
+        #expect(files == ["last.safetensors", "best.safetensors", "epoch_2.safetensors", "last.training.safetensors"])
         #expect(report.bestCheckpoint == checkpoints.appendingPathComponent("best.safetensors"))
+        #expect(report.trainingCheckpoint == checkpoints.appendingPathComponent("last.training.safetensors"))
         #expect(report.epochs.map { $0.checkpoint?.lastPathComponent } == [nil, "epoch_2.safetensors", nil])
         #expect(report.epochs.filter(\.isBest).last?.epoch == report.selectedEpoch)
         let reopened = try await YOLOClassifier.load(contentsOf: try #require(report.bestCheckpoint))
@@ -292,7 +293,9 @@ struct YOLOTrainingCheckpointTests {
         let report = try await detector.train(on: samples, validation: samples, configuration: YOLODetectionTrainingConfiguration(
             epochs: 2, batchSize: 4, imageSize: 64, workers: 2, checkpointDirectory: checkpoints, checkpointPeriod: 1))
         #expect(Set(try FileManager.default.contentsOfDirectory(atPath: checkpoints.path))
-                == ["last.safetensors", "best.safetensors", "epoch_1.safetensors", "epoch_2.safetensors"])
+                == ["last.safetensors", "best.safetensors", "epoch_1.safetensors", "epoch_2.safetensors",
+                    "last.training.safetensors"])
+        #expect(report.trainingCheckpoint == checkpoints.appendingPathComponent("last.training.safetensors"))
         let reopened = try await YOLODetector.load(contentsOf: try #require(report.bestCheckpoint))
         #expect(await reopened.imageSize == 64)
         #expect(await reopened.classLabels == ["box"])

@@ -49,6 +49,9 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
     public var checkpointDirectory: URL?
     /// Also save `epoch_<N>.safetensors` every this many epochs (Ultralytics `save_period`); `nil` saves none.
     public var checkpointPeriod: Int?
+    /// URL of a `*.training.safetensors` checkpoint written by ``YOLODetector/train(on:validation:configuration:progress:batchProgress:)``
+    /// to resume training from.
+    public var resumeFrom: URL?
 
     /// Creates a configuration; defaults follow Ultralytics `yolo detect train`.
     public init(epochs: Int = 100, batchSize: Int = 16, imageSize: Int = 640,
@@ -57,7 +60,7 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
                 workers: Int = max(1, ProcessInfo.processInfo.activeProcessorCount - 2),
                 mlxCacheLimit: Int? = 1 << 30,
                 validationConfidence: Double = 0.001, validationIoU: Double = 0.7, maxDetections: Int = 300,
-                checkpointDirectory: URL? = nil, checkpointPeriod: Int? = nil) {
+                checkpointDirectory: URL? = nil, checkpointPeriod: Int? = nil, resumeFrom: URL? = nil) {
         self.epochs = epochs
         self.batchSize = batchSize
         self.imageSize = imageSize
@@ -73,6 +76,7 @@ public struct YOLODetectionTrainingConfiguration: Sendable, Equatable, Codable {
         self.maxDetections = maxDetections
         self.checkpointDirectory = checkpointDirectory
         self.checkpointPeriod = checkpointPeriod
+        self.resumeFrom = resumeFrom
     }
 }
 
@@ -114,6 +118,8 @@ public struct YOLODetectionTrainingReport: Sendable, Equatable, Codable {
     public let bestCheckpoint: URL?
     /// `last.safetensors` in the checkpoint folder, when one was configured.
     public let lastCheckpoint: URL?
+    /// `last.training.safetensors` in the checkpoint folder, when one was configured.
+    public let trainingCheckpoint: URL?
 }
 
 /// The detector's backbone, neck and head as one trainable module (sharing the detector's layers).
@@ -327,13 +333,13 @@ extension YOLODetector {
         lossFunction.gains = configuration.lossGains
         let criterion = lossFunction
 
-        if !fusedBatchNormBlocks.isEmpty {
+        if configuration.resumeFrom == nil && !fusedBatchNormBlocks.isEmpty {
             try await calibrateFusedBatchNorm(network: network, samples: training, classIndex: classIndex,
                                               configuration: configuration)
         }
 
         let optimizer = YOLOOptimizer(kind: resolved.kind)
-        let ema = settings.exponentialMovingAverage
+        var ema = settings.exponentialMovingAverage
             ? YOLOModelEMA(parameters: Dictionary(uniqueKeysWithValues: network.parameters().flattened())) : nil
         let lossAndGradient = valueAndGrad(model: network) { (m: YOLODetectionNetwork, arrays: [MLXArray]) -> [MLXArray] in
             let (dist, logits) = m.raw(arrays[0])
@@ -374,13 +380,58 @@ extension YOLODetector {
         var momentum = resolved.momentum
         let warmup = resolved.warmupIterations
         var groupRates: [YOLOParameterGroup: Double] = [:]
+        var effectiveSeed = configuration.seed
+        var startEpoch = 0
+        var fallbackSelectedEpoch = epochs
 
-        for epoch in 0..<epochs {
+        if let resumeURL = configuration.resumeFrom {
+            let modelShapes = Dictionary(uniqueKeysWithValues: network.parameters().flattened().map { ($0.0, $0.1.shape) })
+            let trainableShapes = Dictionary(uniqueKeysWithValues: network.trainableParameters().flattened().map { ($0.0, $0.1.shape) })
+            let restored = try YOLOTrainingCheckpoint.load(
+                from: resumeURL,
+                expectedTask: .detect,
+                expectedScale: scale,
+                expectedNumClasses: head.numClasses,
+                expectedOptimizerKind: resolved.kind,
+                modelShapes: modelShapes,
+                trainableShapes: trainableShapes,
+                loadSiblingBest: { bestURL in try self.readCheckpoint(bestURL).parameters }
+            )
+            network.update(parameters: ModuleParameters.unflattened(restored.modelParameters))
+            MLX.eval(network.parameters().flattened().map(\.1))
+            fusedBatchNormBlocks = []
+            if settings.exponentialMovingAverage {
+                if let emaParams = restored.emaParameters {
+                    ema = YOLOModelEMA(shadow: emaParams, updates: restored.emaUpdates)
+                } else {
+                    ema = YOLOModelEMA(parameters: restored.modelParameters)
+                }
+            } else {
+                ema = nil
+            }
+            optimizer.restoreState(first: restored.optimizerFirst, second: restored.optimizerSecond,
+                                   steps: restored.optimizerSteps)
+            accumulated = restored.accumulated
+            lastStep = restored.rngState.lastStep
+            accumulate = restored.rngState.accumulate
+            momentum = restored.rngState.momentum
+            effectiveSeed = restored.rngState.seed
+            startEpoch = restored.completedEpoch
+            fallbackSelectedEpoch = restored.bestEpoch
+            let hasValidation = !(validation?.isEmpty ?? true)
+            if restored.rngState.hasValidationBest == hasValidation {
+                best = (restored.bestFitness, restored.bestEpoch, restored.bestWeights)
+            } else if !hasValidation {
+                best = (Double(max(0, restored.completedEpoch - 1)), restored.bestEpoch, restored.bestWeights)
+            }
+        }
+
+        for epoch in startEpoch..<epochs {
             try Task.checkCancellation()
             let started = Date()
             setTraining(true)
             let mosaic = epoch < epochs - configuration.augmentation.closeMosaicEpochs
-            var random = YOLORandom(configuration.seed, UInt64(epoch), 0x4445_5443)
+            var random = YOLORandom(effectiveSeed, UInt64(epoch), 0x4445_5443)
             var order = Array(0..<n)
             order.shuffle(using: &random)
             let scheduled = resolved.learningRate * yoloLearningRateFactor(
@@ -390,7 +441,7 @@ extension YOLODetector {
 
             func loadBatch(_ index: Int) -> Task<YOLODetectionBatch, any Error> {
                 let slice = order[(index * batchSize)..<min((index + 1) * batchSize, n)]
-                return Task.detached { [augmentation = configuration.augmentation, seed = configuration.seed,
+                return Task.detached { [augmentation = configuration.augmentation, seed = effectiveSeed,
                                         workers = configuration.workers] in
                     try await YOLODetectionBatch.load(training, indices: slice, classIndex: classIndex, size: size,
                                                       augmentation: augmentation, mosaic: mosaic, seed: seed,
@@ -475,6 +526,31 @@ extension YOLODetector {
                     try writeCheckpoint(evaluatedWeights, imageSize: size, epoch: epoch + 1, to: url)
                     epochCheckpoint = url
                 }
+                let trainingURL = checkpointFolder.appendingPathComponent(YOLOTrainingCheckpoint.filename)
+                try YOLOTrainingCheckpoint.write(
+                    YOLOTrainingCheckpoint.Snapshot(
+                        task: .detect,
+                        scale: scale,
+                        numClasses: head.numClasses,
+                        modelParameters: trainingWeights,
+                        emaParameters: ema?.shadow,
+                        emaUpdates: ema?.updates ?? 0,
+                        optimizer: optimizer,
+                        accumulated: accumulated,
+                        completedEpoch: epoch + 1,
+                        globalStep: (epoch + 1) * batches,
+                        bestFitness: best?.fitness ?? fitness,
+                        bestEpoch: best?.epoch ?? (epoch + 1),
+                        rngState: YOLOTrainingCheckpoint.RNGState(
+                            seed: effectiveSeed,
+                            lastStep: lastStep,
+                            accumulate: accumulate,
+                            momentum: momentum,
+                            hasValidationBest: !(validation?.isEmpty ?? true)
+                        )
+                    ),
+                    to: trainingURL
+                )
             }
             let report = YOLODetectionEpochReport(
                 epoch: epoch + 1, boxLoss: sums[0] / Double(batches), classificationLoss: sums[1] / Double(batches),
@@ -489,10 +565,15 @@ extension YOLODetector {
         if let best { network.update(parameters: ModuleParameters.unflattened(best.weights)) }
         setTraining(false)
         setImageSize(size)   // detect at the size the model was trained at (G-060)
-        return YOLODetectionTrainingReport(epochs: reports, selectedEpoch: best?.epoch ?? epochs,
-                                           optimizer: resolved.kind, learningRate: resolved.learningRate,
-                                           bestCheckpoint: checkpointFolder?.appendingPathComponent("best.safetensors"),
-                                           lastCheckpoint: checkpointFolder?.appendingPathComponent("last.safetensors"))
+        return YOLODetectionTrainingReport(
+            epochs: reports,
+            selectedEpoch: best?.epoch ?? fallbackSelectedEpoch,
+            optimizer: resolved.kind,
+            learningRate: resolved.learningRate,
+            bestCheckpoint: checkpointFolder?.appendingPathComponent("best.safetensors"),
+            lastCheckpoint: checkpointFolder?.appendingPathComponent("last.safetensors"),
+            trainingCheckpoint: checkpointFolder?.appendingPathComponent(YOLOTrainingCheckpoint.filename)
+        )
     }
 
     /// Re-estimates BatchNorm layers folded from a fused export (see `ConvBlock.unfuseBatchNorm`).

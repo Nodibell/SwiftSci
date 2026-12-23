@@ -402,6 +402,7 @@ let package = Package(
                 "SwiftVision",
                 "SwiftML",
                 "SwiftPreprocessing",
+                "SwiftSafeTensors",
                 .product(name: "MLX",   package: "mlx-swift", condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition),
             ],

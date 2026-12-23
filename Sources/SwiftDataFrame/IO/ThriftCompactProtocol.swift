@@ -72,7 +72,7 @@ internal enum ThriftCompact {
         }
 
         func readDouble() throws -> Double {
-            guard offset + 8 <= bytes.count else {
+            guard 8 <= bytes.count - offset else {
                 throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Thrift double")
             }
             var raw: UInt64 = 0
@@ -84,9 +84,9 @@ internal enum ThriftCompact {
         }
 
         func readBinary() throws -> [UInt8] {
-            let len = Int(try readVarint())
-            guard offset + len <= bytes.count else {
-                throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Thrift binary of length \(len)")
+            let rawLen = try readVarint()
+            guard let len = Int(exactly: rawLen), len >= 0, len <= bytes.count - offset else {
+                throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Thrift binary of length \(rawLen)")
             }
             let sub = Array(bytes[offset..<(offset + len)])
             offset += len
@@ -113,9 +113,17 @@ internal enum ThriftCompact {
             let lastId = lastFieldIdStack.last ?? 0
             let fieldId: Int16
             if delta == 0 {
-                fieldId = Int16(try readZigZagI32())
+                let rawId = try readZigZagI32()
+                guard let parsedId = Int16(exactly: rawId) else {
+                    throw SwiftMLError.parseError(line: 0, description: "Thrift field ID \(rawId) overflows Int16")
+                }
+                fieldId = parsedId
             } else {
-                fieldId = lastId + delta
+                let (sum, overflow) = lastId.addingReportingOverflow(delta)
+                guard !overflow else {
+                    throw SwiftMLError.parseError(line: 0, description: "Thrift field ID delta overflows Int16")
+                }
+                fieldId = sum
             }
 
             if !lastFieldIdStack.isEmpty {
@@ -154,13 +162,20 @@ internal enum ThriftCompact {
                 guard let elemType = TypeId(rawValue: elemTypeRaw) else { return }
                 var size = Int((header >> 4) & 0x0F)
                 if size == 0x0F {
-                    size = Int(try readVarint())
+                    let rawSize = try readVarint()
+                    guard let parsedSize = Int(exactly: rawSize), parsedSize <= bytes.count - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Invalid Thrift list size \(rawSize)")
+                    }
+                    size = parsedSize
                 }
                 for _ in 0..<size {
                     try skip(type: elemType)
                 }
             case .map:
-                let size = Int(try readVarint())
+                let rawSize = try readVarint()
+                guard let size = Int(exactly: rawSize), size <= bytes.count - offset else {
+                    throw SwiftMLError.parseError(line: 0, description: "Invalid Thrift map size \(rawSize)")
+                }
                 if size > 0 {
                     let header = try readByte()
                     let kType = TypeId(rawValue: (header >> 4) & 0x0F) ?? .stop

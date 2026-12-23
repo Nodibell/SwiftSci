@@ -284,7 +284,17 @@ extension DataFrame {
         if nonEmpties.count == 1 { return nonEmpties[0] }
 
         let schemaColumns = first.columnNames
-        let totalRows = nonEmpties.reduce(0) { $0 + $1.rowCount }
+        var totalRows = 0
+        for df in nonEmpties {
+            let (nextTotal, overflow) = totalRows.addingReportingOverflow(df.rowCount)
+            guard !overflow else {
+                throw SwiftMLError.resourceLimitExceeded(
+                    resource: .inputSize,
+                    detail: "DataFrame.concat total row count overflows Int"
+                )
+            }
+            totalRows = nextTotal
+        }
 
         var combinedColumns: [any AnyColumn] = []
         combinedColumns.reserveCapacity(schemaColumns.count)
@@ -292,6 +302,15 @@ extension DataFrame {
         for colName in schemaColumns {
             guard let firstCol = first[column: colName] else {
                 throw SwiftMLError.columnNotFound(colName)
+            }
+
+            // Determine common promoted dtype across all frames, rejecting incompatible types.
+            var commonDType = firstCol.dtype
+            for df in nonEmpties {
+                guard let col = df[column: colName] else {
+                    throw SwiftMLError.columnNotFound(colName)
+                }
+                commonDType = try Self.promoteConcatDType(commonDType, col.dtype, columnName: colName)
             }
 
             var mergedValues: [Any?] = []
@@ -302,15 +321,59 @@ extension DataFrame {
                     throw SwiftMLError.columnNotFound(colName)
                 }
                 for r in 0..<col.count {
-                    mergedValues.append(col.value(at: r))
+                    mergedValues.append(Self.castForConcat(col.value(at: r), to: commonDType))
                 }
             }
 
-            let combinedCol = makeColumn(name: colName, dtype: firstCol.dtype, rawValues: mergedValues)
+            let combinedCol = makeColumn(name: colName, dtype: commonDType, rawValues: mergedValues)
             combinedColumns.append(combinedCol)
         }
 
         return try DataFrame(columns: combinedColumns)
+    }
+
+    private static func promoteConcatDType(
+        _ lhs: ColumnDType,
+        _ rhs: ColumnDType,
+        columnName: String
+    ) throws -> ColumnDType {
+        if lhs == rhs { return lhs }
+        switch (lhs, rhs) {
+        case (.int32, .int64), (.int64, .int32):
+            return .int64
+        case (.float32, .float64), (.float64, .float32),
+             (.int32, .float32), (.float32, .int32),
+             (.int32, .float64), (.float64, .int32),
+             (.int64, .float32), (.float32, .int64),
+             (.int64, .float64), (.float64, .int64):
+            return .float64
+        default:
+            throw SwiftMLError.typeMismatch(
+                column: columnName,
+                expected: lhs.description,
+                got: rhs.description
+            )
+        }
+    }
+
+    private static func castForConcat(_ value: Any?, to dtype: ColumnDType) -> Any? {
+        guard let value else { return nil }
+        switch dtype {
+        case .float64:
+            if let d = value as? Double { return d }
+            if let f = value as? Float { return Double(f) }
+            if let i = value as? Int64 { return Double(i) }
+            if let i = value as? Int { return Double(i) }
+            if let i = value as? Int32 { return Double(i) }
+            return nil
+        case .int64:
+            if let i = value as? Int64 { return i }
+            if let i = value as? Int { return Int64(i) }
+            if let i = value as? Int32 { return Int64(i) }
+            return nil
+        default:
+            return value
+        }
     }
 
 

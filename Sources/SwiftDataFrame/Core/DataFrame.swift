@@ -479,6 +479,8 @@ public struct DataFrame: Sendable {
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func renameColumn(_ old: String, to new: String) throws -> DataFrame {
         guard let col = _columns[old] else { throw SwiftMLError.columnNotFound(old) }
+        if new == old { return self }
+        guard _columns[new] == nil else { throw SwiftMLError.duplicateColumnName(new) }
         var newMap   = _columns
         var newOrder = _columnOrder
 
@@ -752,7 +754,12 @@ public struct DataFrame: Sendable {
 internal func makeColumn(name: String, dtype: ColumnDType, rawValues: [Any?]) -> any AnyColumn {
     switch dtype {
     case .int64:
-        return TypedColumn<Int64>(name: name, values: rawValues.map { $0 as? Int64 })
+        return TypedColumn<Int64>(name: name, values: rawValues.map { v in
+            if let i = v as? Int64 { return i }
+            if let i = v as? Int { return Int64(i) }
+            if let i = v as? Int32 { return Int64(i) }
+            return nil
+        })
     case .int32:
         return TypedColumn<Int32>(name: name, values: rawValues.map { $0 as? Int32 })
     case .float64:

@@ -53,7 +53,7 @@ public enum NPZReader: Sendable {
                 let extraLen = Int(UInt16(data[offset + 28]) | (UInt16(data[offset + 29]) << 8))
 
                 offset += 30
-                guard offset + fileNameLen <= byteCount else {
+                guard fileNameLen <= byteCount - offset else {
                     throw SwiftMLError.unsupportedFormat("NPZ archive is truncated inside a local file header")
                 }
 
@@ -62,37 +62,57 @@ public enum NPZReader: Sendable {
                 let cleanName = rawName.replacingOccurrences(of: ".npy", with: "")
                 offset += fileNameLen
 
+                guard extraLen <= byteCount - offset else {
+                    throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' has truncated extra field")
+                }
+
                 // Parse ZIP64 extra field if sizes are 0xFFFFFFFF
-                if extraLen >= 20 && offset + extraLen <= byteCount {
+                if extraLen >= 4 {
                     let extraData = data.subdata(in: offset..<(offset + extraLen))
                     var extraIdx = 0
                     while extraIdx + 4 <= extraData.count {
                         let tag = UInt16(extraData[extraIdx]) | (UInt16(extraData[extraIdx + 1]) << 8)
                         let blockSize = Int(UInt16(extraData[extraIdx + 2]) | (UInt16(extraData[extraIdx + 3]) << 8))
                         extraIdx += 4
-                        if tag == 0x0001 && extraIdx + blockSize <= extraData.count {
+                        guard blockSize <= extraData.count - extraIdx else {
+                            throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' has truncated extra field block")
+                        }
+                        let blockEnd = extraIdx + blockSize
+                        if tag == 0x0001 {
                             // ZIP64 extended information
                             var pos = extraIdx
-                            if uncompSize == -1 || UInt32(uncompSize) == 0xFFFFFFFF {
+                            if uncompSize == -1 || UInt32(truncatingIfNeeded: uncompSize) == 0xFFFFFFFF {
+                                guard pos + 8 <= blockEnd else {
+                                    throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' has truncated ZIP64 uncompressed size")
+                                }
                                 var val: UInt64 = 0
                                 for b in 0..<8 { val |= UInt64(extraData[pos + b]) << (b * 8) }
-                                uncompSize = Int(val)
+                                guard let parsed = Int(exactly: val) else {
+                                    throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' ZIP64 uncompressed size exceeds Int.max")
+                                }
+                                uncompSize = parsed
                                 pos += 8
                             }
-                            if compSize == -1 || UInt32(compSize) == 0xFFFFFFFF {
+                            if compSize == -1 || UInt32(truncatingIfNeeded: compSize) == 0xFFFFFFFF {
+                                guard pos + 8 <= blockEnd else {
+                                    throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' has truncated ZIP64 compressed size")
+                                }
                                 var val: UInt64 = 0
                                 for b in 0..<8 { val |= UInt64(extraData[pos + b]) << (b * 8) }
-                                compSize = Int(val)
+                                guard let parsed = Int(exactly: val) else {
+                                    throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' ZIP64 compressed size exceeds Int.max")
+                                }
+                                compSize = parsed
                                 pos += 8
                             }
                             break
                         }
-                        extraIdx += blockSize
+                        extraIdx = blockEnd
                     }
                 }
                 offset += extraLen
 
-                guard offset + compSize <= byteCount else {
+                guard compSize >= 0, compSize <= byteCount - offset else {
                     throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' is truncated: \(compSize) bytes "
                                                          + "declared, \(byteCount - offset) available")
                 }
@@ -172,7 +192,17 @@ public enum NPZReader: Sendable {
         return DataFrame.empty
     }
 
+    private static let maxDecompressedEntryBytes = 512 * 1024 * 1024 // 512 MiB cap against ZIP bombs
+
     private static func decompressDeflate(data: Data, expectedSize: Int) throws -> Data {
+        guard expectedSize >= 0, expectedSize <= maxDecompressedEntryBytes else {
+            throw SwiftMLError.unsupportedFormat(
+                "NPZ entry declared uncompressed size \(expectedSize) exceeds safety limit (\(maxDecompressedEntryBytes) bytes)"
+            )
+        }
+        if expectedSize == 0 {
+            return Data()
+        }
         #if canImport(Compression)
         var destination = [UInt8](repeating: 0, count: expectedSize)
         let decompressedSize = data.withUnsafeBytes { srcBuf in

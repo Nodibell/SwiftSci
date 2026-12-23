@@ -184,6 +184,11 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Fixed
 
+- **Wave 1B audit hardening across `SwiftAgent`, `SwiftDatabase`, `SwiftLLM`, and `SwiftVisualization` (`AI-SYS-01`, `04`, `05`, `06`, `07`, `08`, `10`, `11`)**:
+  - **`SwiftAgent`**: added fail-closed async `approvalHandler` gating for `requiresApproval == true` tools in `ReActAgent` and `MultiAgentOrchestrator` plus `AgentDialogueController.makeApprovalHandler()` / `respondToApproval(approved:)` (`AI-SYS-01`); recreated `HNSWIndex` inside `SemanticVectorMemory.clear()` and awaited `embedder(content)` before inserting records (`AI-SYS-08`); encoded `AgentTool.toFunctionDeclaration()` schemas via `JSONSerialization` (`AI-SYS-11`).
+  - **`SwiftDatabase`**: parsed SSL query parameters via `URLComponents` in `PostgreSQLConnection` and `MySQLConnection` mapping `verify-ca`, `verify-full`, `verify_ca`, `verify_identity`, `required`, and `ssl=1` to `.require` (`AI-SYS-05`); framed PostgreSQL v3 messages by `[type(1)][len(4)]` in `recvAll()` so `'Z'` bytes in payloads never truncate responses (`AI-SYS-06`); wrapped `DataFrame.toSQL` in `BEGIN`/`COMMIT`/`ROLLBACK` with per-batch `Task.checkCancellation()`, serialized non-finite `Double`/`Float` as `NULL`, and used backtick identifiers + backslash escaping for `MySQLConnection` (`AI-SYS-07`).
+  - **`SwiftLLM`**: replaced `JSONGrammarDecoder` with a stack-based JSON lexical state machine handling object/array nesting, `\\` string escapes, multi-token `true`/`false`/`null` literals, and character-by-character token validation (`AI-SYS-04`).
+  - **`SwiftVisualization`**: shared `ChartSpriteScene.sharedCircleTexture` as a `static let` and lazily initialized `SpriteKitChartView`'s scene (`AI-SYS-10`).
 - **`SwiftDataFrame` Wave 1A audit hardening (`DF-1`–`DF-14`)**:
   - Fixed `TypedColumn.gatheredJoinKey` infinite recursion on `TypedColumn<Int>` vs `TypedColumn<Int64>` joins (`DF-1`), `makeColumn(.int64)` dropping `Int`/`Int32` values in `concat`/`pivot`/`melt` (`DF-4`), and `DataFrame+SIMDJoin` suffix collisions on chained joins + `Int`/`Int64` inner join matching (`DF-11`).
   - Fixed `SnappyDecompressor.emitLiteral` 3-byte/4-byte encoding for `>64 KiB` literals (`DF-2`) and added 32-bit varint/length caps against copy bombs (`DF-7`).

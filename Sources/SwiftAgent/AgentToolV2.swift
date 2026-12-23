@@ -303,18 +303,29 @@ public extension AgentTool {
 
     /// Generates function declaration dictionary matching OpenAI/Anthropic/Apple function calling format.
     func toFunctionDeclaration() -> [String: String] {
-        var jsonProps: [String] = []
+        var propertiesDict: [String: Any] = [:]
         for (propName, prop) in parameterSchema.properties {
-            var p = "\"\(propName)\": {\"type\": \"\(prop.type)\", \"description\": \"\(prop.description)\""
+            var propObj: [String: Any] = [
+                "type": prop.type,
+                "description": prop.description
+            ]
             if let enums = prop.enum {
-                let enumList = enums.map { "\"\($0)\"" }.joined(separator: ", ")
-                p += ", \"enum\": [\(enumList)]"
+                propObj["enum"] = enums
             }
-            p += "}"
-            jsonProps.append(p)
+            propertiesDict[propName] = propObj
         }
-        let reqList = parameterSchema.required.map { "\"\($0)\"" }.joined(separator: ", ")
-        let schemaString = "{\"type\": \"object\", \"properties\": {\(jsonProps.joined(separator: ", "))}, \"required\": [\(reqList)]}"
+        let schemaObj: [String: Any] = [
+            "type": "object",
+            "properties": propertiesDict,
+            "required": parameterSchema.required
+        ]
+        let schemaString: String
+        if let data = try? JSONSerialization.data(withJSONObject: schemaObj, options: [.sortedKeys]),
+           let encoded = String(data: data, encoding: .utf8) {
+            schemaString = encoded
+        } else {
+            schemaString = "{\"properties\":{},\"required\":[],\"type\":\"object\"}"
+        }
 
         return [
             "name": name,

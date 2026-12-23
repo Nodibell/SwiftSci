@@ -208,14 +208,31 @@ public actor MultiAgentOrchestrator {
     /// Maximum dialogue turns before concluding orchestrator execution.
     public let maxRounds: Int
 
+    /// Optional async handler consulted before executing tools with `requiresApproval == true`.
+    /// When `nil`, tools requiring approval fail closed (denied).
+    private var approvalHandler: (@Sendable (ApprovalRequest) async -> Bool)?
+
     /// Initializes a new multi-agent orchestrator.
     ///
     /// - Parameters:
     ///   - messageBus: Custom message bus instance, or a new default instance.
     ///   - maxRounds: Maximum interaction turns per task. Default is 10.
-    public init(messageBus: AgentMessageBus = AgentMessageBus(), maxRounds: Int = 10) {
+    ///   - approvalHandler: Optional async approval callback for tools with `requiresApproval == true`. Defaults to `nil` (fail closed).
+    public init(
+        messageBus: AgentMessageBus = AgentMessageBus(),
+        maxRounds: Int = 10,
+        approvalHandler: (@Sendable (ApprovalRequest) async -> Bool)? = nil
+    ) {
         self.messageBus = messageBus
         self.maxRounds = maxRounds
+        self.approvalHandler = approvalHandler
+    }
+
+    /// Updates the approval handler consulted for tools with `requiresApproval == true`.
+    ///
+    /// - Parameter handler: Async approval callback, or `nil` to fail closed.
+    public func setApprovalHandler(_ handler: (@Sendable (ApprovalRequest) async -> Bool)?) {
+        self.approvalHandler = handler
     }
 
     /// Registers a specialized collaborating agent.
@@ -245,6 +262,7 @@ public actor MultiAgentOrchestrator {
     /// \(O(\max_{i} T_i)\) wall-clock execution time instead of sequential \(\sum T_i\).
     public func executeToolsInParallel(_ calls: [AgentToolCall]) async -> [AgentToolResult] {
         let activeTools = self.tools
+        let handler = self.approvalHandler
         return await withTaskGroup(of: AgentToolResult.self) { group in
             for call in calls {
                 group.addTask {
@@ -255,6 +273,28 @@ public actor MultiAgentOrchestrator {
                             output: "Error: Tool '\(call.toolName)' is not registered.",
                             isError: true
                         )
+                    }
+                    if tool.requiresApproval {
+                        let req = ApprovalRequest(
+                            id: call.id,
+                            toolName: tool.name,
+                            arguments: ["input": call.arguments],
+                            explanation: "Tool execution requires confirmation."
+                        )
+                        let approved: Bool
+                        if let handler {
+                            approved = await handler(req)
+                        } else {
+                            approved = false
+                        }
+                        guard approved else {
+                            return AgentToolResult(
+                                callId: call.id,
+                                toolName: call.toolName,
+                                output: "Error: Execution of tool '\(call.toolName)' was denied (approval required).",
+                                isError: true
+                            )
+                        }
                     }
                     do {
                         let result = try await tool.execute(input: call.arguments)

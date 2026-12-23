@@ -220,11 +220,19 @@ public final class YOLOXModel: Module {
 
     /// Serializes weights in the official YOLOX state-dict layout with custom SafeTensors metadata.
     func makeWeightsFile(metadata: [String: String]) throws -> SafeTensorsFile {
+        try Self.makeWeightsFile(parameters: Array(parameters().flattened()), metadata: metadata)
+    }
+
+    /// Serializes flattened model parameters in the official YOLOX state-dict layout with custom SafeTensors metadata.
+    static func makeWeightsFile(parameters: [(String, MLXArray)], metadata: [String: String]) throws -> SafeTensorsFile {
         var tensors: [String: SafeTensor] = [:]
-        for (name, value) in parameters().flattened() {
+        let evaluated = parameters.map { name, value -> (String, MLXArray) in
             var array = value.asType(.float32)
             if array.ndim == 4 { array = array.transposed(0, 3, 1, 2) }
-            eval(array)
+            return (name, array)
+        }
+        eval(evaluated.map(\.1))
+        for (name, array) in evaluated {
             tensors[name] = try SafeTensor(float32: array.asArray(Float.self), shape: array.shape)
             if name.hasSuffix(".running_mean") {
                 let counter = String(name.dropLast("running_mean".count)) + "num_batches_tracked"

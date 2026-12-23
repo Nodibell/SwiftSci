@@ -277,7 +277,7 @@ public actor YOLOClassifier {
     static let checkpointFormat = "swiftsci-yolov8-cls"
 
     /// Parameters in module paths, fused BatchNorm blocks, and class names read from a weight file.
-    private func readCheckpoint(_ url: URL) throws -> (parameters: [String: MLXArray], fused: Set<String>, names: [String]?) {
+    func readCheckpoint(_ url: URL) throws -> (parameters: [String: MLXArray], fused: Set<String>, names: [String]?) {
         let ext = url.pathExtension.lowercased()
         let current = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
         func mapped(_ weights: [String: MLXArray]) -> ([String: MLXArray], Set<String>) {

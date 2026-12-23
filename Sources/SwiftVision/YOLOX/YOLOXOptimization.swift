@@ -130,6 +130,15 @@ public final class YOLOXOptimizer {
     /// The momentum buffers, for evaluating them with the rest of a training step.
     var state: [MLXArray] { Array(buffers.values) }
 
+    /// Returns a snapshot of the momentum buffers for checkpointing.
+    func snapshotBuffers() -> [String: MLXArray] { buffers }
+
+    /// Restores momentum buffers from a checkpoint.
+    func restoreBuffers(_ restored: [String: MLXArray]) {
+        buffers = restored
+        eval(Array(buffers.values))
+    }
+
     func update(model: Module, gradients: ModuleParameters, evaluate: Bool) {
         let parameters = Dictionary(uniqueKeysWithValues: model.trainableParameters().flattened())
         let mu = MLXArray(Float(momentum)), rate = MLXArray(Float(learningRate))
@@ -161,6 +170,14 @@ public final class YOLOXModelEMA {
     public private(set) var updates: Int
     /// The final decay (YOLOX's trainer: 0.9998).
     public let decay: Double
+
+    /// Starts an average from pre-loaded parameter tensors (used when resuming from a training checkpoint).
+    init(parameters: [String: MLXArray], decay: Double = 0.9998, updates: Int = 0) {
+        self.parameters = parameters
+        self.updates = updates
+        self.decay = decay
+        eval(Array(self.parameters.values))
+    }
 
     /// Starts an average at the model's current weights.
     /// - Parameters:

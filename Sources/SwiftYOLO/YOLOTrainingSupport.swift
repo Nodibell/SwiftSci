@@ -11,6 +11,7 @@ import MLX
 import MLXNN
 import SwiftVision
 import SwiftPreprocessing
+import SwiftSafeTensors
 
 /// Optimizer used by YOLO training.
 public enum YOLOOptimizerKind: String, Sendable, Codable, CaseIterable {
@@ -208,6 +209,22 @@ final class YOLOOptimizer {
 
     /// Arrays to evaluate together with the parameters after a step.
     var state: [MLXArray] { Array(first.values) + Array(second.values) }
+
+    /// Step count (used for AdamW bias correction).
+    var stepCount: Int { steps }
+
+    /// Snapshots internal optimizer buffers for checkpointing.
+    func snapshotState() -> (first: [String: MLXArray], second: [String: MLXArray], steps: Int) {
+        (first, second, steps)
+    }
+
+    /// Restores internal optimizer buffers from a checkpoint.
+    func restoreState(first: [String: MLXArray], second: [String: MLXArray], steps: Int) {
+        self.first = first
+        self.second = second
+        self.steps = steps
+        eval(Array(first.values) + Array(second.values))
+    }
 }
 
 /// Exponential moving average of all floating-point parameters (including BatchNorm statistics), as Ultralytics
@@ -222,6 +239,14 @@ final class YOLOModelEMA {
         shadow = parameters.mapValues { $0 + 0 }
         self.decay = decay
         self.tau = tau
+    }
+
+    init(shadow: [String: MLXArray], updates: Int, decay: Double = 0.9999, tau: Double = 2000) {
+        self.shadow = shadow
+        self.updates = updates
+        self.decay = decay
+        self.tau = tau
+        eval(Array(self.shadow.values))
     }
 
     func update(from parameters: [String: MLXArray]) {
@@ -390,5 +415,241 @@ struct YOLOMLXCacheScope {
 
     /// Ends the scope.
     func end() { governor.end(token) }
+}
+
+// MARK: - Resumable Training Checkpoints
+
+/// Full training state persisted in `last.training.safetensors` for resumable YOLO detection and classification runs.
+enum YOLOTrainingCheckpoint {
+    static let format = "swiftsci-yolo-training-v1"
+    static let filename = "last.training.safetensors"
+
+    struct RNGState: Codable {
+        let seed: UInt64
+        let lastStep: Int
+        let accumulate: Int
+        let momentum: Double
+        let hasValidationBest: Bool
+    }
+
+    struct Snapshot {
+        let task: YOLOCheckpointInfo.Task
+        let scale: YOLOScale
+        let numClasses: Int
+        let modelParameters: [String: MLXArray]
+        let emaParameters: [String: MLXArray]?
+        let emaUpdates: Int
+        let optimizer: YOLOOptimizer
+        let accumulated: [String: MLXArray]?
+        let completedEpoch: Int
+        let globalStep: Int
+        let bestFitness: Double
+        let bestEpoch: Int
+        let rngState: RNGState
+    }
+
+    struct Restored {
+        let modelParameters: [String: MLXArray]
+        let emaParameters: [String: MLXArray]?
+        let emaUpdates: Int
+        let optimizerFirst: [String: MLXArray]
+        let optimizerSecond: [String: MLXArray]
+        let optimizerSteps: Int
+        let accumulated: [String: MLXArray]?
+        let bestWeights: [String: MLXArray]
+        let completedEpoch: Int
+        let globalStep: Int
+        let bestFitness: Double
+        let bestEpoch: Int
+        let rngState: RNGState
+    }
+
+    private static func encodeTensors(_ arrays: [String: MLXArray], prefix: String,
+                                      into tensors: inout [String: SafeTensor]) throws {
+        let pairs = arrays.sorted { $0.key < $1.key }.map { ($0.key, $0.value.asType(.float32)) }
+        eval(pairs.map(\.1))
+        for (key, array) in pairs {
+            tensors[prefix + key] = try SafeTensor(float32: array.asArray(Float.self), shape: array.shape)
+        }
+    }
+
+    private static func decodeTensor(_ tensor: SafeTensor, name: String, expectedShape: [Int]) throws -> MLXArray {
+        guard tensor.shape == expectedShape else {
+            throw VisionError.invalidInput(
+                "YOLO training checkpoint tensor '\(name)' has shape \(tensor.shape), expected \(expectedShape).")
+        }
+        let values: [Float]
+        do {
+            values = try tensor.floats()
+        } catch {
+            throw VisionError.invalidInput(
+                "YOLO training checkpoint tensor '\(name)' has invalid dtype \(tensor.dtype.rawValue).")
+        }
+        return MLXArray(values, tensor.shape)
+    }
+
+    static func write(_ snapshot: Snapshot, to url: URL) throws {
+        var tensors: [String: SafeTensor] = [:]
+        try encodeTensors(snapshot.modelParameters, prefix: "model.", into: &tensors)
+        if let emaParams = snapshot.emaParameters {
+            try encodeTensors(emaParams, prefix: "ema.", into: &tensors)
+        }
+        let optState = snapshot.optimizer.snapshotState()
+        try encodeTensors(optState.first, prefix: "opt.first.", into: &tensors)
+        try encodeTensors(optState.second, prefix: "opt.second.", into: &tensors)
+        if let accumulated = snapshot.accumulated {
+            try encodeTensors(accumulated, prefix: "opt.accumulated.", into: &tensors)
+        }
+
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let rngJSON = String(decoding: try encoder.encode(snapshot.rngState), as: UTF8.self)
+        let metadata: [String: String] = [
+            "format": format,
+            "task": snapshot.task.rawValue,
+            "size": snapshot.scale.size.rawValue,
+            "architecture": snapshot.scale.architecture.rawValue,
+            "numClasses": String(snapshot.numClasses),
+            "optimizerKind": snapshot.optimizer.kind.rawValue,
+            "step": String(optState.steps),
+            "emaUpdates": String(snapshot.emaUpdates),
+            "completedEpoch": String(snapshot.completedEpoch),
+            "globalStep": String(snapshot.globalStep),
+            "bestFitness": String(snapshot.bestFitness),
+            "bestEpoch": String(snapshot.bestEpoch),
+            "rngState": rngJSON,
+        ]
+        let data = try SafeTensorsFile(tensors: tensors, metadata: metadata).serialized()
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
+    }
+
+    static func load(
+        from url: URL,
+        expectedTask: YOLOCheckpointInfo.Task,
+        expectedScale: YOLOScale,
+        expectedNumClasses: Int,
+        expectedOptimizerKind: YOLOOptimizerKind,
+        modelShapes: [String: [Int]],
+        trainableShapes: [String: [Int]],
+        loadSiblingBest: ((URL) throws -> [String: MLXArray])
+    ) throws -> Restored {
+        let data: Data
+        let file: SafeTensorsFile
+        do {
+            data = try SecurityScopedFileAccess.readData(from: url, options: .mappedIfSafe)
+            file = try SafeTensorsFile(data: data)
+        } catch {
+            throw VisionError.invalidInput(
+                "Failed to read YOLO training checkpoint at \(url.path): \(error.localizedDescription)")
+        }
+        let meta = file.metadata
+        guard meta["format"] == format else {
+            throw VisionError.invalidInput(
+                "Incompatible YOLO training checkpoint format '\(meta["format"] ?? "<missing>")'.")
+        }
+        guard meta["task"] == expectedTask.rawValue else {
+            throw VisionError.invalidInput(
+                "YOLO training checkpoint task '\(meta["task"] ?? "<missing>")' does not match '\(expectedTask.rawValue)'.")
+        }
+        guard meta["size"] == expectedScale.size.rawValue else {
+            throw VisionError.invalidInput(
+                "YOLO training checkpoint size '\(meta["size"] ?? "<missing>")' does not match '\(expectedScale.size.rawValue)'.")
+        }
+        guard meta["architecture"] == expectedScale.architecture.rawValue else {
+            throw VisionError.invalidInput(
+                "YOLO training checkpoint architecture '\(meta["architecture"] ?? "<missing>")' does not match '\(expectedScale.architecture.rawValue)'.")
+        }
+        guard meta["numClasses"] == String(expectedNumClasses) else {
+            throw VisionError.invalidInput(
+                "YOLO training checkpoint numClasses '\(meta["numClasses"] ?? "<missing>")' does not match \(expectedNumClasses).")
+        }
+        guard meta["optimizerKind"] == expectedOptimizerKind.rawValue else {
+            throw VisionError.invalidInput(
+                "YOLO training checkpoint optimizer '\(meta["optimizerKind"] ?? "<missing>")' does not match '\(expectedOptimizerKind.rawValue)'.")
+        }
+        guard let stepStr = meta["step"], let steps = Int(stepStr), steps >= 0,
+              let emaUpdatesStr = meta["emaUpdates"], let emaUpdates = Int(emaUpdatesStr), emaUpdates >= 0,
+              let completedStr = meta["completedEpoch"], let completedEpoch = Int(completedStr), completedEpoch >= 0,
+              let globalStepStr = meta["globalStep"], let globalStep = Int(globalStepStr), globalStep >= 0,
+              let bestFitnessStr = meta["bestFitness"], let bestFitness = Double(bestFitnessStr), bestFitness.isFinite,
+              let bestEpochStr = meta["bestEpoch"], let bestEpoch = Int(bestEpochStr), bestEpoch >= 0,
+              let rngJSON = meta["rngState"], let rngData = rngJSON.data(using: .utf8),
+              let rngState = try? JSONDecoder().decode(RNGState.self, from: rngData) else {
+            throw VisionError.invalidInput("Corrupt or incomplete YOLO training checkpoint metadata at \(url.path).")
+        }
+
+        var modelParams: [String: MLXArray] = [:]
+        modelParams.reserveCapacity(modelShapes.count)
+        for (key, shape) in modelShapes {
+            guard let tensor = file.tensors["model." + key] else {
+                throw VisionError.invalidInput("YOLO training checkpoint is missing 'model.\(key)'.")
+            }
+            modelParams[key] = try decodeTensor(tensor, name: "model." + key, expectedShape: shape)
+        }
+
+        let hasEMA = file.tensors.keys.contains { $0.hasPrefix("ema.") }
+        var emaParams: [String: MLXArray]?
+        if hasEMA {
+            var dict: [String: MLXArray] = [:]
+            dict.reserveCapacity(modelShapes.count)
+            for (key, shape) in modelShapes {
+                guard let tensor = file.tensors["ema." + key] else {
+                    throw VisionError.invalidInput("YOLO training checkpoint is missing 'ema.\(key)'.")
+                }
+                dict[key] = try decodeTensor(tensor, name: "ema." + key, expectedShape: shape)
+            }
+            emaParams = dict
+        }
+
+        var optFirst: [String: MLXArray] = [:]
+        var optSecond: [String: MLXArray] = [:]
+        var optAccumulated: [String: MLXArray] = [:]
+        for (name, tensor) in file.tensors {
+            if name.hasPrefix("opt.first.") {
+                let key = String(name.dropFirst("opt.first.".count))
+                guard let shape = trainableShapes[key] else {
+                    throw VisionError.invalidInput("Unexpected optimizer buffer '\(name)' in YOLO training checkpoint.")
+                }
+                optFirst[key] = try decodeTensor(tensor, name: name, expectedShape: shape)
+            } else if name.hasPrefix("opt.second.") {
+                let key = String(name.dropFirst("opt.second.".count))
+                guard let shape = trainableShapes[key] else {
+                    throw VisionError.invalidInput("Unexpected optimizer buffer '\(name)' in YOLO training checkpoint.")
+                }
+                optSecond[key] = try decodeTensor(tensor, name: name, expectedShape: shape)
+            } else if name.hasPrefix("opt.accumulated.") {
+                let key = String(name.dropFirst("opt.accumulated.".count))
+                guard let shape = trainableShapes[key] else {
+                    throw VisionError.invalidInput("Unexpected accumulated gradient '\(name)' in YOLO training checkpoint.")
+                }
+                optAccumulated[key] = try decodeTensor(tensor, name: name, expectedShape: shape)
+            }
+        }
+
+        let evaluatedWeights = emaParams ?? modelParams
+        var bestWeights = evaluatedWeights
+        if bestEpoch != completedEpoch {
+            let siblingBest = url.deletingLastPathComponent().appendingPathComponent("best.safetensors")
+            if let loadedBest = try? loadSiblingBest(siblingBest) {
+                bestWeights = loadedBest
+            }
+        }
+
+        return Restored(
+            modelParameters: modelParams,
+            emaParameters: emaParams,
+            emaUpdates: emaUpdates,
+            optimizerFirst: optFirst,
+            optimizerSecond: optSecond,
+            optimizerSteps: steps,
+            accumulated: optAccumulated.isEmpty ? nil : optAccumulated,
+            bestWeights: bestWeights,
+            completedEpoch: completedEpoch,
+            globalStep: globalStep,
+            bestFitness: bestFitness,
+            bestEpoch: bestEpoch,
+            rngState: rngState
+        )
+    }
 }
 #endif // canImport(MLX)

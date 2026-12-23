@@ -166,7 +166,7 @@ extension YOLOAnnotationParser {
 enum YOLODatasetSampling {
     /// SplitMix64 generator: small, fast, and identical on every platform for a given seed.
     struct Generator: RandomNumberGenerator {
-        private var state: UInt64
+        var state: UInt64
         init(seed: UInt64) { state = seed }
         mutating func next() -> UInt64 {
             state &+= 0x9E37_79B9_7F4A_7C15

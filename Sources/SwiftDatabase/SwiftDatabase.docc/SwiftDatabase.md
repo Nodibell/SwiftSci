@@ -1,5 +1,12 @@
 # ``SwiftDatabase``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Relational Database Connectors to DataFrames.
 
 ## Overview
@@ -12,6 +19,11 @@ Relational Database Connectors to DataFrames.
 - **Direct Querying**: Ingest SQL queries directly into strongly-typed `DataFrame` instances with zero intermediate CSV conversion.
 - **Memory Efficiency**: Columnar stream parsing with 1024-row chunk buffering to eliminate allocation bottlenecks.
 - **Connectivity Verification**: Built-in async `ping()` verification across all database driver types.
+
+### Platform Support & TLS Note (`A-012`)
+
+- **SQLite (`SQLiteConnection`)**: Runs locally on macOS 26, iOS 26, iPadOS 26, and visionOS 26 (visionOS builds in CI CPU-only and has **not been tested on a physical Vision Pro device**).
+- **PostgreSQL & MySQL TLS (`A-012`)**: Native TLS is not yet implemented for `PostgreSQLConnection` or `MySQLConnection`; `sslMode: .require` fails closed by throwing rather than falling back to plaintext. Use `.disable` only over trusted networks or an SSH tunnel.
 
 ### Example Usage
 

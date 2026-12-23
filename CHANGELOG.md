@@ -160,6 +160,13 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 - **YOLOX weight conversion**: `scripts/yolox/convert_yolox_weights.py` converts the official YOLOX checkpoints (Megvii, Apache-2.0) to `.safetensors`. It loads them with `torch.load(weights_only=True)`, checks that every tensor survives the round trip, and writes a manifest of per-tensor SHA-256 digests. `SWIFTSCI_YOLOX_WEIGHTS` makes the test suite check SwiftSci's reader against those manifests.
 - **`ImageDataset.supportedFileExtensions` (YOLOX plan, X2)**: the image file extensions that dataset loading accepts. `VisionImageClassifier.supportedExtensions` now returns it.
 
+### Documentation
+
+- **Phase 5 Polish — `.spi.yml`, DocC Platform Availability & 4.0 `README.md` (`A-025`)**:
+  - Updated `.spi.yml` (`version: 1`) under `platform: macos` to list all 17 library targets (adding `SwiftSafeTensors` and `SwiftYOLO`).
+  - Added `@Metadata` `@Available` annotations for `macOS 26.0`, `iOS 26.0`, `iPadOS 26.0`, and `visionOS 26.0` across all 17 module `.docc` root catalogs, plus honest platform-support and licensing notes in `SwiftVision.md`, `SwiftYOLO.md`, `SwiftLLM.md`, `SwiftDatabase.md` (`A-012` TLS), and `SwiftVisualization.md` (visionOS `Canvas` fallback, untested on physical Vision Pro hardware).
+  - Updated `README.md` for SwiftSci `4.0.0` (installation with `traits: []` CPU-only option, `documented symbols` `100%` badge per `A-025`, OS 26 platform-support table including iPhone 15 Pro / iPad Pro M2 / simulator `.cpu` / visionOS CPU-only & untested on hardware / `A-012` TLS note, complete 17-module table, and 4.0.0 highlights).
+
 ### Changed
 
 - **`LinearRegression` solves exactly on every device (Phase 2-B, audit A-085)**: with `device: .gpu` (or `.auto` on 1,000+ rows) it ran 1,000 steps of Float32 gradient descent on the GPU, which stopped short of the solution: on two well-conditioned features its prediction was off by 0.067, on a Mac and on an iPhone. Every fit now solves the least-squares problem exactly with LAPACK in Double first. GPU gradient descent remains the fallback when that is impossible (fewer rows than columns plus one). `resolvedDevice` reports `.cpu` and `solverUsed` reports `.analyticalOLS` for such fits (`LinearRegressionExactSolveTests`).

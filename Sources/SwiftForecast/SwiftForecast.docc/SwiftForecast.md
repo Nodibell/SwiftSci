@@ -1,5 +1,12 @@
 # ``SwiftForecast``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Time Series & Volatility Forecasting Models.
 
 ## Overview

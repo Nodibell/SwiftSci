@@ -1,5 +1,12 @@
 # ``SwiftDataFrame``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 High-Performance Columnar Data Tables built on Apache Arrow.
 
 ## Overview

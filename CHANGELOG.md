@@ -46,6 +46,11 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Added
 
+- **`FoundationModelsLLM` on-device Apple Foundation Models backend (`SwiftLLM`, `SwiftAgent`, Phase 4 #5)**:
+  - Added `FoundationModelsLLM` (`#if canImport(FoundationModels)`) conforming to `LLMModel` and the new `ContextWindowReportingLLMModel` protocol, backed by `SystemLanguageModel` and per-call `LanguageModelSession` instances with no model downloads or MLX dependency.
+  - Added runtime availability inspection (`FoundationModelsLLM.isAvailable`, `FoundationModelsLLM.checkAvailability(useCase:)`, `FoundationModelsLLM.Availability`, `FoundationModelsLLMError`), `contextSize` reporting (defaulting to `8_192` tokens), `LLMOptions` mapping (`.greedy`, `.random(top:seed:)`, `.random(probabilityThreshold:seed:)`, `temperature`, `maximumResponseTokens`), stop-sequence holdback (`StopSequenceBuffer`), and pure-Swift cumulative-snapshot delta extraction (`SnapshotDeltaExtractor`).
+  - Added `ContextWindowReportingLLMModel` prompt-history trimming in `ReActAgent` so multi-step agent trajectories stay within the model's reported context window.
+  - Added `Tests/SwiftLLMTests/FoundationModelsLLMTests.swift`, context-trimming coverage in `Tests/SwiftAgentTests/ReActAgent3140Tests.swift`, and updated `SwiftLLM.md`.
 - **Core ML export as main deployment path (`SwiftML`, `SwiftOptimize`, `SwiftVision`, Phase 4-C)**:
   - Conformed `LinearSVC` (`SwiftML`), `HistGradientBoostingClassifier` (binary and multiclass `TreeEnsembleClassifier` with `Classification_SoftMax`), and `HistGradientBoostingRegressor` (`TreeEnsembleRegressor`) to `CoreMLExportable`, and added `CoreMLExporter.exportBinaryLinearSVC`, `writeLinearSVC`, `exportBinaryHistGradientBoostingClassifier`, `writeHistGradientBoostingClassifier`, `exportBinaryHistGradientBoostingRegressor`, and `writeHistGradientBoostingRegressor` plus pipeline (`ClassificationPipeline`, `RegressionPipeline`) and Vision classifier pipeline (`exportVisionClassifierPipeline`) support.
   - Conformed `AutoMLFittedModel` (`SwiftOptimize`) to `CoreMLExportable`, delegating to the wrapped classifier/regressor and throwing `SwiftMLError.exportFailed` for non-exportable custom estimators.

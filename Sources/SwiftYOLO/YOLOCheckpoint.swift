@@ -8,6 +8,7 @@
 #if canImport(MLX)
 import Foundation
 import MLX
+import SwiftML
 import SwiftVision
 
 /// What a YOLOv8 or YOLO11 checkpoint describes: task, architecture, model size, class names and input size.
@@ -145,7 +146,7 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
     }
 }
 
-extension YOLODetector {
+extension YOLODetector: Persistable {
     /// Creates a detector configured from a checkpoint (model size, class names, inference size) and loads its
     /// weights, so the file is all you need to reopen a trained or exported model.
     /// - Parameters:
@@ -166,9 +167,24 @@ extension YOLODetector {
         try await detector.loadWeights(contentsOf: url)
         return detector
     }
+
+    /// Saves all weights, model scale, class names, and inference image size as SafeTensors.
+    /// - Parameter url: Destination `.safetensors` file URL.
+    /// - Throws: An error if writing the checkpoint fails.
+    public func save(to url: URL) async throws {
+        try saveWeights(to: url)
+    }
+
+    /// Loads a detector from a saved `.onnx` or `.safetensors` checkpoint using default thresholds.
+    /// - Parameter url: Source checkpoint file URL.
+    /// - Returns: A restored ``YOLODetector``.
+    /// - Throws: `VisionError.invalidInput` if the file is invalid or not a detection checkpoint.
+    public static func load(from url: URL) async throws -> YOLODetector {
+        try await load(contentsOf: url)
+    }
 }
 
-extension YOLOClassifier {
+extension YOLOClassifier: Persistable {
     /// Creates a classifier configured from a checkpoint (model size, class names, input size) and loads its weights.
     /// - Parameter url: `.onnx` or `.safetensors` checkpoint.
     /// - Returns: The ready classifier; its input size is the checkpoint's recorded size, or 224.
@@ -182,6 +198,21 @@ extension YOLOClassifier {
                                           imageSize: info.imageSize ?? 224)
         try await classifier.loadWeights(contentsOf: url)
         return classifier
+    }
+
+    /// Saves all weights, model scale, class names, and input size as SafeTensors.
+    /// - Parameter url: Destination `.safetensors` file URL.
+    /// - Throws: An error if writing the checkpoint fails.
+    public func save(to url: URL) async throws {
+        try saveWeights(to: url)
+    }
+
+    /// Loads a classifier from a saved `.onnx` or `.safetensors` checkpoint.
+    /// - Parameter url: Source checkpoint file URL.
+    /// - Returns: A restored ``YOLOClassifier``.
+    /// - Throws: `VisionError.invalidInput` if the file is invalid or not a classification checkpoint.
+    public static func load(from url: URL) async throws -> YOLOClassifier {
+        try await load(contentsOf: url)
     }
 }
 #endif // canImport(MLX)

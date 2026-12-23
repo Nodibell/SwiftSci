@@ -298,4 +298,48 @@ extension AutoMLTests {
         #expect(AutoMLTaskType.regression.description == "regression")
         #expect(AutoMLTaskType.auto != .classification)
     }
+
+    private func roundTripPersistable<M: Persistable>(_ model: M) async throws -> M {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("automl-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await model.save(to: url)
+        return try await M.load(from: url)
+    }
+
+    @Test("AutoMLFittedModel Persistable save and load round-trip preserves classification and regression predictions")
+    func testAutoMLFittedModelPersistableRoundTrip() async throws {
+        // Classification
+        var clfX: [[Double]] = []
+        var clfY: [Double] = []
+        for i in 0..<24 {
+            if i % 2 == 0 {
+                clfX.append([1.0 + Double(i) * 0.03, 2.0 + Double(i) * 0.02])
+                clfY.append(0.0)
+            } else {
+                clfX.append([10.0 + Double(i) * 0.03, 20.0 + Double(i) * 0.02])
+                clfY.append(1.0)
+            }
+        }
+        let clfAutoML = AutoML(timeBudgetSeconds: 20, taskType: .classification, nFolds: 2)
+        _ = try await clfAutoML.fit(features: clfX, targets: clfY)
+        let clfFitted = try await clfAutoML.refitBestModel(features: clfX, targets: clfY)
+        let clfReloaded = try await roundTripPersistable(clfFitted)
+        let clfQuery = [[1.0, 2.0], [10.0, 20.0]]
+        #expect(try await clfReloaded.predict(features: clfQuery) == (try await clfFitted.predict(features: clfQuery)))
+
+        // Regression
+        let regX = (0..<24).map { [Double($0), Double($0) * 0.5] }
+        let regY = regX.map { 3.0 * $0[0] - 2.0 * $0[1] + 1.0 }
+        let regAutoML = AutoML(timeBudgetSeconds: 20, taskType: .regression, nFolds: 2)
+        _ = try await regAutoML.fit(features: regX, targets: regY)
+        let regFitted = try await regAutoML.refitBestModel(features: regX, targets: regY)
+        let regReloaded = try await roundTripPersistable(regFitted)
+        let regQuery = [[2.5, 1.25], [12.0, 6.0]]
+        let expectedReg = try await regFitted.predict(features: regQuery)
+        let actualReg = try await regReloaded.predict(features: regQuery)
+        #expect(actualReg.count == expectedReg.count)
+        for (a, b) in zip(actualReg, expectedReg) {
+            #expect(abs(a - b) < 1e-12)
+        }
+    }
 }

@@ -111,7 +111,7 @@ public struct PipelineArtifact: Codable, Sendable {
     private static let producerName = "SwiftSci 3.17.0"
 }
 
-extension ClassificationPipeline {
+extension ClassificationPipeline: Persistable {
     /// Saves the fitted pipeline as a versioned ``PipelineArtifact`` JSON file.
     /// - Parameter url: Destination file.
     /// - Throws: `PreprocessingError` or `SwiftMLError` for an unfitted or unsupported step or estimator, or I/O errors.
@@ -128,7 +128,7 @@ extension ClassificationPipeline {
     }
 }
 
-extension RegressionPipeline {
+extension RegressionPipeline: Persistable {
     /// Saves the fitted pipeline as a versioned ``PipelineArtifact`` JSON file.
     /// - Parameter url: Destination file.
     /// - Throws: `PreprocessingError` or `SwiftMLError` for an unfitted or unsupported step or estimator, or I/O errors.

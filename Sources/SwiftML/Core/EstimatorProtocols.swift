@@ -83,7 +83,7 @@ public struct FeatureImportance: Sendable, Codable, Equatable, Comparable {
 }
 
 /// Protocol representing a supervised classifier estimator.
-public protocol ClassifierEstimator: Sendable {
+public protocol ClassifierEstimator: Fittable where FitInput == PreparedSupervisedBatch {
     /// Fits prepared columns. The default converts once for legacy classifiers.
     func fit(features: PreparedNumericBatch, targets: [Double]) async throws
 
@@ -237,7 +237,7 @@ extension ClassifierEstimator {
 }
 
 /// Protocol representing a supervised regressor estimator.
-public protocol RegressorEstimator: Sendable {
+public protocol RegressorEstimator: Fittable where FitInput == PreparedSupervisedBatch {
     /// Fits prepared columns. The default converts once for legacy estimators.
     func fit(features: PreparedNumericBatch, targets: [Double]) async throws
 

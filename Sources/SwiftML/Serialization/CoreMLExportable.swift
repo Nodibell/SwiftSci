@@ -37,7 +37,7 @@ import SwiftDataFrame
 /// let url = URL(fileURLWithPath: "/tmp/Forest.mlmodel")
 /// try await clf.writeCoreML(to: url, featureNames: ["age", "income", "score"], outputName: "label")
 /// ```
-public protocol CoreMLExportable {
+public protocol CoreMLExportable: Sendable {
     /// Exports the fitted model as binary Apple Core ML `.mlmodel` `Data`.
     ///
     /// - Parameters:

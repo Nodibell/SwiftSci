@@ -6,7 +6,7 @@ import SwiftML
 
 /// A fitted CPU mean-imputation, standardization, PCA and binary logistic workflow.
 /// Published instances expose no mutable stages. Saving never refits or reads prediction data.
-public struct PCAClassificationWorkflow: Sendable {
+public struct PCAClassificationWorkflow: Persistable {
     /// Required input feature names in fitted order.
     public var featureNames: [String] { artifact.featureNames }
 

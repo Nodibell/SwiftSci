@@ -1,6 +1,7 @@
 #if canImport(MLX)
 import Foundation
 import Testing
+import SwiftDataFrame
 import SwiftSafeTensors
 @testable import SwiftVision
 
@@ -59,6 +60,44 @@ struct YOLOXDetectorTests {
             #expect(Set(boxes.map(\.classLabel)).isSubset(of: ["a", "b", "c"]))
         }
         #expect(try detector.detect(images: []).isEmpty)
+    }
+
+    private func roundTripPersistable<M: Persistable>(_ model: M) async throws -> M {
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("yolox-\(UUID().uuidString).safetensors")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await model.save(to: file)
+        return try await M.load(from: file)
+    }
+
+    @Test("YOLOXDetector Persistable save and load round-trip preserves configuration and detections")
+    func persistableRoundTrip() async throws {
+        let detector = try YOLOXDetector(
+            model: Self.randomModel(),
+            classNames: ["a", "b", "c"],
+            inputWidth: 96,
+            inputHeight: 64,
+            confidenceThreshold: 0.0,
+            iouThreshold: 0.45,
+            classAgnosticNMS: true
+        )
+        let reloaded = try await roundTripPersistable(detector)
+        #expect(reloaded.classNames == ["a", "b", "c"])
+        #expect(reloaded.inputWidth == 96)
+        #expect(reloaded.inputHeight == 64)
+        #expect(reloaded.confidenceThreshold == 0.0)
+        #expect(reloaded.iouThreshold == 0.45)
+        #expect(reloaded.classAgnosticNMS == true)
+
+        let image = Self.gradient(width: 120, height: 80)
+        let originalBoxes = try detector.detect(image: image)
+        let reloadedBoxes = try reloaded.detect(image: image)
+        #expect(originalBoxes.count == reloadedBoxes.count)
+        for (a, b) in zip(originalBoxes, reloadedBoxes) {
+            #expect(a.classLabel == b.classLabel)
+            #expect(abs(a.confidence - b.confidence) < 1e-5)
+            #expect(abs(a.xMin - b.xMin) < 1e-4 && abs(a.yMax - b.yMax) < 1e-4)
+        }
     }
 
     @Test("Letterboxed network input is BGR from 0 to 255 with grey 114 padding")

@@ -29,7 +29,7 @@ public struct NaiveBayesModelState: Codable, Sendable, Equatable {
 }
 
 /// Actor-based Multinomial Naive Bayes classifier conforming to `ClassifierEstimator`.
-public actor NaiveBayesClassifier: ClassifierEstimator {
+public actor NaiveBayesClassifier: ClassifierEstimator, Persistable {
     /// Additive Laplace smoothing hyperparameter.
     public let alpha: Double
 

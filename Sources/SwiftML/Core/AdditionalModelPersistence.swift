@@ -152,7 +152,7 @@ func histTreeIsValid(_ nodes: [HistTreeNode], featureCount: Int) -> Bool {
     return true
 }
 
-extension HistGradientBoostingClassifier {
+extension HistGradientBoostingClassifier: Persistable {
     /// Saves the fitted classifier as JSON (``HistGradientBoostingClassifierModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
@@ -171,7 +171,7 @@ extension HistGradientBoostingClassifier {
     }
 }
 
-extension HistGradientBoostingRegressor {
+extension HistGradientBoostingRegressor: Persistable {
     /// Saves the fitted regressor as JSON (``HistGradientBoostingRegressorModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
@@ -217,7 +217,7 @@ public struct CalibratedClassifierModelState: Codable, Sendable {
     }
 }
 
-extension CalibratedClassifier {
+extension CalibratedClassifier: Persistable {
     /// Saves the fitted classifier and its base estimator as JSON (``CalibratedClassifierModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted`, `SwiftMLError.unsupportedOperation` for a base estimator without a
@@ -260,7 +260,7 @@ public struct LinearSVCModelState: Codable, Sendable, Equatable {
     }
 }
 
-extension LinearSVC {
+extension LinearSVC: Persistable {
     /// Restores a fitted classifier from ``LinearSVCModelState``; it predicts without retraining.
     /// - Parameters:
     ///   - state: State from ``modelState()`` or ``load(from:)``.

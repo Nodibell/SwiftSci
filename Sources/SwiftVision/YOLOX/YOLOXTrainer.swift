@@ -209,18 +209,7 @@ extension YOLOXModel {
     /// kernels, float32, with `num_batches_tracked` counters), which ``loadWeights(_:)``,
     /// ``YOLOXDetector`` and PyTorch YOLOX all read.
     public func weightsFile() throws -> SafeTensorsFile {
-        var tensors: [String: SafeTensor] = [:]
-        for (name, value) in parameters().flattened() {
-            var array = value.asType(.float32)
-            if array.ndim == 4 { array = array.transposed(0, 3, 1, 2) }
-            eval(array)
-            tensors[name] = try SafeTensor(float32: array.asArray(Float.self), shape: array.shape)
-            if name.hasSuffix(".running_mean") {
-                let counter = String(name.dropLast("running_mean".count)) + "num_batches_tracked"
-                tensors[counter] = try SafeTensor(dtype: .int64, shape: [], data: Data(count: 8))
-            }
-        }
-        return SafeTensorsFile(tensors: tensors, metadata: ["format": "pt", "producer": "SwiftSci YOLOXTrainer"])
+        try makeWeightsFile(metadata: ["format": "pt", "producer": "SwiftSci YOLOXTrainer"])
     }
 
     /// Writes ``weightsFile()`` to `url`.

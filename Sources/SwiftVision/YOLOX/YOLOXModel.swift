@@ -217,5 +217,21 @@ public final class YOLOXModel: Module {
         try update(parameters: ModuleParameters.unflattened(loaded), verify: .all)
         eval(self)
     }
+
+    /// Serializes weights in the official YOLOX state-dict layout with custom SafeTensors metadata.
+    func makeWeightsFile(metadata: [String: String]) throws -> SafeTensorsFile {
+        var tensors: [String: SafeTensor] = [:]
+        for (name, value) in parameters().flattened() {
+            var array = value.asType(.float32)
+            if array.ndim == 4 { array = array.transposed(0, 3, 1, 2) }
+            eval(array)
+            tensors[name] = try SafeTensor(float32: array.asArray(Float.self), shape: array.shape)
+            if name.hasSuffix(".running_mean") {
+                let counter = String(name.dropLast("running_mean".count)) + "num_batches_tracked"
+                tensors[counter] = try SafeTensor(dtype: .int64, shape: [], data: Data(count: 8))
+            }
+        }
+        return SafeTensorsFile(tensors: tensors, metadata: metadata)
+    }
 }
 #endif

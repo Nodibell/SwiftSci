@@ -5,7 +5,7 @@ import SwiftML
 // MARK: - Task Type
 
 /// Specifies the machine learning problem domain for an AutoML session.
-public struct AutoMLTaskType: Sendable, Equatable, Hashable, CustomStringConvertible {
+public struct AutoMLTaskType: Sendable, Equatable, Hashable, Codable, CustomStringConvertible {
     /// Stable string identifier for the task type.
     public let rawValue: String
 
@@ -14,6 +14,22 @@ public struct AutoMLTaskType: Sendable, Equatable, Hashable, CustomStringConvert
 
     internal init(rawValue: String) {
         self.rawValue = rawValue
+    }
+
+    /// Decodes a task type from a single-value string representation.
+    /// - Parameter decoder: Decoder containing the string identifier.
+    /// - Throws: `DecodingError` if the encoded value is not a valid string.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        self.rawValue = try container.decode(String.self)
+    }
+
+    /// Encodes the task type as its stable string identifier.
+    /// - Parameter encoder: Target encoder.
+    /// - Throws: `EncodingError` if encoding fails.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 
     /// Inferred from target values using a conservative rule (see ``AutoML`` documentation).
@@ -188,37 +204,7 @@ public enum AutoMLFittedModel: Persistable, CoreMLExportable {
     /// - Parameter url: Destination file URL.
     /// - Throws: `SwiftMLError.notFitted` or `SwiftMLError.unsupportedOperation` if the underlying estimator cannot be serialized, or encoding/I/O errors.
     public func save(to url: URL) async throws {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.sortedKeys]
-        let data: Data
-        switch self {
-        case .classifier(let classifier):
-            if let pipeline = classifier as? ClassificationPipeline {
-                let archive = AutoMLPipelineArchive(
-                    kind: .classification,
-                    featureNames: pipeline.fittedFeatureNames,
-                    steps: try pipeline.transformers.map { try TransformerState($0) },
-                    estimator: try await EstimatorModelState(classifier: pipeline.estimator)
-                )
-                data = try encoder.encode(archive)
-            } else {
-                let state = try await EstimatorModelState(classifier: classifier)
-                data = try encoder.encode(state)
-            }
-        case .regressor(let regressor):
-            if let pipeline = regressor as? RegressionPipeline {
-                let archive = AutoMLPipelineArchive(
-                    kind: .regression,
-                    featureNames: pipeline.preparedFeatureNames,
-                    steps: try pipeline.transformers.map { try TransformerState($0) },
-                    estimator: try await EstimatorModelState(regressor: pipeline.estimator)
-                )
-                data = try encoder.encode(archive)
-            } else {
-                let state = try await EstimatorModelState(regressor: regressor)
-                data = try encoder.encode(state)
-            }
-        }
+        let data = try await serializedArchiveData()
         try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
@@ -228,6 +214,43 @@ public enum AutoMLFittedModel: Persistable, CoreMLExportable {
     /// - Returns: A restored ``AutoMLFittedModel`` (`.classifier` or `.regressor`).
     public static func load(from url: URL) async throws -> AutoMLFittedModel {
         let data = try SecurityScopedFileAccess.readData(from: url)
+        return try decodeSerializedArchiveData(data)
+    }
+
+    internal func serializedArchiveData() async throws -> Data {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        switch self {
+        case .classifier(let classifier):
+            if let pipeline = classifier as? ClassificationPipeline {
+                let archive = AutoMLPipelineArchive(
+                    kind: .classification,
+                    featureNames: pipeline.fittedFeatureNames,
+                    steps: try pipeline.transformers.map { try TransformerState($0) },
+                    estimator: try await EstimatorModelState(classifier: pipeline.estimator)
+                )
+                return try encoder.encode(archive)
+            } else {
+                let state = try await EstimatorModelState(classifier: classifier)
+                return try encoder.encode(state)
+            }
+        case .regressor(let regressor):
+            if let pipeline = regressor as? RegressionPipeline {
+                let archive = AutoMLPipelineArchive(
+                    kind: .regression,
+                    featureNames: pipeline.preparedFeatureNames,
+                    steps: try pipeline.transformers.map { try TransformerState($0) },
+                    estimator: try await EstimatorModelState(regressor: pipeline.estimator)
+                )
+                return try encoder.encode(archive)
+            } else {
+                let state = try await EstimatorModelState(regressor: regressor)
+                return try encoder.encode(state)
+            }
+        }
+    }
+
+    internal static func decodeSerializedArchiveData(_ data: Data) throws -> AutoMLFittedModel {
         let decoder = JSONDecoder()
         if let archive = try? decoder.decode(AutoMLPipelineArchive.self, from: data) {
             let transformers = try archive.steps.map { try $0.makeTransformer() }
@@ -354,6 +377,8 @@ public actor AutoML {
     public private(set) var failedCandidates: [AutoMLCandidateFailure] = []
     /// Candidate specification of the winning model from the latest `fit` run.
     private var bestCandidateSpec: CandidateSpec?
+    /// Ranked candidate specifications (best first) from the latest `fit` run.
+    internal var rankedCandidateSpecs: [(entry: AutoMLLeaderboardEntry, candidate: CandidateSpec)] = []
     /// Refitted instance of the winning model trained on all samples, if `refitBestModel` was called.
     public private(set) var fittedBestModel: AutoMLFittedModel?
 
@@ -468,6 +493,7 @@ public actor AutoML {
         bestModelName = nil
         bestScore = nil
         bestCandidateSpec = nil
+        rankedCandidateSpecs = []
         fittedBestModel = nil
         searchTerminationReason = nil
         lastDataProfile = dataProfile
@@ -479,42 +505,13 @@ public actor AutoML {
         resolvedTaskType = isClassification ? .classification : .regression
 
         // 2. Folds
-        let folds: [Fold]
-        if isClassification {
-            var classCounts: [Int: Int] = [:]
-            for t in targets { classCounts[Int(t.rounded()), default: 0] += 1 }
-            for label in classCounts.keys.sorted() {
-                let count = classCounts[label]!
-                guard count >= nFolds else {
-                    throw AutoMLError.insufficientClassSamples(label: label, count: count, required: nFolds)
-                }
-            }
-            do {
-                folds = try StratifiedKFold(nSplits: nFolds, shuffle: true, seed: seed)
-                    .split(features: features, targets: targets)
-            } catch let error as ValidationError {
-                switch error {
-                case .insufficientClassSamples(let label, let count, let req):
-                    throw AutoMLError.insufficientClassSamples(label: label, count: count, required: req)
-                case .insufficientSamples(let count, let req):
-                    throw AutoMLError.insufficientSamples(count: count, required: req)
-                default:
-                    throw AutoMLError.invalidInput(error.localizedDescription)
-                }
-            }
-        } else {
-            do {
-                folds = try KFold(nSplits: nFolds, shuffle: true, seed: seed)
-                    .split(features: features, targets: targets)
-            } catch let error as ValidationError {
-                switch error {
-                case .insufficientSamples(let count, let req):
-                    throw AutoMLError.insufficientSamples(count: count, required: req)
-                default:
-                    throw AutoMLError.invalidInput(error.localizedDescription)
-                }
-            }
-        }
+        let folds = try Self.makeCVFolds(
+            features: features,
+            targets: targets,
+            isClassification: isClassification,
+            nFolds: nFolds,
+            seed: seed
+        )
 
         // 3. Evaluate candidates
         let metricName = isClassification ? "macroF1" : "r2"
@@ -903,6 +900,7 @@ public actor AutoML {
             return a.order < b.order
         }
         leaderboard = evaluated.map(\.entry)
+        rankedCandidateSpecs = evaluated.map { ($0.entry, $0.candidate) }
 
         guard let winner = evaluated.first else {
             throw AutoMLError.allCandidatesFailed(failures)
@@ -977,7 +975,51 @@ public actor AutoML {
         return try await model.predict(features: features)
     }
 
-    // MARK: - Task Type Resolution
+    // MARK: - Task Type Resolution & CV Folds
+
+    internal static func makeCVFolds(
+        features: [[Double]],
+        targets: [Double],
+        isClassification: Bool,
+        nFolds: Int,
+        seed: Int
+    ) throws -> [Fold] {
+        if isClassification {
+            var classCounts: [Int: Int] = [:]
+            for t in targets { classCounts[Int(t.rounded()), default: 0] += 1 }
+            for label in classCounts.keys.sorted() {
+                let count = classCounts[label]!
+                guard count >= nFolds else {
+                    throw AutoMLError.insufficientClassSamples(label: label, count: count, required: nFolds)
+                }
+            }
+            do {
+                return try StratifiedKFold(nSplits: nFolds, shuffle: true, seed: seed)
+                    .split(features: features, targets: targets)
+            } catch let error as ValidationError {
+                switch error {
+                case .insufficientClassSamples(let label, let count, let req):
+                    throw AutoMLError.insufficientClassSamples(label: label, count: count, required: req)
+                case .insufficientSamples(let count, let req):
+                    throw AutoMLError.insufficientSamples(count: count, required: req)
+                default:
+                    throw AutoMLError.invalidInput(error.localizedDescription)
+                }
+            }
+        } else {
+            do {
+                return try KFold(nSplits: nFolds, shuffle: true, seed: seed)
+                    .split(features: features, targets: targets)
+            } catch let error as ValidationError {
+                switch error {
+                case .insufficientSamples(let count, let req):
+                    throw AutoMLError.insufficientSamples(count: count, required: req)
+                default:
+                    throw AutoMLError.invalidInput(error.localizedDescription)
+                }
+            }
+        }
+    }
 
     internal static func resolveTaskType(targets: [Double], requestedTaskType: AutoMLTaskType) throws -> Bool {
         let isWhole: (Double) -> Bool = { $0.isFinite && abs($0.rounded() - $0) < 1e-7 }
@@ -1199,7 +1241,7 @@ public actor AutoML {
         }
     }
 
-    private struct CandidateSpec: Sendable {
+    internal struct CandidateSpec: Sendable {
         let name: String
         let parameters: [String: String]
         let fitPredict: @Sendable (_ trainX: [[Double]], _ trainY: [Double], _ testX: [[Double]]) async throws -> [Double]

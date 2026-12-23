@@ -26,6 +26,7 @@ let grid = GridSearchCV(maxDepthValues: [3, 5], criterionValues: [.gini])
 ## Topics
 
 ### Guides & Tutorials
+- <doc:AutoMLGuide>
 - <doc:CrossValidationFolds>
 - <doc:HyperparameterTuning>
 - <doc:ParallelModelSelection>

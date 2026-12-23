@@ -1,9 +1,10 @@
 import Foundation
+import SwiftDataFrame
 import SwiftStats
 
 
 /// Growth trend type for Prophet-style decomposition.
-public enum GrowthType: String, Sendable {
+public enum GrowthType: String, Sendable, Codable {
     case linear
     case logistic
 }
@@ -23,6 +24,41 @@ public actor PiecewiseTrendDecomposition {
     private var deltaSlopes: [Double] = []
     private var isFitted: Bool = false
     private var seriesLength: Int = 0
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let growth: GrowthType
+        let nChangepoints: Int
+        let capacity: Double
+        let changepointIndices: [Int]
+        let baseGrowth: Double
+        let baseOffset: Double
+        let deltaSlopes: [Double]
+        let seriesLength: Int
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "PiecewiseTrendDecomposition")
+        guard state.nChangepoints >= 1,
+              state.seriesLength >= 4,
+              state.changepointIndices.count == state.deltaSlopes.count else {
+            throw ForecastError.invalidParameter("PiecewiseTrendDecomposition persisted state has inconsistent dimensions.")
+        }
+        try ForecastValidation.ensureFinite(state.capacity)
+        try ForecastValidation.ensureFinite(state.baseGrowth)
+        try ForecastValidation.ensureFinite(state.baseOffset)
+        try ForecastValidation.ensureFinite(state.deltaSlopes)
+
+        self.growth = state.growth
+        self.nChangepoints = state.nChangepoints
+        self.capacity = state.capacity
+        self.changepointIndices = state.changepointIndices
+        self.baseGrowth = state.baseGrowth
+        self.baseOffset = state.baseOffset
+        self.deltaSlopes = state.deltaSlopes
+        self.seriesLength = state.seriesLength
+        self.isFitted = true
+    }
 
     /// Initializes a Prophet-style piecewise trend decomposition model.
     /// - Parameters:
@@ -126,5 +162,42 @@ public actor PiecewiseTrendDecomposition {
         }
 
         return predictions
+    }
+}
+
+extension PiecewiseTrendDecomposition: Fittable, Persistable {
+    /// Fits the piecewise trend decomposition model to a 1D time series (`Fittable` conformance).
+    /// - Parameter input: 1D temporal time-series observations array.
+    /// - Throws: `ForecastError` if series length is insufficient or fitting fails.
+    public func fit(_ input: [Double]) async throws {
+        try await fit(series: input)
+    }
+
+    /// Saves the full fitted `PiecewiseTrendDecomposition` parameters and changepoint slopes to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model has not been fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard isFitted else { throw ForecastError.notFitted }
+        let state = PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            growth: growth,
+            nChangepoints: nChangepoints,
+            capacity: capacity,
+            changepointIndices: changepointIndices,
+            baseGrowth: baseGrowth,
+            baseOffset: baseOffset,
+            deltaSlopes: deltaSlopes,
+            seriesLength: seriesLength
+        )
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `PiecewiseTrendDecomposition` from `url` without retraining.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `PiecewiseTrendDecomposition` ready for prediction.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> PiecewiseTrendDecomposition {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try PiecewiseTrendDecomposition(persistedState: state)
     }
 }

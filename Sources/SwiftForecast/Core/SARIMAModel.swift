@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 import SwiftStats
 
 /// Seasonal AutoRegressive Integrated Moving Average (SARIMA) time-series forecasting model actor.
@@ -30,6 +31,69 @@ public actor SARIMAModel {
     /// aligned so that `residuals[t - warmUp] == series[t] - fittedValues[t]` for `t >= warmUp`.
     public private(set) var residuals: [Double] = []
     public private(set) var isFitted: Bool = false
+
+    internal struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let p: Int
+        let d: Int
+        let q: Int
+        let P: Int
+        let D: Int
+        let Q: Int
+        let s: Int
+        let arCoefficients: [Double]
+        let maCoefficients: [Double]
+        let seasonalArCoefficients: [Double]
+        let seasonalMaCoefficients: [Double]
+        let intercept: Double
+        let series: [Double]
+        let diffSeries: [Double]
+        let fittedValues: [Double]
+        let residuals: [Double]
+    }
+
+    internal init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "SARIMAModel")
+        guard state.p >= 0 else { throw ForecastError.invalidAROrder(state.p) }
+        guard state.d >= 0 else { throw ForecastError.invalidDifferencing(state.d) }
+        guard state.q >= 0 else { throw ForecastError.invalidMAOrder(state.q) }
+        guard state.P >= 0 else { throw ForecastError.invalidAROrder(state.P) }
+        guard state.D >= 0 else { throw ForecastError.invalidDifferencing(state.D) }
+        guard state.Q >= 0 else { throw ForecastError.invalidMAOrder(state.Q) }
+        guard state.s >= 1 else { throw ForecastError.invalidSeasonalPeriod(state.s) }
+        guard state.arCoefficients.count == state.p,
+              state.maCoefficients.count == state.q,
+              state.seasonalArCoefficients.count == state.P,
+              state.seasonalMaCoefficients.count == state.Q,
+              !state.series.isEmpty,
+              !state.diffSeries.isEmpty,
+              state.fittedValues.count == state.series.count,
+              state.residuals.count == state.diffSeries.count else {
+            throw ForecastError.invalidParameter("SARIMAModel persisted state has inconsistent dimensions.")
+        }
+        try ForecastValidation.ensureFinite(state.arCoefficients)
+        try ForecastValidation.ensureFinite(state.maCoefficients)
+        try ForecastValidation.ensureFinite(state.seasonalArCoefficients)
+        try ForecastValidation.ensureFinite(state.seasonalMaCoefficients)
+        try ForecastValidation.ensureFinite(state.intercept)
+        try ForecastValidation.ensureFinite(state.series)
+        try ForecastValidation.ensureFinite(state.diffSeries)
+        try ForecastValidation.ensureFinite(state.fittedValues)
+        try ForecastValidation.ensureFinite(state.residuals)
+
+        self.order = (state.p, state.d, state.q)
+        self.seasonalOrder = (state.P, state.D, state.Q, state.s)
+        self.arCoefficients = state.arCoefficients
+        self.maCoefficients = state.maCoefficients
+        self.seasonalArCoefficients = state.seasonalArCoefficients
+        self.seasonalMaCoefficients = state.seasonalMaCoefficients
+        self.intercept = state.intercept
+        self.series = state.series
+        self.diffSeries = state.diffSeries
+        self.fittedValues = state.fittedValues
+        self.residuals = state.residuals
+        self.isFitted = true
+    }
 
     /// Creates a new SARIMA model instance with specified non-seasonal and seasonal orders.
     ///
@@ -74,7 +138,7 @@ public actor SARIMAModel {
     /// - Parameter series: Array of historical numerical observations.
     /// - Throws: `ForecastError` if series contains NaNs/Infs, is empty, has insufficient length,
     ///   yields non-invertible moving-average polynomials, or produces non-finite residuals/fitted values.
-    public func fit(series: [Double]) throws {
+    public func fit(series: [Double]) async throws {
         resetFittedState()
         do {
             try performFit(series: series)
@@ -612,5 +676,54 @@ public actor SARIMAModel {
         }
 
         return current
+    }
+}
+
+extension SARIMAModel: Fittable, Persistable {
+    internal func persistedState() throws -> PersistedState {
+        guard isFitted else { throw ForecastError.notFitted }
+        return PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            p: order.p,
+            d: order.d,
+            q: order.q,
+            P: seasonalOrder.P,
+            D: seasonalOrder.D,
+            Q: seasonalOrder.Q,
+            s: seasonalOrder.s,
+            arCoefficients: arCoefficients,
+            maCoefficients: maCoefficients,
+            seasonalArCoefficients: seasonalArCoefficients,
+            seasonalMaCoefficients: seasonalMaCoefficients,
+            intercept: intercept,
+            series: series,
+            diffSeries: diffSeries,
+            fittedValues: fittedValues,
+            residuals: residuals
+        )
+    }
+
+    /// Fits the SARIMA model on a 1D time series (`Fittable` conformance).
+    /// - Parameter input: 1D temporal time-series observations array.
+    /// - Throws: `ForecastError` if validation or fitting fails.
+    public func fit(_ input: [Double]) async throws {
+        try await fit(series: input)
+    }
+
+    /// Saves the full fitted `SARIMAModel` state to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model is not fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        let state = try persistedState()
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `SARIMAModel` from `url` without retraining.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `SARIMAModel` ready for forecasting.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> SARIMAModel {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try SARIMAModel(persistedState: state)
     }
 }

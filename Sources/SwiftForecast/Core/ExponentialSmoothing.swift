@@ -1,8 +1,9 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 
 /// Represents smoothing method.
-public enum SmoothingMethod: Sendable {
+public enum SmoothingMethod: Sendable, Codable {
     case simple
     case double(beta: Double)
     case holtWinters(beta: Double, gamma: Double, period: Int, seasonal: DecompositionModel)
@@ -25,6 +26,59 @@ public actor ExponentialSmoothing {
     private var fitted: [Double] = []
     private var isFitted = false
     
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let method: SmoothingMethod
+        let alphaInput: Double?
+        let alpha: Double
+        let beta: Double
+        let gamma: Double
+        let series: [Double]
+        let level: [Double]
+        let trend: [Double]
+        let seasonal: [Double]
+        let fitted: [Double]
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "ExponentialSmoothing")
+        guard !state.series.isEmpty,
+              state.level.count == state.series.count,
+              state.trend.count == state.series.count,
+              state.fitted.count == state.series.count else {
+            throw ForecastError.invalidParameter("ExponentialSmoothing persisted state has inconsistent dimensions.")
+        }
+        if case let .holtWinters(_, _, period, _) = state.method {
+            guard period >= 2 else { throw ForecastError.invalidSeasonalPeriod(period) }
+            guard state.seasonal.count == state.series.count else {
+                throw ForecastError.invalidParameter("ExponentialSmoothing persisted seasonal components do not match series length.")
+            }
+        }
+        if let alphaInput = state.alphaInput {
+            try ForecastValidation.ensureFinite(alphaInput)
+        }
+        try ForecastValidation.ensureFinite(state.alpha)
+        try ForecastValidation.ensureFinite(state.beta)
+        try ForecastValidation.ensureFinite(state.gamma)
+        try ForecastValidation.ensureFinite(state.series)
+        try ForecastValidation.ensureFinite(state.level)
+        try ForecastValidation.ensureFinite(state.trend)
+        try ForecastValidation.ensureFinite(state.seasonal)
+        try ForecastValidation.ensureFinite(state.fitted)
+
+        self.method = state.method
+        self.alphaInput = state.alphaInput
+        self.alpha = state.alpha
+        self.beta = state.beta
+        self.gamma = state.gamma
+        self.series = state.series
+        self.level = state.level
+        self.trend = state.trend
+        self.seasonal = state.seasonal
+        self.fitted = state.fitted
+        self.isFitted = true
+    }
+
     /// Creates a new instance.
     /// - Parameters:
     ///   - method: The method.
@@ -429,5 +483,44 @@ public actor ExponentialSmoothing {
                 }
             }
         }
+    }
+}
+
+extension ExponentialSmoothing: Fittable, Persistable {
+    /// Fits the exponential smoothing model to a 1D time series (`Fittable` conformance).
+    /// - Parameter input: 1D temporal time-series observations array.
+    /// - Throws: `ForecastError` if validation or parameter optimization fails.
+    public func fit(_ input: [Double]) async throws {
+        try await fit(series: input)
+    }
+
+    /// Saves the full fitted `ExponentialSmoothing` state to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model has not been fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard isFitted else { throw ForecastError.notFitted }
+        let state = PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            method: method,
+            alphaInput: alphaInput,
+            alpha: alpha,
+            beta: beta,
+            gamma: gamma,
+            series: series,
+            level: level,
+            trend: trend,
+            seasonal: seasonal,
+            fitted: fitted
+        )
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `ExponentialSmoothing` model from `url` without retraining.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `ExponentialSmoothing` instance ready for forecasting.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> ExponentialSmoothing {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try ExponentialSmoothing(persistedState: state)
     }
 }

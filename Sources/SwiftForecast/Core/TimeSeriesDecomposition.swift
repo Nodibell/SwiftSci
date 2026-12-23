@@ -5,7 +5,7 @@ import SwiftStats
 // LAPACK functions and types are defined in LAPACK+Wrapper.swift
 
 /// Represents decomposition model.
-public enum DecompositionModel: Sendable {
+public enum DecompositionModel: Sendable, Codable {
     case additive
     case multiplicative
 }

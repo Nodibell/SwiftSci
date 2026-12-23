@@ -1,8 +1,9 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 
 /// Represents observable dictionary basis functions for Koopman Operator EDMD.
-public enum ObservableDictionary: Sendable {
+public enum ObservableDictionary: Sendable, Codable {
     /// Standard polynomial basis up to specified degree.
     case polynomial(degree: Int, includeCrossTerms: Bool = true)
     /// Radial Basis Functions with specified centers and scale gamma.
@@ -198,6 +199,51 @@ public actor KoopmanOperator {
     private var stateDimension: Int = 0
     private var observableDimension: Int = 0
     private var isFitted: Bool = false
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let dictionary: ObservableDictionary
+        let regularization: Double
+        let embeddingLags: Int
+        let fittedKoopmanMatrix: [[Double]]
+        let fittedReconstructionMatrix: [[Double]]
+        let lastFittedState: [Double]
+        let stateDimension: Int
+        let observableDimension: Int
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "KoopmanOperator")
+        try state.dictionary.validate()
+        guard state.regularization.isFinite, state.regularization >= 0.0,
+              state.embeddingLags >= 1,
+              state.stateDimension > 0,
+              state.observableDimension > 0,
+              state.lastFittedState.count == state.stateDimension,
+              state.fittedKoopmanMatrix.count == state.observableDimension,
+              state.fittedKoopmanMatrix.allSatisfy({ $0.count == state.observableDimension }),
+              state.fittedReconstructionMatrix.count == state.stateDimension,
+              state.fittedReconstructionMatrix.allSatisfy({ $0.count == state.observableDimension }) else {
+            throw ForecastError.invalidParameter("KoopmanOperator persisted state has inconsistent dimensions or parameters.")
+        }
+        try ForecastValidation.ensureFinite(state.lastFittedState)
+        for row in state.fittedKoopmanMatrix {
+            try ForecastValidation.ensureFinite(row)
+        }
+        for row in state.fittedReconstructionMatrix {
+            try ForecastValidation.ensureFinite(row)
+        }
+
+        self.dictionary = state.dictionary
+        self.regularization = state.regularization
+        self.embeddingLags = state.embeddingLags
+        self.fittedKoopmanMatrix = state.fittedKoopmanMatrix
+        self.fittedReconstructionMatrix = state.fittedReconstructionMatrix
+        self.lastFittedState = state.lastFittedState
+        self.stateDimension = state.stateDimension
+        self.observableDimension = state.observableDimension
+        self.isFitted = true
+    }
 
     /// Creates a new KoopmanOperator instance.
     /// - Parameters:
@@ -546,5 +592,47 @@ public actor KoopmanOperator {
             }
         }
         return X
+    }
+}
+
+extension KoopmanOperator: Fittable, Persistable {
+    /// Fits the Koopman Operator on a 1D scalar time series (`Fittable` conformance).
+    /// - Parameter input: Array of 1D time-series values.
+    /// - Throws: `ForecastError` if validation or EDMD solve fails.
+    public func fit(_ input: [Double]) async throws {
+        try await fit(series: input)
+    }
+
+    /// Saves the full fitted `KoopmanOperator` matrices and state to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model has not been fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard isFitted,
+              let fittedKoopmanMatrix,
+              let fittedReconstructionMatrix,
+              let lastFittedState else {
+            throw ForecastError.notFitted
+        }
+        let state = PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            dictionary: dictionary,
+            regularization: regularization,
+            embeddingLags: embeddingLags,
+            fittedKoopmanMatrix: fittedKoopmanMatrix,
+            fittedReconstructionMatrix: fittedReconstructionMatrix,
+            lastFittedState: lastFittedState,
+            stateDimension: stateDimension,
+            observableDimension: observableDimension
+        )
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `KoopmanOperator` from `url` without retraining.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `KoopmanOperator` ready to predict or compute eigenvalues.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> KoopmanOperator {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try KoopmanOperator(persistedState: state)
     }
 }

@@ -10,6 +10,9 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Breaking
 
+- **`SwiftForecast` unified `async throws` `fit` and stateful `KalmanFilter.filter(observations:)` (`A-040`, Phase 3.4, Sub-PR 2/2)**:
+  - `ARIMAModel.fit(series:exog:)`, `SARIMAModel.fit(series:)`, and `GARCHModel.fit(series:)` are now explicitly `async throws` to match `AutoARIMA`, `ETSModel`, `ExponentialSmoothing`, `KoopmanOperator`, and `PiecewiseTrendDecomposition`.
+  - `KalmanFilter.filter(observations:)` advances from the filter's current running state (`x`, `P`) across calls and `save(to:)` / `load(from:)` restarts instead of resetting to `(x0, P0)` on every call (call `setInitialState(mean:covariance:)` to reset; `smooth(observations:)` continues to run from `x0`, `P0`).
 - **Extensible option structs (`A-002`, Phase 3.3, Sub-PR 3/3)**: converted seven option-like `enum` types that are expected to grow into `struct`s with static members so new options can be added in 4.x minor releases without breaking client `switch` statements (exhaustive `switch` statements over these types now require `default:`):
   - `AutoMLStrategy` and `AutoMLTaskType` (`SwiftOptimize`): `struct: Sendable, Equatable, Hashable, CustomStringConvertible` with `rawValue: String`, `description`, and static members (`.modelSelection`; `.auto`, `.classification`, `.regression`).
   - `GBDTLoss` (`SwiftML`): `struct: Sendable, Equatable, Hashable, Codable` with `alpha: Double?`, `.squaredError`, `.absoluteError`, and `.quantile(alpha:)`. Encodes `{"kind": ..., "alpha": ...}` and decodes both that format and legacy 3.x synthesized enum JSON (`{"squaredError":{}}`, `{"absoluteError":{}}`, `{"quantile":{"alpha":...}}`).
@@ -43,6 +46,11 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Added
 
+- **Forecast & Cluster lifecycle and full-state persistence (`A-040`, Phase 3.4, Sub-PR 2/2)**:
+  - Conformed `ARIMAModel`, `SARIMAModel`, `AutoARIMA`, `ETSModel`, `ExponentialSmoothing`, `GARCHModel`, `KoopmanOperator`, and `PiecewiseTrendDecomposition` (`SwiftForecast`) to `Fittable` (`FitInput == [Double]`), and conformed all nine `SwiftForecast` models (the eight `Fittable` models plus `KalmanFilter`) to `Persistable` using `SecurityScopedFileAccess` and versioned JSON state (`formatVersion = 1`).
+  - Conformed `KalmanState` to `Codable` and `Equatable`, and conformed `ARIMAEstimationMethod`, `AutoARIMAOrder`, `ETSModel.ErrorType`, `ETSModel.TrendType`, `ETSModel.SeasonalType`, `SmoothingMethod`, `DecompositionModel`, `ObservableDictionary`, and `GrowthType` to `Codable`.
+  - Conformed `PCA.Parameters` to `Codable` and `Equatable` (`SVDSolver: Codable`), conformed `KMeans`, `DBSCAN`, `PCA`, and `TSNE` (`SwiftCluster`, adding `TSNE.fit(_:)`) to `Fittable` (`FitInput == [[Double]]`) and `Persistable`, and conformed `IsolationForest` to `Persistable`. `KMeans.save(to:)` extracts portable CPU `[[Double]]` centroids from `MLXArray` when fitted on GPU.
+  - Added `Tests/SwiftForecastTests/ForecastLifecycleTests.swift` (including the 4.1 `KalmanFilter` restart-continuity acceptance test) and `Tests/SwiftClusterTests/ClusterLifecycleTests.swift`.
 - **One model lifecycle core (`A-040`, Phase 3.4, Sub-PR 1/2)**:
   - Added `Fittable` (`associatedtype FitInput`, `mutating func fit(_ input: FitInput) async throws`) and `Persistable` (`func save(to url: URL) async throws`, `static func load(from url: URL) async throws -> Self`) in `SwiftDataFrame` (`ModelLifecycle.swift`), with design note `Documentation/Design/4.0-ModelLifecycle.md`.
   - Refined `ClassifierEstimator` and `RegressorEstimator` (`SwiftML`) to inherit `Fittable where FitInput == PreparedSupervisedBatch`, and added `Sendable` conformance to `CoreMLExportable`.

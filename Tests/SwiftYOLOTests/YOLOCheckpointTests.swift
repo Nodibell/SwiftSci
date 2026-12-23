@@ -80,6 +80,30 @@ struct YOLOCheckpointTests {
         await #expect(throws: VisionError.self) { _ = try await YOLODetector.load(contentsOf: file) }
     }
 
+    private func roundTripPersistable<M: Persistable>(_ model: M, ext: String = "safetensors") async throws -> M {
+        let file = temporaryFile("persistable.\(ext)")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await model.save(to: file)
+        return try await M.load(from: file)
+    }
+
+    @Test("YOLODetector and YOLOClassifier conform to Persistable")
+    func persistableConformanceRoundTrip() async throws {
+        MLXRandom.seed(33)
+        let detector = YOLODetector(scale: .detection(.n), classLabels: ["car", "truck"], imageSize: 64)
+        let reopenedDetector = try await roundTripPersistable(detector)
+        #expect(reopenedDetector.scale == .detection(.n))
+        #expect(await reopenedDetector.classLabels == ["car", "truck"])
+        #expect(await reopenedDetector.imageSize == 64)
+
+        let classifier = YOLOClassifier(scale: .classification(.n), classLabels: ["a", "b"], imageSize: 64)
+        let image = ImageDataset(width: 64, height: 64, channels: 3, data: [Double](repeating: 0.5, count: 64 * 64 * 3))
+        let expectedProbs = try await classifier.probabilities(image: image)
+        let reopenedClassifier = try await roundTripPersistable(classifier)
+        let actualProbs = try await reopenedClassifier.probabilities(image: image)
+        #expect(zip(expectedProbs, actualProbs).allSatisfy { abs($0 - $1) < 1e-6 })
+    }
+
     @Test("Converted Ultralytics SafeTensors and classifier ONNX exports describe and reopen correctly")
     func ultralyticsAndONNXClassifier() async throws {
         MLXRandom.seed(21)

@@ -167,7 +167,7 @@ public struct GradientBoostedTreesModelState: Codable, Sendable {
 
 // MARK: - Model Persistence Extensions
 
-extension LinearRegression {
+extension LinearRegression: Persistable {
     /// Saves trained Linear Regression model parameters to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if model is not fitted, or I/O encoding errors.
@@ -192,9 +192,17 @@ extension LinearRegression {
         let state = try JSONDecoder().decode(LinearRegressionModelState.self, from: data)
         return LinearRegression(weights: state.weights, bias: state.bias, device: device)
     }
+
+    /// Loads a trained Linear Regression model from a JSON file URL using automatic device selection.
+    /// - Parameter url: Source file `URL`.
+    /// - Throws: I/O or decoding errors if the file is invalid.
+    /// - Returns: A restored ``LinearRegression`` model instance.
+    public static func load(from url: URL) async throws -> LinearRegression {
+        try load(from: url, device: .auto)
+    }
 }
 
-extension LogisticRegression {
+extension LogisticRegression: Persistable {
     /// Saves trained Logistic Regression model parameters to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if model is not fitted, or I/O encoding errors.
@@ -219,9 +227,17 @@ extension LogisticRegression {
         let state = try JSONDecoder().decode(LogisticRegressionModelState.self, from: data)
         return LogisticRegression(weights: state.weights, bias: state.bias, device: device)
     }
+
+    /// Loads a trained Logistic Regression model from a JSON file URL using automatic device selection.
+    /// - Parameter url: Source file `URL`.
+    /// - Throws: I/O or decoding errors if the file is invalid.
+    /// - Returns: A restored ``LogisticRegression`` model instance.
+    public static func load(from url: URL) async throws -> LogisticRegression {
+        try load(from: url, device: .auto)
+    }
 }
 
-extension DecisionTreeClassifier {
+extension DecisionTreeClassifier: Persistable {
     /// Saves trained Decision Tree Classifier parameters and tree structure to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     public func save(to url: URL) async throws {
@@ -248,7 +264,7 @@ extension DecisionTreeClassifier {
     }
 }
 
-extension DecisionTreeRegressor {
+extension DecisionTreeRegressor: Persistable {
     /// Saves trained Decision Tree Regressor parameters and tree structure to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     public func save(to url: URL) async throws {
@@ -272,7 +288,7 @@ extension DecisionTreeRegressor {
     }
 }
 
-extension RandomForestClassifier {
+extension RandomForestClassifier: Persistable {
     /// Saves trained Random Forest Classifier parameters and tree ensemble to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     public func save(to url: URL) async throws {
@@ -305,7 +321,7 @@ extension RandomForestClassifier {
     }
 }
 
-extension RandomForestRegressor {
+extension RandomForestRegressor: Persistable {
     /// Saves trained Random Forest Regressor parameters and tree ensemble to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     public func save(to url: URL) async throws {
@@ -333,7 +349,7 @@ extension RandomForestRegressor {
     }
 }
 
-extension GradientBoostedTreesRegressor {
+extension GradientBoostedTreesRegressor: Persistable {
     /// Saves trained Gradient Boosted Decision Trees parameters, base offset, and tree ensemble to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model has not been fitted, or I/O encoding errors.
@@ -526,7 +542,7 @@ func mlpValidateRestoredLayers(_ layers: [LayerWeights], hiddenLayerSizes: [Int]
     }
 }
 
-extension MLPClassifier {
+extension MLPClassifier: Persistable {
     /// Saves the fitted classifier as JSON (``MLPClassifierModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
@@ -544,7 +560,7 @@ extension MLPClassifier {
     }
 }
 
-extension MLPRegressor {
+extension MLPRegressor: Persistable {
     /// Saves the fitted regressor as JSON (``MLPRegressorModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
@@ -562,7 +578,7 @@ extension MLPRegressor {
     }
 }
 
-extension OneVsRestClassifier {
+extension OneVsRestClassifier: Persistable {
     /// Saves the fitted classifier as JSON (``OneVsRestModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.

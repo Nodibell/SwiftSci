@@ -25,7 +25,7 @@ public struct ComplementNaiveBayesModelState: Codable, Sendable, Equatable {
 }
 
 /// Complement Naive Bayes classifier designed for imbalanced text datasets, conforming to `ClassifierEstimator`.
-public actor ComplementNaiveBayesClassifier: ClassifierEstimator {
+public actor ComplementNaiveBayesClassifier: ClassifierEstimator, Persistable {
     /// Additive Laplace smoothing hyperparameter.
     public let alpha: Double
 

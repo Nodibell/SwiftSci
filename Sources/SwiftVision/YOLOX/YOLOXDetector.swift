@@ -66,6 +66,7 @@ public let yoloxCOCOClassNames: [String] = [
 
 #if canImport(MLX)
 import MLX
+import SwiftDataFrame
 import SwiftSafeTensors
 
 /// Object detection with YOLOX: letterboxing, the network, thresholds and NMS.
@@ -81,7 +82,7 @@ import SwiftSafeTensors
 ///
 /// Inference runs one call at a time; concurrent calls wait for each other.
 // SAFETY: Mutable model inference is serialized by lock (NSLock); all other stored properties are immutable.
-public final class YOLOXDetector: @unchecked Sendable {
+public final class YOLOXDetector: Persistable, @unchecked Sendable {
     /// The network.
     public let model: YOLOXModel
     /// Class names, indexed like the network's class outputs.
@@ -259,6 +260,89 @@ public final class YOLOXDetector: @unchecked Sendable {
             }
         }
         return result
+    }
+
+    // MARK: - Persistence
+
+    private struct DetectorMetadata: Codable {
+        let depth: Double
+        let width: Double
+        let depthwise: Bool
+        let numClasses: Int
+        let classNames: [String]
+        let inputWidth: Int
+        let inputHeight: Int
+        let confidenceThreshold: Double
+        let iouThreshold: Double
+        let classAgnosticNMS: Bool
+    }
+
+    private static let metadataKey = "swiftsci_yolox_detector"
+
+    /// Saves the detector weights and configuration (architecture multipliers, class names, input dimensions, and thresholds)
+    /// as a SafeTensors file using security-scoped file access.
+    ///
+    /// - Parameter url: Destination `.safetensors` file URL.
+    /// - Throws: Encoding or I/O errors if writing fails.
+    public func save(to url: URL) async throws {
+        let payload = DetectorMetadata(
+            depth: model.configuration.depth,
+            width: model.configuration.width,
+            depthwise: model.configuration.depthwise,
+            numClasses: model.configuration.numClasses,
+            classNames: classNames,
+            inputWidth: inputWidth,
+            inputHeight: inputHeight,
+            confidenceThreshold: confidenceThreshold,
+            iouThreshold: iouThreshold,
+            classAgnosticNMS: classAgnosticNMS
+        )
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let json = String(decoding: try encoder.encode(payload), as: UTF8.self)
+        let file = try lock.withLock {
+            try model.makeWeightsFile(metadata: [
+                "format": "pt",
+                "producer": "SwiftSci YOLOXDetector",
+                Self.metadataKey: json,
+            ])
+        }
+        try file.write(to: url)
+    }
+
+    /// Loads a detector saved by ``save(to:)`` from a SafeTensors file.
+    ///
+    /// For raw official YOLOX weight files that do not embed detector configuration metadata, use
+    /// ``init(size:weightsURL:classNames:inputSize:confidenceThreshold:iouThreshold:)``.
+    ///
+    /// - Parameter url: Source `.safetensors` file URL.
+    /// - Returns: A restored ``YOLOXDetector`` reproducing identical detections.
+    /// - Throws: `VisionError.invalidInput` if detector metadata is missing or invalid, ``YOLOXError`` if weights fail
+    ///   validation, or file I/O errors.
+    public static func load(from url: URL) async throws -> YOLOXDetector {
+        let file = try SafeTensorsFile(contentsOf: url)
+        guard let json = file.metadata[metadataKey], let data = json.data(using: .utf8) else {
+            throw VisionError.invalidInput(
+                "YOLOXDetector.load(from:) requires detector metadata; use YOLOXDetector(size:weightsURL:) for raw weights.")
+        }
+        let meta: DetectorMetadata
+        do {
+            meta = try JSONDecoder().decode(DetectorMetadata.self, from: data)
+        } catch {
+            throw VisionError.invalidInput("YOLOXDetector: invalid detector metadata (\(error.localizedDescription)).")
+        }
+        let model = YOLOXModel(configuration: YOLOXConfiguration(
+            depth: meta.depth, width: meta.width, depthwise: meta.depthwise, numClasses: meta.numClasses))
+        try model.loadWeights(file)
+        return try YOLOXDetector(
+            model: model,
+            classNames: meta.classNames,
+            inputWidth: meta.inputWidth,
+            inputHeight: meta.inputHeight,
+            confidenceThreshold: meta.confidenceThreshold,
+            iouThreshold: meta.iouThreshold,
+            classAgnosticNMS: meta.classAgnosticNMS
+        )
     }
 }
 #endif

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 import SwiftML
 
 // MARK: - Task Type
@@ -125,7 +126,7 @@ public struct AutoMLCandidateFailure: Sendable, Equatable {
 }
 
 /// A trained model instance returned by AutoML after refitting on the full training dataset.
-public enum AutoMLFittedModel: Sendable {
+public enum AutoMLFittedModel: Persistable {
     /// Fitted classification model conforming to `ClassifierEstimator`.
     case classifier(any ClassifierEstimator)
     /// Fitted regression model conforming to `RegressorEstimator`.
@@ -139,6 +140,41 @@ public enum AutoMLFittedModel: Sendable {
             return labels.map(Double.init)
         case .regressor(let r):
             return try await r.predict(features: features)
+        }
+    }
+
+    /// Saves the refitted AutoML model as JSON (``EstimatorModelState``) using security-scoped file access.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `SwiftMLError.notFitted` or `SwiftMLError.unsupportedOperation` if the underlying estimator cannot be serialized, or encoding/I/O errors.
+    public func save(to url: URL) async throws {
+        let state: EstimatorModelState
+        switch self {
+        case .classifier(let classifier):
+            state = try await EstimatorModelState(classifier: classifier)
+        case .regressor(let regressor):
+            state = try await EstimatorModelState(regressor: regressor)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(state)
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
+    }
+
+    /// Loads a refitted AutoML model saved with ``save(to:)``; it predicts without retraining.
+    /// - Parameter url: Source file URL.
+    /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` if the saved state is malformed.
+    /// - Returns: A restored ``AutoMLFittedModel`` (`.classifier` or `.regressor`).
+    public static func load(from url: URL) async throws -> AutoMLFittedModel {
+        let data = try SecurityScopedFileAccess.readData(from: url)
+        let state = try JSONDecoder().decode(EstimatorModelState.self, from: data)
+        switch state {
+        case .logisticRegression, .decisionTreeClassifier, .randomForestClassifier,
+             .mlpClassifier, .oneVsRest, .linearSVC,
+             .histGradientBoostingClassifier, .calibratedClassifier:
+            return .classifier(try state.makeClassifier())
+        case .linearRegression, .decisionTreeRegressor, .randomForestRegressor,
+             .gradientBoostedTreesRegressor, .mlpRegressor, .histGradientBoostingRegressor:
+            return .regressor(try state.makeRegressor())
         }
     }
 }

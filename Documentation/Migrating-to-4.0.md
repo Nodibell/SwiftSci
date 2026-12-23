@@ -142,6 +142,24 @@ All public `URL`-based file and directory readers and writers across `SwiftDataF
 
 Callers passing URLs from SwiftUI `.fileImporter` / `.fileExporter`, `UIDocumentPickerViewController`, `NSOpenPanel`, or security-scoped bookmarks no longer need manual `startAccessingSecurityScopedResource()` boilerplate around SwiftSci I/O calls. For file writes (including creating new files inside a security-scoped folder), SwiftSci requests access on the target URL first and falls back to its parent directory when needed. Non-security-scoped and temporary file URLs behave identically to 3.x.
 
+## One model lifecycle (`A-040`, Phase 3.4, Sub-PR 1/2)
+
+`SwiftDataFrame` defines two shared lifecycle protocols (re-exported by `SwiftPreprocessing`, `SwiftML`, `SwiftForecast`, and `SwiftCluster`):
+
+- `Fittable: Sendable` with `associatedtype FitInput` and `mutating func fit(_ input: FitInput) async throws`. `ClassifierEstimator` and `RegressorEstimator` now refine `Fittable` where `FitInput == PreparedSupervisedBatch`.
+- `Persistable: Sendable` with `func save(to url: URL) async throws` and `static func load(from url: URL) async throws -> Self` (using `SecurityScopedFileAccess` internally).
+- `CoreMLExportable` (`SwiftML`) now refines `Sendable`.
+
+Conforming types in Sub-PR 1/2:
+- `SwiftML`: `LinearRegression`, `LogisticRegression` (adds an `async throws` `load(from:)` overload delegating to `.auto` alongside `load(from:device:)`), `LinearSVC`, `DecisionTreeClassifier`, `DecisionTreeRegressor`, `RandomForestClassifier`, `RandomForestRegressor`, `GradientBoostedTreesRegressor`, `HistGradientBoostingClassifier`, `HistGradientBoostingRegressor`, `MLPClassifier`, `MLPRegressor`, `OneVsRestClassifier`, and `CalibratedClassifier`.
+- `SwiftNLP`: `NaiveBayesClassifier` and `ComplementNaiveBayesClassifier`.
+- `SwiftWorkflow`: `ClassificationPipeline`, `RegressionPipeline`, and `PCAClassificationWorkflow`.
+- `SwiftOptimize`: `AutoMLFittedModel` gains `save(to:)` and `load(from:)` using `EstimatorModelState` JSON.
+- `SwiftYOLO` (`#if canImport(MLX)`): `YOLODetector` and `YOLOClassifier` conform to `Persistable` (`save(to:)` delegates to `saveWeights(to:)`; `load(from:)` delegates to `load(contentsOf:)`, while keeping the existing methods working).
+- `SwiftVision` (`#if canImport(MLX)`): `YOLOXDetector` conforms to `Persistable`, embedding detector configuration metadata in SafeTensors files written by `save(to:)` so `load(from:)` restores configuration and weights without breaking official weight compatibility.
+
+See [4.0-ModelLifecycle.md](Design/4.0-ModelLifecycle.md) for the full design note. Sub-PR 2/2 will adopt `Fittable` and `Persistable` across `SwiftForecast` and `SwiftCluster`.
+
 ## Still to come
 
-Later 4.0 pull requests add their entries here: one model lifecycle. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.
+Later 4.0 pull requests add their entries here: one model lifecycle for `SwiftForecast` and `SwiftCluster` (Sub-PR 2/2). [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.

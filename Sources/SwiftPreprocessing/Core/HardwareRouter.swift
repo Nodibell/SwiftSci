@@ -19,11 +19,22 @@ public actor HardwareRouter {
         self.conditionsProvider = conditionsProvider
     }
 
+    /// Conservative minimum available process memory (512 MiB) required before `.auto` routes work to the GPU.
+    ///
+    /// When ``ComputeConditions/availableMemory`` is reported (iOS and visionOS) and falls below this threshold,
+    /// `.auto` falls back to `.cpu` to avoid jetsam termination from Metal/MLX buffer allocations.
+    public static let minimumAvailableMemoryForGPU: Int = 512 * 1024 * 1024
+
     /// The device conditions now: thermal state, Low Power Mode and, on iOS and visionOS,
-    /// the memory the process can still allocate. Routing does not depend on them yet.
+    /// the memory the process can still allocate.
+    ///
+    /// Automatic (`.auto`) routing consults these conditions and falls back to `.cpu` when the device is
+    /// constrained (thermal state `.serious` or `.critical`, or Low Power Mode enabled) or when reported
+    /// available memory is below ``minimumAvailableMemoryForGPU``. Explicit `.cpu`, `.gpu`, and `.ane`
+    /// requests are always honored.
     public nonisolated var conditions: ComputeConditions { conditionsProvider() }
 
-    /// Resolves `.auto` into a concrete device using algorithm-specific heuristics.
+    /// Resolves `.auto` into a concrete device using algorithm-specific heuristics and live ``ComputeConditions``.
     ///
     /// Each rule compares the input's cells (`sampleCount × featureCount`) with ``Thresholds/current``, measured where
     /// the GPU starts to win on an M4 Pro Mac (macOS) and an iPhone 15 Pro (iOS, visionOS), with 32 and 128 features
@@ -31,6 +42,10 @@ public actor HardwareRouter {
     /// and other algorithms always run on the CPU. The thresholds depend on the hardware, matrix shape and dtype; select
     /// a device explicitly when a workflow needs a particular one.
     /// Non-positive dimensions resolve to `.cpu`; overflowing `n*p` is treated as very large without trapping.
+    ///
+    /// Under pressure — thermal state `.serious` or `.critical`, Low Power Mode enabled, or reported
+    /// ``ComputeConditions/availableMemory`` below ``minimumAvailableMemoryForGPU`` — `.auto` dynamically routes to
+    /// `.cpu` instead of `.gpu`. Explicit `.cpu`, `.gpu`, and `.ane` requests bypass these pressure guards.
     ///
     /// When the result is `.gpu` and the system reports available memory (iOS, visionOS), the MLX buffer
     /// cache limit is lowered to ``ComputeConditions/recommendedBufferCacheLimit`` if it is higher, so cached
@@ -52,9 +67,15 @@ public actor HardwareRouter {
         // the iOS simulator: MLX builds there but cannot create its Metal device and aborts on first use.
         return .cpu
         #else
-        let device = autoRoute(for: algorithm, sampleCount: sampleCount, featureCount: featureCount,
-                               requestedDevice: requestedDevice)
-        if device == .gpu, let limit = conditions.bufferCacheLimit(lowering: Memory.cacheLimit) {
+        let currentConditions = conditions
+        let device = autoRoute(
+            for: algorithm,
+            sampleCount: sampleCount,
+            featureCount: featureCount,
+            requestedDevice: requestedDevice,
+            conditions: currentConditions
+        )
+        if device == .gpu, let limit = currentConditions.bufferCacheLimit(lowering: Memory.cacheLimit) {
             Memory.cacheLimit = limit
         }
         return device
@@ -95,12 +116,22 @@ public actor HardwareRouter {
         for algorithm: String,
         sampleCount: Int,
         featureCount: Int,
-        requestedDevice: ExecutionDevice
+        requestedDevice: ExecutionDevice,
+        conditions: ComputeConditions
     ) -> ExecutionDevice {
         guard requestedDevice == .auto else {
             // Direct MLX training uses GPU; deployed ANE execution is handled via CoreMLExporter.
             if requestedDevice == .ane { return .gpu }
             return requestedDevice
+        }
+
+        // Under thermal throttling, Low Power Mode, or low available memory, keep `.auto` work on the CPU.
+        if conditions.isConstrained {
+            return .cpu
+        }
+        if let availableMemory = conditions.availableMemory,
+           availableMemory < Self.minimumAvailableMemoryForGPU {
+            return .cpu
         }
 
         // Contract for `.auto`: non-positive dimensions describe no work and resolve to `.cpu`.

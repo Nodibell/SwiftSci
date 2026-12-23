@@ -29,10 +29,6 @@ public struct AutoMLTaskType: Sendable, Equatable, Hashable, CustomStringConvert
 // MARK: - Strategy
 
 /// AutoML search strategy.
-///
-/// Only strategies that are fully implemented are exposed. Hyperparameter search
-/// (grid / random over a typed search space) is intentionally not offered yet;
-/// use ``GridSearchCV`` or ``RandomizedSearchCV`` for tuning a single estimator.
 public struct AutoMLStrategy: Sendable, Equatable, Hashable, CustomStringConvertible {
     /// Stable string identifier for the AutoML strategy.
     public let rawValue: String
@@ -47,6 +43,12 @@ public struct AutoMLStrategy: Sendable, Equatable, Hashable, CustomStringConvert
     /// Evaluates a fixed set of baseline architectures with default hyperparameters:
     /// Logistic/Linear Regression, Decision Tree, Random Forest and MLP.
     public static let modelSelection = AutoMLStrategy(rawValue: "modelSelection")
+
+    /// Evaluates deterministic hyperparameter grids over ``ParameterSpace`` across candidate model families.
+    public static let gridSearch = AutoMLStrategy(rawValue: "gridSearch")
+
+    /// Evaluates deterministic seeded random hyperparameter samples over ``ParameterSpace`` across candidate model families.
+    public static let randomSearch = AutoMLStrategy(rawValue: "randomSearch")
 }
 
 // MARK: - Errors
@@ -258,6 +260,14 @@ public actor AutoML {
     public private(set) var nFolds: Int
     /// Seed for fold shuffling and stochastic estimators.
     public private(set) var seed: Int
+    /// Search budget controlling trial limits, duration caps, and bounded concurrency for search strategies.
+    public private(set) var budget: SearchBudget
+    /// Number of random parameter samples per model family when `strategy == .randomSearch`.
+    public private(set) var searchIterations: Int
+    /// 64-bit seed used by ``ParameterSpace/samplePoints(count:seed:)`` for `.randomSearch`.
+    public private(set) var searchSeed: UInt64
+    /// Termination reason recorded by `.gridSearch` or `.randomSearch` during the latest `fit` call.
+    public private(set) var searchTerminationReason: SearchTerminationReason?
 
     /// Task type resolved during the last `fit` call.
     public private(set) var resolvedTaskType: AutoMLTaskType?
@@ -281,18 +291,53 @@ public actor AutoML {
     ///   - taskType: Problem domain (default: `.auto`).
     ///   - nFolds: Number of cross-validation folds, at least 2 (default: 3).
     ///   - seed: Random seed (default: 42).
+    ///   - budget: Search budget for `.gridSearch` and `.randomSearch` strategies (default: `SearchBudget()`).
+    ///   - searchIterations: Random samples per model family for `.randomSearch` (default: 8).
     public init(
         timeBudgetSeconds: Double = 60.0,
         strategy: AutoMLStrategy = .modelSelection,
         taskType: AutoMLTaskType = .auto,
         nFolds: Int = 3,
-        seed: Int = 42
+        seed: Int = 42,
+        budget: SearchBudget = SearchBudget(),
+        searchIterations: Int = 8
     ) {
         self.timeBudgetSeconds = timeBudgetSeconds
         self.strategy = strategy
         self.taskType = taskType
         self.nFolds = nFolds
         self.seed = seed
+        self.searchSeed = UInt64(bitPattern: Int64(seed))
+        self.budget = budget
+        self.searchIterations = searchIterations
+    }
+
+    /// Creates a new AutoML controller with an explicit 64-bit search seed.
+    /// - Parameters:
+    ///   - timeBudgetSeconds: Soft time budget in seconds (default: 60).
+    ///   - strategy: Search strategy (default: `.modelSelection`).
+    ///   - taskType: Problem domain (default: `.auto`).
+    ///   - nFolds: Number of cross-validation folds, at least 2 (default: 3).
+    ///   - budget: Search budget for `.gridSearch` and `.randomSearch` strategies (default: `SearchBudget()`).
+    ///   - searchIterations: Random samples per model family for `.randomSearch` (default: 8).
+    ///   - seed: 64-bit random seed for deterministic fold shuffling and hyperparameter sampling.
+    public init(
+        timeBudgetSeconds: Double = 60.0,
+        strategy: AutoMLStrategy = .modelSelection,
+        taskType: AutoMLTaskType = .auto,
+        nFolds: Int = 3,
+        budget: SearchBudget = SearchBudget(),
+        searchIterations: Int = 8,
+        seed: UInt64
+    ) {
+        self.timeBudgetSeconds = timeBudgetSeconds
+        self.strategy = strategy
+        self.taskType = taskType
+        self.nFolds = nFolds
+        self.seed = Int(truncatingIfNeeded: seed)
+        self.searchSeed = seed
+        self.budget = budget
+        self.searchIterations = searchIterations
     }
 
     /// Runs model selection with cross-validation.
@@ -305,6 +350,12 @@ public actor AutoML {
     public func fit(features: [[Double]], targets: [Double]) async throws -> EvaluationReport {
         guard nFolds >= 2 else {
             throw AutoMLError.invalidInput("nFolds must be at least 2, got \(nFolds)")
+        }
+        if strategy == .randomSearch, searchIterations <= 0 {
+            throw AutoMLError.invalidInput("searchIterations must be at least 1, got \(searchIterations)")
+        }
+        if let maxTrials = budget.maxTrials, maxTrials <= 0 {
+            throw AutoMLError.invalidInput("budget.maxTrials must be at least 1, got \(maxTrials)")
         }
         guard !features.isEmpty, !targets.isEmpty else {
             throw AutoMLError.invalidInput("features and targets must not be empty")
@@ -325,6 +376,7 @@ public actor AutoML {
         bestScore = nil
         bestCandidateSpec = nil
         fittedBestModel = nil
+        searchTerminationReason = nil
 
         // 1. Task type
         let isClassification = try resolveTaskType(targets: targets)
@@ -369,10 +421,9 @@ public actor AutoML {
         }
 
         // 3. Evaluate candidates
-        let candidates = Self.baselineCandidates(isClassification: isClassification, seed: seed)
         let metricName = isClassification ? "macroF1" : "r2"
 
-        struct Evaluated {
+        struct Evaluated: Sendable {
             let entry: AutoMLLeaderboardEntry
             let candidate: CandidateSpec
             let order: Int
@@ -382,62 +433,143 @@ public actor AutoML {
         var evaluated: [Evaluated] = []
         var failures: [AutoMLCandidateFailure] = []
 
-        candidateLoop: for (order, candidate) in candidates.enumerated() {
-            try Task.checkCancellation()
-            let hasResult = !evaluated.isEmpty
-            if hasResult && Date() >= deadline { break }
+        if strategy == .gridSearch || strategy == .randomSearch {
+            let candidates = try Self.searchCandidates(
+                strategy: strategy,
+                isClassification: isClassification,
+                searchIterations: searchIterations,
+                searchSeed: searchSeed,
+                estimatorSeed: seed
+            )
+            var effectiveBudget = budget
+            let timeBudgetDuration = Duration.seconds(max(0.0, timeBudgetSeconds))
+            if let explicitDuration = effectiveBudget.maxDuration {
+                effectiveBudget.maxDuration = min(explicitDuration, timeBudgetDuration)
+            } else {
+                effectiveBudget.maxDuration = timeBudgetDuration
+            }
 
-            let candStart = Date()
-            var foldScores: [Double] = []
-            var pooledTrue: [Double] = []
-            var pooledPred: [Double] = []
+            let cappedCount = effectiveBudget.maxTrials.map { min($0, candidates.count) } ?? candidates.count
 
-            for fold in folds {
-                try Task.checkCancellation()
-                if hasResult && Date() >= deadline { break candidateLoop }
+            enum CandidateOutcome: Sendable {
+                case succeeded(CandidateSpec, [Double], [Double])
+                case failed(name: String, reason: String)
+            }
+
+            let summary = try await HyperparameterSearch.executeTrials(
+                trialCount: cappedCount,
+                totalRequested: candidates.count,
+                budget: effectiveBudget
+            ) { index in
+                let candidate = candidates[index]
+                var foldScores: [Double] = []
+                var pooledTrue: [Double] = []
+                var pooledPred: [Double] = []
+                foldScores.reserveCapacity(folds.count)
 
                 do {
-                    let preds = try await candidate.fitPredict(fold.trainFeatures, fold.trainTargets, fold.valFeatures)
-                    guard preds.count == fold.valTargets.count else {
-                        throw AutoMLError.invalidInput("predicted \(preds.count) values for \(fold.valTargets.count) validation samples")
+                    for fold in folds {
+                        try Task.checkCancellation()
+                        let preds = try await candidate.fitPredict(fold.trainFeatures, fold.trainTargets, fold.valFeatures)
+                        guard preds.count == fold.valTargets.count else {
+                            throw AutoMLError.invalidInput("predicted \(preds.count) values for \(fold.valTargets.count) validation samples")
+                        }
+                        let score = try Self.scoreFold(
+                            isClassification: isClassification,
+                            yTrue: fold.valTargets,
+                            yPred: preds,
+                            metricName: metricName
+                        )
+                        foldScores.append(score)
+                        pooledTrue.append(contentsOf: fold.valTargets)
+                        pooledPred.append(contentsOf: preds)
                     }
-                    let score: Double
-                    if isClassification {
-                        score = try EvaluationHarness.evaluateClassification(
-                            yTrue: fold.valTargets.map { Int($0.rounded()) },
-                            yPred: preds.map { Int($0.rounded()) }
-                        ).macroF1
-                    } else {
-                        score = try EvaluationHarness.evaluateRegression(
-                            yTrue: fold.valTargets, yPred: preds, numFeatures: nil
-                        ).r2
-                    }
-                    guard score.isFinite else {
-                        throw AutoMLError.invalidInput("non-finite \(metricName) on a validation fold")
-                    }
-                    foldScores.append(score)
-                    pooledTrue.append(contentsOf: fold.valTargets)
-                    pooledPred.append(contentsOf: preds)
+                    return (foldScores: foldScores, payload: CandidateOutcome.succeeded(candidate, pooledTrue, pooledPred))
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    failures.append(AutoMLCandidateFailure(name: candidate.displayName, reason: error.localizedDescription))
-                    continue candidateLoop
+                    return (foldScores: [0.0], payload: CandidateOutcome.failed(name: candidate.displayName, reason: error.localizedDescription))
                 }
             }
 
-            let mean = foldScores.reduce(0, +) / Double(foldScores.count)
-            let variance = foldScores.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(foldScores.count)
-            let entry = AutoMLLeaderboardEntry(
-                name: candidate.name,
-                parameters: candidate.parameters,
-                metricName: metricName,
-                meanScore: mean,
-                stdScore: sqrt(variance),
-                foldScores: foldScores,
-                fitDuration: Date().timeIntervalSince(candStart)
-            )
-            evaluated.append(Evaluated(entry: entry, candidate: candidate, order: order, pooledTrue: pooledTrue, pooledPred: pooledPred))
+            try Task.checkCancellation()
+            searchTerminationReason = summary.terminationReason
+
+            for trial in summary.trials {
+                switch trial.payload {
+                case .succeeded(let candidate, let pooledTrue, let pooledPred):
+                    let entry = AutoMLLeaderboardEntry(
+                        name: candidate.name,
+                        parameters: candidate.parameters,
+                        metricName: metricName,
+                        meanScore: trial.meanScore,
+                        stdScore: trial.stdScore,
+                        foldScores: trial.foldScores,
+                        fitDuration: trial.durationSeconds
+                    )
+                    evaluated.append(Evaluated(
+                        entry: entry,
+                        candidate: candidate,
+                        order: trial.trialIndex,
+                        pooledTrue: pooledTrue,
+                        pooledPred: pooledPred
+                    ))
+                case .failed(let name, let reason):
+                    failures.append(AutoMLCandidateFailure(name: name, reason: reason))
+                }
+            }
+        } else {
+            let candidates = Self.baselineCandidates(isClassification: isClassification, seed: seed)
+
+            candidateLoop: for (order, candidate) in candidates.enumerated() {
+                try Task.checkCancellation()
+                let hasResult = !evaluated.isEmpty
+                if hasResult && Date() >= deadline { break }
+
+                let candStart = Date()
+                var foldScores: [Double] = []
+                var pooledTrue: [Double] = []
+                var pooledPred: [Double] = []
+
+                for fold in folds {
+                    try Task.checkCancellation()
+                    if hasResult && Date() >= deadline { break candidateLoop }
+
+                    do {
+                        let preds = try await candidate.fitPredict(fold.trainFeatures, fold.trainTargets, fold.valFeatures)
+                        guard preds.count == fold.valTargets.count else {
+                            throw AutoMLError.invalidInput("predicted \(preds.count) values for \(fold.valTargets.count) validation samples")
+                        }
+                        let score = try Self.scoreFold(
+                            isClassification: isClassification,
+                            yTrue: fold.valTargets,
+                            yPred: preds,
+                            metricName: metricName
+                        )
+                        foldScores.append(score)
+                        pooledTrue.append(contentsOf: fold.valTargets)
+                        pooledPred.append(contentsOf: preds)
+                    } catch is CancellationError {
+                        throw CancellationError()
+                    } catch {
+                        failures.append(AutoMLCandidateFailure(name: candidate.displayName, reason: error.localizedDescription))
+                        continue candidateLoop
+                    }
+                }
+
+                let mean = foldScores.reduce(0, +) / Double(foldScores.count)
+                let variance = foldScores.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(foldScores.count)
+                let entry = AutoMLLeaderboardEntry(
+                    name: candidate.name,
+                    parameters: candidate.parameters,
+                    metricName: metricName,
+                    meanScore: mean,
+                    stdScore: sqrt(variance),
+                    foldScores: foldScores,
+                    fitDuration: Date().timeIntervalSince(candStart)
+                )
+                evaluated.append(Evaluated(entry: entry, candidate: candidate, order: order, pooledTrue: pooledTrue, pooledPred: pooledPred))
+            }
         }
 
         failedCandidates = failures
@@ -536,6 +668,29 @@ public actor AutoML {
 
     // MARK: - Candidates
 
+    private static func scoreFold(
+        isClassification: Bool,
+        yTrue: [Double],
+        yPred: [Double],
+        metricName: String
+    ) throws -> Double {
+        let score: Double
+        if isClassification {
+            score = try EvaluationHarness.evaluateClassification(
+                yTrue: yTrue.map { Int($0.rounded()) },
+                yPred: yPred.map { Int($0.rounded()) }
+            ).macroF1
+        } else {
+            score = try EvaluationHarness.evaluateRegression(
+                yTrue: yTrue, yPred: yPred, numFeatures: nil
+            ).r2
+        }
+        guard score.isFinite else {
+            throw AutoMLError.invalidInput("non-finite \(metricName) on a validation fold")
+        }
+        return score
+    }
+
     private struct CandidateSpec: Sendable {
         let name: String
         let parameters: [String: String]
@@ -546,6 +701,341 @@ public actor AutoML {
             guard !parameters.isEmpty else { return name }
             let params = parameters.keys.sorted().map { "\($0): \(parameters[$0]!)" }.joined(separator: ", ")
             return "\(name) (\(params))"
+        }
+    }
+
+    private struct ModelFamilySearchSpec: Sendable {
+        let name: String
+        let space: ParameterSpace
+        let defaultPoint: ParameterPoint
+        let makeCandidate: @Sendable (_ point: ParameterPoint, _ seed: Int) -> CandidateSpec
+    }
+
+    private static func searchCandidates(
+        strategy: AutoMLStrategy,
+        isClassification: Bool,
+        searchIterations: Int,
+        searchSeed: UInt64,
+        estimatorSeed: Int
+    ) throws -> [CandidateSpec] {
+        let families = modelFamilySearchSpecs(isClassification: isClassification)
+        var perFamilyCandidates: [[CandidateSpec]] = []
+        perFamilyCandidates.reserveCapacity(families.count)
+
+        for (familyIndex, family) in families.enumerated() {
+            let points: [ParameterPoint]
+            if strategy == .gridSearch {
+                let grid = try family.space.gridPoints()
+                // Evaluate the family's balanced default first so small maxTrials budgets
+                // probe a strong configuration before grid corner points.
+                let remaining = grid.filter { $0 != family.defaultPoint }
+                points = [family.defaultPoint] + remaining
+            } else {
+                let familySeed = searchSeed &+ UInt64(familyIndex + 1) &* 0x9E37_79B9_7F4A_7C15
+                if searchIterations == 1 {
+                    points = try family.space.samplePoints(count: 1, seed: familySeed)
+                } else {
+                    let sampled = try family.space.samplePoints(count: searchIterations - 1, seed: familySeed)
+                    points = [family.defaultPoint] + sampled
+                }
+            }
+            perFamilyCandidates.append(points.map { family.makeCandidate($0, estimatorSeed) })
+        }
+
+        // Round-robin interleave across families so early budget termination explores every model family.
+        let maxCount = perFamilyCandidates.map(\.count).max() ?? 0
+        var interleaved: [CandidateSpec] = []
+        interleaved.reserveCapacity(perFamilyCandidates.reduce(0) { $0 + $1.count })
+        for idx in 0..<maxCount {
+            for familyList in perFamilyCandidates where idx < familyList.count {
+                interleaved.append(familyList[idx])
+            }
+        }
+        return interleaved
+    }
+
+    private static func modelFamilySearchSpecs(isClassification: Bool) -> [ModelFamilySearchSpec] {
+        if isClassification {
+            return [
+                ModelFamilySearchSpec(
+                    name: "LogisticRegression",
+                    space: ParameterSpace([
+                        ("learningRate", .logDouble(lower: 0.05, upper: 0.2, gridPoints: 3)),
+                        ("epochs", .int(lower: 200, upper: 400, step: 200))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "learningRate": .double(0.1),
+                        "epochs": .int(200)
+                    ]),
+                    makeCandidate: { point, _ in
+                        let lr = Float(point.double("learningRate") ?? 0.1)
+                        let epochs = point.int("epochs") ?? 200
+                        return CandidateSpec(
+                            name: "LogisticRegression",
+                            parameters: point.stringDictionary,
+                            fitPredict: { x, y, tx in
+                                let m = LogisticRegression()
+                                try await m.fit(features: x, targets: y, learningRate: lr, epochs: epochs)
+                                return try await m.predict(features: tx).map(Double.init)
+                            },
+                            fitFull: { x, y in
+                                let m = LogisticRegression()
+                                try await m.fit(features: x, targets: y, learningRate: lr, epochs: epochs)
+                                return .classifier(m)
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "DecisionTreeClassifier",
+                    space: ParameterSpace([
+                        ("maxDepth", .int(lower: 2, upper: 8, step: 2)),
+                        ("minSamplesSplit", .int(lower: 2, upper: 4, step: 2)),
+                        ("criterion", .categorical([.string("gini"), .string("entropy")]))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "maxDepth": .int(4),
+                        "minSamplesSplit": .int(2),
+                        "criterion": .string("gini")
+                    ]),
+                    makeCandidate: { point, _ in
+                        let maxDepth = point.int("maxDepth") ?? 4
+                        let minSamplesSplit = point.int("minSamplesSplit") ?? 2
+                        let criterion: SplitCriterion = point.string("criterion") == "entropy" ? .entropy : .gini
+                        return CandidateSpec(
+                            name: "DecisionTreeClassifier",
+                            parameters: point.stringDictionary,
+                            fitPredict: { x, y, tx in
+                                let m = DecisionTreeClassifier(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, criterion: criterion)
+                                try await m.fit(features: x, targets: y)
+                                return try await m.predict(features: tx).map(Double.init)
+                            },
+                            fitFull: { x, y in
+                                let m = DecisionTreeClassifier(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, criterion: criterion)
+                                try await m.fit(features: x, targets: y)
+                                return .classifier(m)
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "RandomForestClassifier",
+                    space: ParameterSpace([
+                        ("nEstimators", .int(lower: 15, upper: 45, step: 15)),
+                        ("maxDepth", .int(lower: 4, upper: 10, step: 3)),
+                        ("criterion", .categorical([.string("gini"), .string("entropy")]))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "nEstimators": .int(15),
+                        "maxDepth": .int(5),
+                        "criterion": .string("gini")
+                    ]),
+                    makeCandidate: { point, seed in
+                        let nEstimators = point.int("nEstimators") ?? 15
+                        let maxDepth = point.int("maxDepth") ?? 5
+                        let criterion: SplitCriterion = point.string("criterion") == "entropy" ? .entropy : .gini
+                        return CandidateSpec(
+                            name: "RandomForestClassifier",
+                            parameters: point.stringDictionary,
+                            fitPredict: { x, y, tx in
+                                let m = RandomForestClassifier(nEstimators: nEstimators, maxDepth: maxDepth, criterion: criterion, randomState: seed)
+                                try await m.fit(features: x, targets: y)
+                                return try await m.predict(features: tx).map(Double.init)
+                            },
+                            fitFull: { x, y in
+                                let m = RandomForestClassifier(nEstimators: nEstimators, maxDepth: maxDepth, criterion: criterion, randomState: seed)
+                                try await m.fit(features: x, targets: y)
+                                return .classifier(m)
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "HistGradientBoostingClassifier",
+                    space: ParameterSpace([
+                        ("nEstimators", .int(lower: 30, upper: 90, step: 30)),
+                        ("learningRate", .logDouble(lower: 0.05, upper: 0.25, gridPoints: 3)),
+                        ("maxDepth", .int(lower: 3, upper: 7, step: 2)),
+                        ("minSamplesLeaf", .categorical([.int(1), .int(3)]))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "nEstimators": .int(60),
+                        "learningRate": .double(0.1),
+                        "maxDepth": .int(5),
+                        "minSamplesLeaf": .int(1)
+                    ]),
+                    makeCandidate: { point, seed in
+                        let nEstimators = point.int("nEstimators") ?? 30
+                        let learningRate = point.double("learningRate") ?? 0.1
+                        let maxDepth = point.int("maxDepth") ?? 5
+                        let minSamplesLeaf = point.int("minSamplesLeaf") ?? 1
+                        return CandidateSpec(
+                            name: "HistGradientBoostingClassifier",
+                            parameters: point.stringDictionary,
+                            fitPredict: { x, y, tx in
+                                let m = try HistGradientBoostingClassifier(
+                                    nEstimators: nEstimators,
+                                    learningRate: learningRate,
+                                    maxDepth: maxDepth,
+                                    minSamplesLeaf: minSamplesLeaf,
+                                    randomState: seed
+                                )
+                                try await m.fit(features: x, targets: y)
+                                return try await m.predict(features: tx).map(Double.init)
+                            },
+                            fitFull: { x, y in
+                                let m = try HistGradientBoostingClassifier(
+                                    nEstimators: nEstimators,
+                                    learningRate: learningRate,
+                                    maxDepth: maxDepth,
+                                    minSamplesLeaf: minSamplesLeaf,
+                                    randomState: seed
+                                )
+                                try await m.fit(features: x, targets: y)
+                                return .classifier(m)
+                            }
+                        )
+                    }
+                )
+            ]
+        } else {
+            return [
+                ModelFamilySearchSpec(
+                    name: "LinearRegression",
+                    space: ParameterSpace([
+                        ("learningRate", .logDouble(lower: 0.005, upper: 0.02, gridPoints: 3)),
+                        ("epochs", .int(lower: 500, upper: 1000, step: 500))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "learningRate": .double(0.01),
+                        "epochs": .int(1000)
+                    ]),
+                    makeCandidate: { point, _ in
+                        let lr = Float(point.double("learningRate") ?? 0.01)
+                        let epochs = point.int("epochs") ?? 1000
+                        return CandidateSpec(
+                            name: "LinearRegression",
+                            parameters: point.stringDictionary,
+                            fitPredict: { x, y, tx in
+                                let m = LinearRegression()
+                                try await m.fit(features: x, targets: y, learningRate: lr, epochs: epochs)
+                                return try await m.predict(features: tx)
+                            },
+                            fitFull: { x, y in
+                                let m = LinearRegression()
+                                try await m.fit(features: x, targets: y, learningRate: lr, epochs: epochs)
+                                return .regressor(m)
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "DecisionTreeRegressor",
+                    space: ParameterSpace([
+                        ("maxDepth", .int(lower: 2, upper: 8, step: 2)),
+                        ("minSamplesSplit", .int(lower: 2, upper: 4, step: 2))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "maxDepth": .int(4),
+                        "minSamplesSplit": .int(2)
+                    ]),
+                    makeCandidate: { point, _ in
+                        let maxDepth = point.int("maxDepth") ?? 4
+                        let minSamplesSplit = point.int("minSamplesSplit") ?? 2
+                        return CandidateSpec(
+                            name: "DecisionTreeRegressor",
+                            parameters: point.stringDictionary,
+                            fitPredict: { x, y, tx in
+                                let m = DecisionTreeRegressor(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit)
+                                try await m.fit(features: x, targets: y)
+                                return try await m.predict(features: tx)
+                            },
+                            fitFull: { x, y in
+                                let m = DecisionTreeRegressor(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit)
+                                try await m.fit(features: x, targets: y)
+                                return .regressor(m)
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "RandomForestRegressor",
+                    space: ParameterSpace([
+                        ("nEstimators", .int(lower: 15, upper: 45, step: 15)),
+                        ("maxDepth", .int(lower: 4, upper: 10, step: 3)),
+                        ("minSamplesSplit", .int(lower: 2, upper: 4, step: 2))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "nEstimators": .int(15),
+                        "maxDepth": .int(5),
+                        "minSamplesSplit": .int(2)
+                    ]),
+                    makeCandidate: { point, seed in
+                        let nEstimators = point.int("nEstimators") ?? 15
+                        let maxDepth = point.int("maxDepth") ?? 5
+                        let minSamplesSplit = point.int("minSamplesSplit") ?? 2
+                        return CandidateSpec(
+                            name: "RandomForestRegressor",
+                            parameters: point.stringDictionary,
+                            fitPredict: { x, y, tx in
+                                let m = RandomForestRegressor(nEstimators: nEstimators, maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, randomState: seed)
+                                try await m.fit(features: x, targets: y)
+                                return try await m.predict(features: tx)
+                            },
+                            fitFull: { x, y in
+                                let m = RandomForestRegressor(nEstimators: nEstimators, maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, randomState: seed)
+                                try await m.fit(features: x, targets: y)
+                                return .regressor(m)
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "GradientBoostedTreesRegressor",
+                    space: ParameterSpace([
+                        ("nEstimators", .int(lower: 30, upper: 90, step: 30)),
+                        ("learningRate", .logDouble(lower: 0.05, upper: 0.25, gridPoints: 3)),
+                        ("maxDepth", .int(lower: 3, upper: 7, step: 2)),
+                        ("minSamplesSplit", .int(lower: 2, upper: 4, step: 2))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "nEstimators": .int(60),
+                        "learningRate": .double(0.1),
+                        "maxDepth": .int(4),
+                        "minSamplesSplit": .int(2)
+                    ]),
+                    makeCandidate: { point, _ in
+                        let nEstimators = point.int("nEstimators") ?? 40
+                        let learningRate = point.double("learningRate") ?? 0.1
+                        let maxDepth = point.int("maxDepth") ?? 4
+                        let minSamplesSplit = point.int("minSamplesSplit") ?? 2
+                        return CandidateSpec(
+                            name: "GradientBoostedTreesRegressor",
+                            parameters: point.stringDictionary,
+                            fitPredict: { x, y, tx in
+                                let m = try GradientBoostedTreesRegressor(
+                                    nEstimators: nEstimators,
+                                    learningRate: learningRate,
+                                    maxDepth: maxDepth,
+                                    minSamplesSplit: minSamplesSplit
+                                )
+                                try await m.fit(features: x, targets: y)
+                                return try await m.predict(features: tx)
+                            },
+                            fitFull: { x, y in
+                                let m = try GradientBoostedTreesRegressor(
+                                    nEstimators: nEstimators,
+                                    learningRate: learningRate,
+                                    maxDepth: maxDepth,
+                                    minSamplesSplit: minSamplesSplit
+                                )
+                                try await m.fit(features: x, targets: y)
+                                return .regressor(m)
+                            }
+                        )
+                    }
+                )
+            ]
         }
     }
 

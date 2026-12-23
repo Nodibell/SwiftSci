@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 
 // MARK: - Vision FeaturePrint Revision
 
@@ -110,11 +111,7 @@ public enum CoreMLExporter {
         bias: Double
     ) throws {
         let data = exportBinaryLinearModel(name: name, inputNames: inputNames, outputName: outputName, weights: weights, bias: bias)
-        do {
-            try data.write(to: url)
-        } catch {
-            throw SwiftMLError.exportFailed("Failed to write linear .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "linear")
     }
 
     // MARK: - Binary Logistic Regression (GLMClassifier)
@@ -164,11 +161,7 @@ public enum CoreMLExporter {
         classLabels: [Int64] = [0, 1]
     ) throws {
         let data = exportBinaryLogisticModel(name: name, inputNames: inputNames, outputName: outputName, weights: weights, bias: bias, classLabels: classLabels)
-        do {
-            try data.write(to: url)
-        } catch {
-            throw SwiftMLError.exportFailed("Failed to write logistic .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "logistic")
     }
 
     // MARK: - Binary Decision Tree Classifier (TreeEnsembleClassifier)
@@ -214,9 +207,7 @@ public enum CoreMLExporter {
         classLabels: [Int64] = [0, 1]
     ) throws {
         let data = exportBinaryDecisionTreeClassifier(state: state, featureNames: featureNames, outputName: outputName, classLabels: classLabels)
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write decision tree classifier .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "decision tree classifier")
     }
 
     // MARK: - Binary Decision Tree Regressor (TreeEnsembleRegressor)
@@ -256,9 +247,7 @@ public enum CoreMLExporter {
         outputName: String = "prediction"
     ) throws {
         let data = exportBinaryDecisionTreeRegressor(state: state, featureNames: featureNames, outputName: outputName)
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write decision tree regressor .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "decision tree regressor")
     }
 
     // MARK: - Binary Random Forest Classifier (TreeEnsembleClassifier, multi-tree)
@@ -306,9 +295,7 @@ public enum CoreMLExporter {
         classLabels: [Int64] = [0, 1]
     ) throws {
         let data = exportBinaryRandomForestClassifier(state: state, featureNames: featureNames, outputName: outputName, classLabels: classLabels)
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write random forest classifier .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "random forest classifier")
     }
 
     // MARK: - Binary Random Forest Regressor (TreeEnsembleRegressor, multi-tree)
@@ -351,9 +338,7 @@ public enum CoreMLExporter {
         outputName: String = "prediction"
     ) throws {
         let data = exportBinaryRandomForestRegressor(state: state, featureNames: featureNames, outputName: outputName)
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write random forest regressor .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "random forest regressor")
     }
 
     // MARK: - Binary Gradient Boosted Trees Regressor
@@ -412,9 +397,7 @@ public enum CoreMLExporter {
             featureNames: featureNames,
             outputName: outputName
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write GBDT regressor .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "GBDT regressor")
     }
 
     // MARK: - Binary Scaler (StandardScaler)
@@ -474,9 +457,7 @@ public enum CoreMLExporter {
             shiftValues: shiftValues,
             scaleValues: scaleValues
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write standard scaler .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "standard scaler")
     }
 
     // MARK: - Binary Multi-Layer Perceptron (NeuralNetwork)
@@ -584,9 +565,7 @@ public enum CoreMLExporter {
             activation: activation,
             classLabels: classLabels
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write MLP classifier .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "MLP classifier")
     }
 
     /// Writes a binary `.mlmodel` file for a fitted MLP regressor.
@@ -613,9 +592,7 @@ public enum CoreMLExporter {
             layers: layers,
             activation: activation
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write MLP regressor .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "MLP regressor")
     }
 
     // MARK: - Binary Pipeline Exporter (PipelineClassifier / PipelineRegressor)
@@ -676,9 +653,7 @@ public enum CoreMLExporter {
             submodelNames: submodelNames,
             classLabels: classLabels
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write pipeline classifier .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "pipeline classifier")
     }
 
     /// Encodes a composite sequence of submodels into a single binary Apple Core ML `PipelineRegressor` `.mlmodel`.
@@ -731,8 +706,14 @@ public enum CoreMLExporter {
             submodelsData: submodelsData,
             submodelNames: submodelNames
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write pipeline regressor .mlmodel to \(url.path): \(error.localizedDescription)")
+        try writeBinaryModel(data, to: url, label: "pipeline regressor")
+    }
+
+    private static func writeBinaryModel(_ data: Data, to url: URL, label: String) throws {
+        do {
+            try SecurityScopedFileAccess.writeData(data, to: url)
+        } catch {
+            throw SwiftMLError.exportFailed("Failed to write \(label) .mlmodel to \(url.path): \(error.localizedDescription)")
         }
     }
 
@@ -983,26 +964,28 @@ public enum CoreMLExporter {
         let dataDir = packageURL.appendingPathComponent("Data/com.apple.CoreML", isDirectory: true)
 
         do {
-            try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
-            let modelURL = dataDir.appendingPathComponent("model.mlmodel")
-            try modelData.write(to: modelURL)
+            try SecurityScopedFileAccess.withWriteAccess(to: packageURL) {
+                try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+                let modelURL = dataDir.appendingPathComponent("model.mlmodel")
+                try modelData.write(to: modelURL)
 
-            let manifestJSON = """
-            {
-                "fileFormatVersion": "1.0.0",
-                "itemInfoEntries": {
-                    "com.apple.CoreML/model.mlmodel": {
-                        "author": "\(author)",
-                        "description": "\(description)",
-                        "name": "model.mlmodel",
-                        "path": "com.apple.CoreML/model.mlmodel"
-                    }
-                },
-                "rootModelIdentifier": "com.apple.CoreML/model.mlmodel"
+                let manifestJSON = """
+                {
+                    "fileFormatVersion": "1.0.0",
+                    "itemInfoEntries": {
+                        "com.apple.CoreML/model.mlmodel": {
+                            "author": "\(author)",
+                            "description": "\(description)",
+                            "name": "model.mlmodel",
+                            "path": "com.apple.CoreML/model.mlmodel"
+                        }
+                    },
+                    "rootModelIdentifier": "com.apple.CoreML/model.mlmodel"
+                }
+                """
+                let manifestURL = packageURL.appendingPathComponent("Manifest.json")
+                try manifestJSON.write(to: manifestURL, atomically: true, encoding: .utf8)
             }
-            """
-            let manifestURL = packageURL.appendingPathComponent("Manifest.json")
-            try manifestJSON.write(to: manifestURL, atomically: true, encoding: .utf8)
         } catch {
             throw SwiftMLError.exportFailed("Failed to generate .mlpackage at \(packageURL.path): \(error.localizedDescription)")
         }

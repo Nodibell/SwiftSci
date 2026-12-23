@@ -159,7 +159,7 @@ public actor YOLODetector {
         }
         let data: Data
         do {
-            data = try Data(contentsOf: url, options: .mappedIfSafe)
+            data = try SecurityScopedFileAccess.readData(from: url, options: .mappedIfSafe)
         } catch {
             throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path): \(error.localizedDescription)")
         }

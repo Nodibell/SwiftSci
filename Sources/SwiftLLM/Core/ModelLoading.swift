@@ -334,57 +334,59 @@ extension TransformerDecoder {
     /// - Throws: ``LLMModelLoadingError`` or the underlying parser/tokenizer error.
     /// - Returns: A decoder with all weights evaluated and ready for generation.
     public static func load(directory: URL, maxSeqLen: Int? = nil) throws -> TransformerDecoder {
-        let fm = FileManager.default
-        func read(_ name: String) throws -> Data {
-            let url = directory.appendingPathComponent(name)
-            guard fm.fileExists(atPath: url.path) else { throw LLMModelLoadingError.missingFile(name) }
-            return try Data(contentsOf: url)
-        }
-        let configData = try read("config.json")
-        var config = try LLMConfig(huggingFaceConfigJSON: configData, maxSeqLen: maxSeqLen)
-        let generationConfig = try GenerationConfiguration.loadIfPresent(in: directory)
-        if let generationConfig {
-            config.eosTokenIDs.formUnion(generationConfig.eosTokenIDs)
-        }
-        let tokenizer: any Tokenizer
-        if config.architecture == .llama {
-            tokenizer = try BPETokenizer(llama3TokenizerJSON: read("tokenizer.json"))
-        } else {
-            tokenizer = try SentencePieceBPETokenizer(tokenizerJSON: read("tokenizer.json"))
-        }
-        let shards = try ModelDownloader.shardNames(in: directory)
-        let quantization = AffineQuantizationConfig(configJSON: configData)
-
-        let decoder = try TransformerDecoder(config: config, tokenizer: tokenizer)
-        decoder.setGenerationConfiguration(generationConfig)
-        var missingAcrossShards: Set<String>?
-        var missingNorms = Set(decoder.expectedDenseParameterKeys)
-        for shard in shards {
-            let rawShard = try SafeTensorsParser.parse(url: directory.appendingPathComponent(shard))
-            let shardWeights = CheckpointKeyNormalizer.normalizeWeights(rawShard)
-            missingNorms.subtract(shardWeights.keys)
-            let missing = if let quantization {
-                decoder.loadQuantizedWeights(shardWeights, quantization: quantization)
-            } else {
-                decoder.loadWeights(shardWeights)
+        try SecurityScopedFileAccess.withAccess(to: directory) {
+            let fm = FileManager.default
+            func read(_ name: String) throws -> Data {
+                let url = directory.appendingPathComponent(name)
+                guard fm.fileExists(atPath: url.path) else { throw LLMModelLoadingError.missingFile(name) }
+                return try Data(contentsOf: url)
             }
-            let shardMissing = Set(missing)
-            missingAcrossShards = missingAcrossShards.map { $0.intersection(shardMissing) } ?? shardMissing
+            let configData = try read("config.json")
+            var config = try LLMConfig(huggingFaceConfigJSON: configData, maxSeqLen: maxSeqLen)
+            let generationConfig = try GenerationConfiguration.loadIfPresent(in: directory)
+            if let generationConfig {
+                config.eosTokenIDs.formUnion(generationConfig.eosTokenIDs)
+            }
+            let tokenizer: any Tokenizer
+            if config.architecture == .llama {
+                tokenizer = try BPETokenizer(llama3TokenizerJSON: read("tokenizer.json"))
+            } else {
+                tokenizer = try SentencePieceBPETokenizer(tokenizerJSON: read("tokenizer.json"))
+            }
+            let shards = try ModelDownloader.shardNames(in: directory)
+            let quantization = AffineQuantizationConfig(configJSON: configData)
+
+            let decoder = try TransformerDecoder(config: config, tokenizer: tokenizer)
+            decoder.setGenerationConfiguration(generationConfig)
+            var missingAcrossShards: Set<String>?
+            var missingNorms = Set(decoder.expectedDenseParameterKeys)
+            for shard in shards {
+                let rawShard = try SafeTensorsParser.parse(url: directory.appendingPathComponent(shard))
+                let shardWeights = CheckpointKeyNormalizer.normalizeWeights(rawShard)
+                missingNorms.subtract(shardWeights.keys)
+                let missing = if let quantization {
+                    decoder.loadQuantizedWeights(shardWeights, quantization: quantization)
+                } else {
+                    decoder.loadWeights(shardWeights)
+                }
+                let shardMissing = Set(missing)
+                missingAcrossShards = missingAcrossShards.map { $0.intersection(shardMissing) } ?? shardMissing
+            }
+            let missing = (missingAcrossShards.map { $0.union(missingNorms).sorted() }) ?? ["model.safetensors"]
+            guard missingAcrossShards != nil, missing.isEmpty, !decoder.hasPendingQuantizedTensors else {
+                throw LLMModelLoadingError.missingWeights(
+                    missing.isEmpty ? decoder.pendingQuantizedKeys : missing
+                )
+            }
+            // RoPE models never read the learned position table. Evaluating it would materialize a random
+            // `maxSeqLen × hiddenDim` tensor (about 2 GB at 131,072 × 4,096 in Float32), so it stays lazy (G-057).
+            if case .learned = decoder.config.positionalEncoding {
+                eval(decoder)
+            } else {
+                eval(decoder.parameters().flattened().filter { $0.0 != "posEmbedding.weight" }.map(\.1))
+            }
+            return decoder
         }
-        let missing = (missingAcrossShards.map { $0.union(missingNorms).sorted() }) ?? ["model.safetensors"]
-        guard missingAcrossShards != nil, missing.isEmpty, !decoder.hasPendingQuantizedTensors else {
-            throw LLMModelLoadingError.missingWeights(
-                missing.isEmpty ? decoder.pendingQuantizedKeys : missing
-            )
-        }
-        // RoPE models never read the learned position table. Evaluating it would materialize a random
-        // `maxSeqLen × hiddenDim` tensor (about 2 GB at 131,072 × 4,096 in Float32), so it stays lazy (G-057).
-        if case .learned = decoder.config.positionalEncoding {
-            eval(decoder)
-        } else {
-            eval(decoder.parameters().flattened().filter { $0.0 != "posEmbedding.weight" }.map(\.1))
-        }
-        return decoder
     }
 }
 #endif
@@ -445,28 +447,30 @@ public struct ModelDownloader: Sendable {
                          progress: (@Sendable (Double) -> Void)? = nil) async throws -> URL {
         guard Self.isSafeRepo(repo) else { throw LLMModelLoadingError.invalidIdentifier(repo) }
         guard Self.isSafeComponent(revision) else { throw LLMModelLoadingError.invalidIdentifier(revision) }
-        let directory = cacheDirectory
-            .appendingPathComponent(repo, isDirectory: true)
-            .appendingPathComponent(revision, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return try await SecurityScopedFileAccess.withWriteAccess(to: cacheDirectory) {
+            let directory = cacheDirectory
+                .appendingPathComponent(repo, isDirectory: true)
+                .appendingPathComponent(revision, isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-        try await fetch("config.json", repo: repo, revision: revision, into: directory)
-        try await fetch("tokenizer.json", repo: repo, revision: revision, into: directory)
-        try await fetch("generation_config.json", repo: repo, revision: revision, into: directory, optional: true)
-        let hasIndex = try await fetch("model.safetensors.index.json", repo: repo, revision: revision,
-                                       into: directory, optional: true)
-        let shards: [String]
-        if hasIndex {
-            shards = try Self.shardNames(in: directory)
-        } else {
-            shards = ["model.safetensors"]
+            try await fetch("config.json", repo: repo, revision: revision, into: directory)
+            try await fetch("tokenizer.json", repo: repo, revision: revision, into: directory)
+            try await fetch("generation_config.json", repo: repo, revision: revision, into: directory, optional: true)
+            let hasIndex = try await fetch("model.safetensors.index.json", repo: repo, revision: revision,
+                                           into: directory, optional: true)
+            let shards: [String]
+            if hasIndex {
+                shards = try Self.shardNames(in: directory)
+            } else {
+                shards = ["model.safetensors"]
+            }
+            progress?(0)
+            for (index, shard) in shards.enumerated() {
+                try await fetch(shard, repo: repo, revision: revision, into: directory)
+                progress?(Double(index + 1) / Double(shards.count))
+            }
+            return directory
         }
-        progress?(0)
-        for (index, shard) in shards.enumerated() {
-            try await fetch(shard, repo: repo, revision: revision, into: directory)
-            progress?(Double(index + 1) / Double(shards.count))
-        }
-        return directory
     }
 
     /// Names of the weight files in a checkpoint directory, in a stable order.

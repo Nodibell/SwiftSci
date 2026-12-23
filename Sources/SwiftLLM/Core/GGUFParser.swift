@@ -34,7 +34,7 @@ public enum GGUFParser {
     /// - Throws: An error if the operation fails.
     /// - Returns: A dictionary of tensor names to QuantizedTensor representations.
     public static func parse(url: URL) throws -> [String: QuantizedTensor] {
-        let fileData = try Data(contentsOf: url, options: .mappedIfSafe)
+        let fileData = try SecurityScopedFileAccess.readData(from: url, options: .mappedIfSafe)
         
         guard fileData.count >= 24 else {
             throw SwiftMLError.invalidInput("GGUF file too small (must be at least 24 bytes)")

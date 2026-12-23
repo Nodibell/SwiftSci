@@ -57,47 +57,52 @@ extension YOLOClassificationDataset {
             throw VisionError.invalidInput("Class name \"\(bad)\" cannot be used as a folder name")
         }
         let classIndex = Dictionary(names.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
-        let fm = FileManager.default
-        let folders = names.map { outputDirectory.appendingPathComponent(Self.folderName(for: $0), isDirectory: true) }
-        for folder in folders {
-            do {
-                try fm.createDirectory(at: folder, withIntermediateDirectories: true)
-            } catch {
-                throw VisionError.invalidInput("Could not create \(folder.path): \(error.localizedDescription)")
+        var crops = try SecurityScopedFileAccess.withWriteAccess(to: outputDirectory) { () throws -> [Sample] in
+            let fm = FileManager.default
+            let folders = names.map { outputDirectory.appendingPathComponent(Self.folderName(for: $0), isDirectory: true) }
+            for folder in folders {
+                do {
+                    try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+                } catch {
+                    throw VisionError.invalidInput("Could not create \(folder.path): \(error.localizedDescription)")
+                }
             }
-        }
 
-        var crops: [Sample] = []
-        for (imageIndex, sample) in samples.enumerated() {
-            let boxes = sample.groundTruth.enumerated().filter { classIndex[$0.element.classLabel] != nil }
-            guard !boxes.isEmpty else { continue }
-            guard let source = CGImageSourceCreateWithURL(sample.imageURL as CFURL, nil),
-                  let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-                throw VisionError.invalidInput("Could not decode image at \(sample.imageURL.path)")
+            var crops: [Sample] = []
+            for (imageIndex, sample) in samples.enumerated() {
+                let boxes = sample.groundTruth.enumerated().filter { classIndex[$0.element.classLabel] != nil }
+                guard !boxes.isEmpty else { continue }
+                guard let image = SecurityScopedFileAccess.withAccess(to: sample.imageURL, {
+                    guard let source = CGImageSourceCreateWithURL(sample.imageURL as CFURL, nil) else { return nil as CGImage? }
+                    return CGImageSourceCreateImageAtIndex(source, 0, nil)
+                }) else {
+                    throw VisionError.invalidInput("Could not decode image at \(sample.imageURL.path)")
+                }
+                let width = Double(image.width), height = Double(image.height)
+                let stem = sample.imageURL.deletingPathExtension().lastPathComponent
+                for (boxIndex, box) in boxes {
+                    let padX = (box.xMax - box.xMin) * width * padding, padY = (box.yMax - box.yMin) * height * padding
+                    let x0 = max(0, Int((box.xMin * width - padX).rounded(.down)))
+                    let y0 = max(0, Int((box.yMin * height - padY).rounded(.down)))
+                    let x1 = min(image.width, Int((box.xMax * width + padX).rounded(.up)))
+                    let y1 = min(image.height, Int((box.yMax * height + padY).rounded(.up)))
+                    guard x1 - x0 >= minimumSize, y1 - y0 >= minimumSize,
+                          let crop = image.cropping(to: CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)) else {
+                        continue
+                    }
+                    let label = classIndex[box.classLabel]!
+                    let url = folders[label].appendingPathComponent("\(stem)-\(imageIndex)-\(boxIndex).png")
+                    guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
+                        throw VisionError.invalidInput("Could not write \(url.path)")
+                    }
+                    CGImageDestinationAddImage(destination, crop, nil)
+                    guard CGImageDestinationFinalize(destination) else {
+                        throw VisionError.invalidInput("Could not write \(url.path)")
+                    }
+                    crops.append(Sample(url: url, label: label))
+                }
             }
-            let width = Double(image.width), height = Double(image.height)
-            let stem = sample.imageURL.deletingPathExtension().lastPathComponent
-            for (boxIndex, box) in boxes {
-                let padX = (box.xMax - box.xMin) * width * padding, padY = (box.yMax - box.yMin) * height * padding
-                let x0 = max(0, Int((box.xMin * width - padX).rounded(.down)))
-                let y0 = max(0, Int((box.yMin * height - padY).rounded(.down)))
-                let x1 = min(image.width, Int((box.xMax * width + padX).rounded(.up)))
-                let y1 = min(image.height, Int((box.yMax * height + padY).rounded(.up)))
-                guard x1 - x0 >= minimumSize, y1 - y0 >= minimumSize,
-                      let crop = image.cropping(to: CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)) else {
-                    continue
-                }
-                let label = classIndex[box.classLabel]!
-                let url = folders[label].appendingPathComponent("\(stem)-\(imageIndex)-\(boxIndex).png")
-                guard let destination = CGImageDestinationCreateWithURL(url as CFURL, "public.png" as CFString, 1, nil) else {
-                    throw VisionError.invalidInput("Could not write \(url.path)")
-                }
-                CGImageDestinationAddImage(destination, crop, nil)
-                guard CGImageDestinationFinalize(destination) else {
-                    throw VisionError.invalidInput("Could not write \(url.path)")
-                }
-                crops.append(Sample(url: url, label: label))
-            }
+            return crops
         }
         guard !crops.isEmpty else {
             throw VisionError.invalidInput("No box of the classes \(names.joined(separator: ", ")) produced a crop of at "

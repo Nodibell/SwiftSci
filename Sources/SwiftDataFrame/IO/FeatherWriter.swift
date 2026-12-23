@@ -13,8 +13,11 @@ public enum FeatherWriter {
         let rb = try ArrowTableBridge.toRecordBatch(df)
         let info = ArrowWriter.Info(.schema, schema: rb.schema, batches: [rb])
         let writer = ArrowWriter()
-        
-        switch writer.toFile(url, info: info) {
+        let writeResult = SecurityScopedFileAccess.withWriteAccess(to: url) {
+            writer.toFile(url, info: info)
+        }
+
+        switch writeResult {
         case .success:
             return
         case .failure(let err):

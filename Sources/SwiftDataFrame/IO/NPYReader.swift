@@ -159,10 +159,12 @@ public enum NPYReader: Sendable {
     /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: The computed NPYArray result instance.
     public static func read(url: URL) throws -> NPYArray {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw SwiftMLError.fileNotFound(url)
+        let data = try SecurityScopedFileAccess.withAccess(to: url) {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw SwiftMLError.fileNotFound(url)
+            }
+            return try Data(contentsOf: url, options: .mappedIfSafe)
         }
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
         return try read(data: data)
     }
 

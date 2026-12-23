@@ -118,13 +118,13 @@ public struct PCAClassificationWorkflow: Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(artifact)
-        try data.write(to: url, options: .atomic)
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a version-1 artifact and validates all stage parameters before publishing a workflow.
     public static func load(from url: URL) throws -> Self {
         struct Header: Decodable { let version: Int }
-        let data = try Data(contentsOf: url)
+        let data = try SecurityScopedFileAccess.readData(from: url)
         let decoder = JSONDecoder()
         let header = try decoder.decode(Header.self, from: data)
         guard header.version == 1 else {

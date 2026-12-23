@@ -18,10 +18,12 @@ public enum NPZReader: Sendable {
     ///   when an entry is truncated, uses a compression method other than stored or deflate, or is not a readable
     ///   `.npy` array. No entry is skipped silently.
     public static func read(url: URL) throws -> [String: NPYArray] {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw SwiftMLError.fileNotFound(url)
+        let data = try SecurityScopedFileAccess.withAccess(to: url) {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw SwiftMLError.fileNotFound(url)
+            }
+            return try Data(contentsOf: url, options: .mappedIfSafe)
         }
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
         return try read(data: data)
     }
 

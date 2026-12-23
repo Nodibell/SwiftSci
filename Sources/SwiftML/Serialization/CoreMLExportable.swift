@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 
 // MARK: - CoreMLExportable Protocol
 
@@ -82,7 +83,7 @@ extension CoreMLExportable {
     public func writeCoreML(to url: URL, featureNames: [String], outputName: String) async throws {
         let data = try await exportCoreML(featureNames: featureNames, outputName: outputName)
         do {
-            try data.write(to: url)
+            try SecurityScopedFileAccess.writeData(data, to: url)
         } catch {
             throw SwiftMLError.exportFailed("Failed to write .mlmodel to \(url.path): \(error.localizedDescription)")
         }

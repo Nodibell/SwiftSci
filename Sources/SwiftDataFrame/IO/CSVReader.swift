@@ -25,11 +25,12 @@ private struct HeadersBox: @unchecked Sendable {
 internal enum CSVReader {
 
     static func read(url: URL, options: CSVReadOptions) async throws -> DataFrame {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw SwiftMLError.fileNotFound(url)
+        let mappedData = try SecurityScopedFileAccess.withAccess(to: url) {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw SwiftMLError.fileNotFound(url)
+            }
+            return try Data(contentsOf: url, options: .alwaysMapped)
         }
-
-        let mappedData = try Data(contentsOf: url, options: .alwaysMapped)
         return try mappedData.withUnsafeBytes { rawBuffer in
             let buffer = rawBuffer.bindMemory(to: UInt8.self)
             return try CSVEagerReader.read(buffer: buffer, options: options)

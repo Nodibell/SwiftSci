@@ -5,11 +5,12 @@ import Foundation
 internal enum JSONReader {
 
     static func read(url: URL) async throws -> DataFrame {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw SwiftMLError.fileNotFound(url)
+        let data = try SecurityScopedFileAccess.withAccess(to: url) {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw SwiftMLError.fileNotFound(url)
+            }
+            return try Data(contentsOf: url)
         }
-
-        let data = try Data(contentsOf: url)
 
         guard let jsonArray = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
             throw SwiftMLError.parseError(line: 0,

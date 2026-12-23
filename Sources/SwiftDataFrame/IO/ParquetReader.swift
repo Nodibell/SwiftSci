@@ -13,11 +13,12 @@ public enum ParquetReader: Sendable {
     /// - Returns: A `DataFrame` containing the columnar data.
     /// - Throws: `SwiftMLError.fileNotFound`, `SwiftMLError.parseError`, or `SwiftMLError.ioError`.
     public static func read(url: URL) async throws -> DataFrame {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw SwiftMLError.fileNotFound(url)
+        let data = try SecurityScopedFileAccess.withAccess(to: url) {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw SwiftMLError.fileNotFound(url)
+            }
+            return try Data(contentsOf: url, options: .mappedIfSafe)
         }
-
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
         guard data.count >= 12 else {
             throw SwiftMLError.parseError(line: 0, description: "Parquet file too small (< 12 bytes)")
         }

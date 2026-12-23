@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 #if canImport(Vision)
 import Vision
 #endif
@@ -222,12 +223,16 @@ public struct NeuralObjectDetector: Sendable {
         labelsDirectory: URL? = nil,
         classLabels: [String] = []
     ) async throws -> DetectionMetrics {
-        let pairedDataset = try YOLOAnnotationParser.parseDataset(
-            imagesDirectory: imagesDirectory,
-            labelsDirectory: labelsDirectory,
-            classLabels: classLabels
-        )
-        return try await evaluate(dataset: pairedDataset)
+        try await SecurityScopedFileAccess.withAccess(to: imagesDirectory) {
+            try await SecurityScopedFileAccess.withOptionalAccess(to: labelsDirectory) {
+                let pairedDataset = try YOLOAnnotationParser.parseDataset(
+                    imagesDirectory: imagesDirectory,
+                    labelsDirectory: labelsDirectory,
+                    classLabels: classLabels
+                )
+                return try await evaluate(dataset: pairedDataset)
+            }
+        }
     }
 
     // MARK: - Private Helpers
@@ -236,12 +241,14 @@ public struct NeuralObjectDetector: Sendable {
     private func detectWithSystemVision(imageURL: URL) async throws -> [BoundingBox] {
         let animalReq = VNRecognizeAnimalsRequest()
         let humanReq = VNDetectHumanRectanglesRequest()
-        let handler = VNImageRequestHandler(url: imageURL, options: [:])
+        try SecurityScopedFileAccess.withAccess(to: imageURL) {
+            let handler = VNImageRequestHandler(url: imageURL, options: [:])
 
-        do {
-            try handler.perform([animalReq, humanReq])
-        } catch {
-            throw VisionError.invalidInput("System Vision request failed: \(error.localizedDescription)")
+            do {
+                try handler.perform([animalReq, humanReq])
+            } catch {
+                throw VisionError.invalidInput("System Vision request failed: \(error.localizedDescription)")
+            }
         }
 
         return extractBoundingBoxes(from: animalReq, humanReq: humanReq)

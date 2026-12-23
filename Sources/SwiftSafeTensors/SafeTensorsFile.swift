@@ -29,7 +29,7 @@ public struct SafeTensorsFile: Sendable, Equatable {
     ///
     /// - Throws: A file-system error, or a ``SafeTensorsError`` when the file is malformed.
     public init(contentsOf url: URL) throws {
-        try self.init(data: Data(contentsOf: url, options: .mappedIfSafe))
+        try self.init(data: SecurityScopedFileAccess.readData(from: url, options: .mappedIfSafe))
     }
 
     /// Parses and validates the bytes of a file. Tensors share `data`'s storage.
@@ -108,7 +108,7 @@ public struct SafeTensorsFile: Sendable, Equatable {
 
     /// Writes ``serialized()`` to `url` atomically.
     public func write(to url: URL) throws {
-        try serialized().write(to: url, options: .atomic)
+        try SecurityScopedFileAccess.writeData(serialized(), to: url, options: .atomic)
     }
 }
 

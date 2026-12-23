@@ -11,6 +11,7 @@
 // See NOTICE and LICENSE-APACHE-2.0.
 
 import Foundation
+import SwiftDataFrame
 
 /// Settings for ``YOLOXTrainer``. The defaults are YOLOX's (`yolox_base.Exp`);
 /// ``init(size:)`` adds YOLOX's own changes for Nano and Tiny.
@@ -257,8 +258,10 @@ final class YOLOXTrainingDataset: @unchecked Sendable {
 
     /// Decodes an image file to 8-bit BGR.
     static func decode(_ url: URL) throws -> YOLOXImage {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        guard let image = SecurityScopedFileAccess.withAccess(to: url, {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as CGImage? }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }) else {
             throw VisionError.invalidInput("YOLOXTrainer: could not decode \(url.path).")
         }
         let (w, h) = (image.width, image.height)

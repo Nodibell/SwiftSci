@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 
 /// Metadata parsed from an Ultralytics YOLO dataset configuration file (`dataset.yaml` or `data.yaml`).
 public struct YOLODatasetMetadata: Sendable, Equatable, Codable {
@@ -42,33 +43,35 @@ public struct YOLODatasetMetadata: Sendable, Equatable, Codable {
     /// - Parameter directoryURL: Directory URL to search from (such as an images split directory or dataset root).
     /// - Returns: Parsed `YOLODatasetMetadata`, or `nil` if no readable dataset YAML file is found.
     public static func parseYAML(at directoryURL: URL) -> YOLODatasetMetadata? {
-        let baseDir = directoryURL.standardizedFileURL
-        let parentDir = baseDir.deletingLastPathComponent()
-        let grandParentDir = parentDir.deletingLastPathComponent()
+        SecurityScopedFileAccess.withAccess(to: directoryURL) {
+            let baseDir = directoryURL.standardizedFileURL
+            let parentDir = baseDir.deletingLastPathComponent()
+            let grandParentDir = parentDir.deletingLastPathComponent()
 
-        var searchDirs: [URL] = []
-        var seenPaths: Set<String> = []
-        for candidateDir in [baseDir, parentDir, grandParentDir] {
-            if seenPaths.insert(candidateDir.path).inserted {
-                searchDirs.append(candidateDir)
-            }
-        }
-
-        let fileManager = FileManager.default
-        let yamlFilenames = ["dataset.yaml", "data.yaml"]
-
-        for dir in searchDirs {
-            for filename in yamlFilenames {
-                let yamlURL = dir.appendingPathComponent(filename)
-                if fileManager.fileExists(atPath: yamlURL.path),
-                   let content = try? String(contentsOf: yamlURL, encoding: .utf8),
-                   let metadata = parseYAMLContent(content) {
-                    return metadata
+            var searchDirs: [URL] = []
+            var seenPaths: Set<String> = []
+            for candidateDir in [baseDir, parentDir, grandParentDir] {
+                if seenPaths.insert(candidateDir.path).inserted {
+                    searchDirs.append(candidateDir)
                 }
             }
-        }
 
-        return nil
+            let fileManager = FileManager.default
+            let yamlFilenames = ["dataset.yaml", "data.yaml"]
+
+            for dir in searchDirs {
+                for filename in yamlFilenames {
+                    let yamlURL = dir.appendingPathComponent(filename)
+                    if fileManager.fileExists(atPath: yamlURL.path),
+                       let content = try? SecurityScopedFileAccess.readString(from: yamlURL, encoding: .utf8),
+                       let metadata = parseYAMLContent(content) {
+                        return metadata
+                    }
+                }
+            }
+
+            return nil
+        }
     }
 
     /// Parses the raw text content of an Ultralytics YOLO YAML configuration file.
@@ -473,7 +476,7 @@ public enum YOLOAnnotationParser {
         imageHeight: Double = 1.0,
         classLabels: [String] = []
     ) throws -> [BoundingBox] {
-        guard let text = try? String(contentsOf: fileURL, encoding: .utf8) else {
+        guard let text = try? SecurityScopedFileAccess.readString(from: fileURL, encoding: .utf8) else {
             throw VisionError.invalidInput("Failed to read annotation file at: \(fileURL.path)")
         }
         return parse(text: text, imageWidth: imageWidth, imageHeight: imageHeight, classLabels: classLabels)
@@ -586,7 +589,7 @@ public enum YOLOAnnotationParser {
     static func validatedBoxes(fileURL: URL, classLabels: [String]) throws -> [BoundingBox] {
         let text: String
         do {
-            text = try String(contentsOf: fileURL, encoding: .utf8)
+            text = try SecurityScopedFileAccess.readString(from: fileURL, encoding: .utf8)
         } catch {
             throw VisionError.invalidInput("Cannot read YOLO label file \(fileURL.path): \(error.localizedDescription)")
         }
@@ -606,146 +609,150 @@ public enum YOLOAnnotationParser {
         seed: UInt64,
         skipMalformedLabels: Bool = false
     ) throws -> [YOLODatasetSample] {
-        if let maxImages, maxImages < 0 {
-            throw VisionError.invalidInput("maxImages must be non-negative, received \(maxImages).")
-        }
-        let fileManager = FileManager.default
-        var isDir: ObjCBool = false
-        guard fileManager.fileExists(atPath: imagesDirectory.path, isDirectory: &isDir), isDir.boolValue else {
-            throw VisionError.invalidInput("Images directory not found: \(imagesDirectory.path)")
-        }
-
-        let resolvedClassLabels: [String]
-        if classLabels.isEmpty {
-            resolvedClassLabels = YOLODatasetMetadata.parseYAML(at: imagesDirectory)?.classNames ?? []
-        } else {
-            resolvedClassLabels = classLabels
-        }
-
-        let supportedImageExts: Set<String> = ["jpg", "jpeg", "png", "bmp", "heic", "webp"]
-        var results: [YOLODatasetSample] = []
-
-        guard let enumerator = fileManager.enumerator(
-            at: imagesDirectory,
-            includingPropertiesForKeys: [.isRegularFileKey],
-            options: [.skipsHiddenFiles]
-        ) else {
-            return []
-        }
-
-        var imageURLs: [URL] = []
-        while let fileURL = enumerator.nextObject() as? URL {
-            let ext = fileURL.pathExtension.lowercased()
-            if supportedImageExts.contains(ext) {
-                imageURLs.append(fileURL)
-            }
-        }
-
-        imageURLs.sort { (lhs: URL, rhs: URL) -> Bool in
-            if lhs.lastPathComponent != rhs.lastPathComponent {
-                return lhs.lastPathComponent < rhs.lastPathComponent
-            }
-            return lhs.path < rhs.path
-        }
-
-        if let maxImages, maxImages < imageURLs.count {
-            imageURLs = YOLODatasetSampling.sample(imageURLs, count: maxImages, seed: seed)
-        }
-
-        let standardizedImagesDir = imagesDirectory.standardizedFileURL
-        let imagesRootPrefix = standardizedImagesDir.path.hasSuffix("/")
-            ? standardizedImagesDir.path
-            : standardizedImagesDir.path + "/"
-
-        var autoLabelDirs: [URL] = []
-        if labelsDirectory == nil {
-            if standardizedImagesDir.path.hasSuffix("/images") || standardizedImagesDir.lastPathComponent == "images" {
-                autoLabelDirs.append(standardizedImagesDir.deletingLastPathComponent().appendingPathComponent("labels"))
-            } else if standardizedImagesDir.deletingLastPathComponent().lastPathComponent == "images" {
-                let labelsRoot = standardizedImagesDir
-                    .deletingLastPathComponent()
-                    .deletingLastPathComponent()
-                    .appendingPathComponent("labels")
-                autoLabelDirs.append(labelsRoot.appendingPathComponent(standardizedImagesDir.lastPathComponent))
-                autoLabelDirs.append(labelsRoot)
-            }
-        }
-
-        for imgURL in imageURLs {
-            let baseName = imgURL.deletingPathExtension().lastPathComponent
-            let standardizedImgPath = imgURL.standardizedFileURL.path
-            var relativeTxtSubpath: String?
-            if standardizedImgPath.hasPrefix(imagesRootPrefix) {
-                let relative = String(standardizedImgPath.dropFirst(imagesRootPrefix.count))
-                relativeTxtSubpath = (relative as NSString).deletingPathExtension + ".txt"
-            }
-
-            // Candidate paths for annotation file
-            var candidateLabelURLs: [URL] = []
-            var seenCandidates: Set<String> = []
-            func appendCandidate(_ url: URL) {
-                let key = url.standardizedFileURL.path
-                if seenCandidates.insert(key).inserted {
-                    candidateLabelURLs.append(url)
+        try SecurityScopedFileAccess.withAccess(to: imagesDirectory) {
+            try SecurityScopedFileAccess.withOptionalAccess(to: labelsDirectory) {
+                if let maxImages, maxImages < 0 {
+                    throw VisionError.invalidInput("maxImages must be non-negative, received \(maxImages).")
                 }
-            }
-
-            if let explicitLabelsDir = labelsDirectory {
-                if let relTxt = relativeTxtSubpath {
-                    appendCandidate(explicitLabelsDir.appendingPathComponent(relTxt))
+                let fileManager = FileManager.default
+                var isDir: ObjCBool = false
+                guard fileManager.fileExists(atPath: imagesDirectory.path, isDirectory: &isDir), isDir.boolValue else {
+                    throw VisionError.invalidInput("Images directory not found: \(imagesDirectory.path)")
                 }
-                appendCandidate(explicitLabelsDir.appendingPathComponent("\(baseName).txt"))
-            }
 
-            // Same directory
-            appendCandidate(imgURL.deletingLastPathComponent().appendingPathComponent("\(baseName).txt"))
+                let resolvedClassLabels: [String]
+                if classLabels.isEmpty {
+                    resolvedClassLabels = YOLODatasetMetadata.parseYAML(at: imagesDirectory)?.classNames ?? []
+                } else {
+                    resolvedClassLabels = classLabels
+                }
 
-            if labelsDirectory == nil {
-                for autoDir in autoLabelDirs {
-                    if let relTxt = relativeTxtSubpath {
-                        appendCandidate(autoDir.appendingPathComponent(relTxt))
+                let supportedImageExts: Set<String> = ["jpg", "jpeg", "png", "bmp", "heic", "webp"]
+                var results: [YOLODatasetSample] = []
+
+                guard let enumerator = fileManager.enumerator(
+                    at: imagesDirectory,
+                    includingPropertiesForKeys: [.isRegularFileKey],
+                    options: [.skipsHiddenFiles]
+                ) else {
+                    return []
+                }
+
+                var imageURLs: [URL] = []
+                while let fileURL = enumerator.nextObject() as? URL {
+                    let ext = fileURL.pathExtension.lowercased()
+                    if supportedImageExts.contains(ext) {
+                        imageURLs.append(fileURL)
                     }
-                    appendCandidate(autoDir.appendingPathComponent("\(baseName).txt"))
                 }
 
-                // Sibling labels directory (replace last /images/ with /labels/)
-                if let lastRange = standardizedImgPath.range(of: "/images/", options: .backwards) {
-                    var replaced = standardizedImgPath
-                    replaced.replaceSubrange(lastRange, with: "/labels/")
-                    let txtPath = (replaced as NSString).deletingPathExtension + ".txt"
-                    appendCandidate(URL(fileURLWithPath: txtPath))
-                } else if standardizedImgPath.hasSuffix("/images") {
-                    let replaced = String(standardizedImgPath.dropLast("/images".count)) + "/labels"
-                    appendCandidate(URL(fileURLWithPath: replaced).appendingPathComponent("\(baseName).txt"))
+                imageURLs.sort { (lhs: URL, rhs: URL) -> Bool in
+                    if lhs.lastPathComponent != rhs.lastPathComponent {
+                        return lhs.lastPathComponent < rhs.lastPathComponent
+                    }
+                    return lhs.path < rhs.path
                 }
 
-                let imgPath = imgURL.path
-                if let lastRange = imgPath.range(of: "/images/", options: .backwards) {
-                    var replaced = imgPath
-                    replaced.replaceSubrange(lastRange, with: "/labels/")
-                    let txtPath = (replaced as NSString).deletingPathExtension + ".txt"
-                    appendCandidate(URL(fileURLWithPath: txtPath))
+                if let maxImages, maxImages < imageURLs.count {
+                    imageURLs = YOLODatasetSampling.sample(imageURLs, count: maxImages, seed: seed)
                 }
+
+                let standardizedImagesDir = imagesDirectory.standardizedFileURL
+                let imagesRootPrefix = standardizedImagesDir.path.hasSuffix("/")
+                    ? standardizedImagesDir.path
+                    : standardizedImagesDir.path + "/"
+
+                var autoLabelDirs: [URL] = []
+                if labelsDirectory == nil {
+                    if standardizedImagesDir.path.hasSuffix("/images") || standardizedImagesDir.lastPathComponent == "images" {
+                        autoLabelDirs.append(standardizedImagesDir.deletingLastPathComponent().appendingPathComponent("labels"))
+                    } else if standardizedImagesDir.deletingLastPathComponent().lastPathComponent == "images" {
+                        let labelsRoot = standardizedImagesDir
+                            .deletingLastPathComponent()
+                            .deletingLastPathComponent()
+                            .appendingPathComponent("labels")
+                        autoLabelDirs.append(labelsRoot.appendingPathComponent(standardizedImagesDir.lastPathComponent))
+                        autoLabelDirs.append(labelsRoot)
+                    }
+                }
+
+                for imgURL in imageURLs {
+                    let baseName = imgURL.deletingPathExtension().lastPathComponent
+                    let standardizedImgPath = imgURL.standardizedFileURL.path
+                    var relativeTxtSubpath: String?
+                    if standardizedImgPath.hasPrefix(imagesRootPrefix) {
+                        let relative = String(standardizedImgPath.dropFirst(imagesRootPrefix.count))
+                        relativeTxtSubpath = (relative as NSString).deletingPathExtension + ".txt"
+                    }
+
+                    // Candidate paths for annotation file
+                    var candidateLabelURLs: [URL] = []
+                    var seenCandidates: Set<String> = []
+                    func appendCandidate(_ url: URL) {
+                        let key = url.standardizedFileURL.path
+                        if seenCandidates.insert(key).inserted {
+                            candidateLabelURLs.append(url)
+                        }
+                    }
+
+                    if let explicitLabelsDir = labelsDirectory {
+                        if let relTxt = relativeTxtSubpath {
+                            appendCandidate(explicitLabelsDir.appendingPathComponent(relTxt))
+                        }
+                        appendCandidate(explicitLabelsDir.appendingPathComponent("\(baseName).txt"))
+                    }
+
+                    // Same directory
+                    appendCandidate(imgURL.deletingLastPathComponent().appendingPathComponent("\(baseName).txt"))
+
+                    if labelsDirectory == nil {
+                        for autoDir in autoLabelDirs {
+                            if let relTxt = relativeTxtSubpath {
+                                appendCandidate(autoDir.appendingPathComponent(relTxt))
+                            }
+                            appendCandidate(autoDir.appendingPathComponent("\(baseName).txt"))
+                        }
+
+                        // Sibling labels directory (replace last /images/ with /labels/)
+                        if let lastRange = standardizedImgPath.range(of: "/images/", options: .backwards) {
+                            var replaced = standardizedImgPath
+                            replaced.replaceSubrange(lastRange, with: "/labels/")
+                            let txtPath = (replaced as NSString).deletingPathExtension + ".txt"
+                            appendCandidate(URL(fileURLWithPath: txtPath))
+                        } else if standardizedImgPath.hasSuffix("/images") {
+                            let replaced = String(standardizedImgPath.dropLast("/images".count)) + "/labels"
+                            appendCandidate(URL(fileURLWithPath: replaced).appendingPathComponent("\(baseName).txt"))
+                        }
+
+                        let imgPath = imgURL.path
+                        if let lastRange = imgPath.range(of: "/images/", options: .backwards) {
+                            var replaced = imgPath
+                            replaced.replaceSubrange(lastRange, with: "/labels/")
+                            let txtPath = (replaced as NSString).deletingPathExtension + ".txt"
+                            appendCandidate(URL(fileURLWithPath: txtPath))
+                        }
+                    }
+
+                    var groundTruthBoxes: [BoundingBox] = []
+                    var resolvedLabelURL: URL?
+                    var malformed = false
+                    for labelURL in candidateLabelURLs where fileManager.fileExists(atPath: labelURL.path) {
+                        do {
+                            groundTruthBoxes = try validatedBoxes(fileURL: labelURL, classLabels: resolvedClassLabels)
+                            resolvedLabelURL = labelURL
+                        } catch {
+                            guard skipMalformedLabels else { throw error }
+                            malformed = true
+                        }
+                        break
+                    }
+                    if malformed { continue }
+
+                    results.append(YOLODatasetSample(imageURL: imgURL, labelURL: resolvedLabelURL, groundTruth: groundTruthBoxes))
+                }
+
+                return results
             }
-
-            var groundTruthBoxes: [BoundingBox] = []
-            var resolvedLabelURL: URL?
-            var malformed = false
-            for labelURL in candidateLabelURLs where fileManager.fileExists(atPath: labelURL.path) {
-                do {
-                    groundTruthBoxes = try validatedBoxes(fileURL: labelURL, classLabels: resolvedClassLabels)
-                    resolvedLabelURL = labelURL
-                } catch {
-                    guard skipMalformedLabels else { throw error }
-                    malformed = true
-                }
-                break
-            }
-            if malformed { continue }
-
-            results.append(YOLODatasetSample(imageURL: imgURL, labelURL: resolvedLabelURL, groundTruth: groundTruthBoxes))
         }
-
-        return results
     }
 }

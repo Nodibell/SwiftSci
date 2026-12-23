@@ -8,6 +8,7 @@
 
 #if canImport(MLX)
 import Foundation
+import SwiftDataFrame
 import MLX
 import MLXNN
 import SwiftML
@@ -42,7 +43,7 @@ extension YOLOXModel {
     ///   file-system error.
     public func exportONNX(to url: URL, inputWidth: Int, inputHeight: Int, decode: Bool = true) throws {
         let graph = try YOLOXExportGraph(model: self, width: inputWidth, height: inputHeight, decode: decode)
-        try YOLOXONNXWriter.write(graph).write(to: url, options: .atomic)
+        try SecurityScopedFileAccess.writeData(YOLOXONNXWriter.write(graph), to: url, options: .atomic)
     }
 
     /// Exports the network to a Core ML model (`.mlmodel`, NeuralNetwork, specification version 4).
@@ -63,8 +64,8 @@ extension YOLOXModel {
                              input: YOLOXCoreMLInput = .image, decode: Bool = true,
                              classNames: [String]? = nil) throws {
         let graph = try YOLOXExportGraph(model: self, width: inputWidth, height: inputHeight, decode: decode)
-        try YOLOXCoreMLWriter.write(graph, input: input, classNames: classNames)
-            .write(to: url, options: .atomic)
+        let data = try YOLOXCoreMLWriter.write(graph, input: input, classNames: classNames)
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 }
 

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 #if canImport(CoreGraphics)
 import CoreGraphics
 #endif
@@ -352,8 +353,10 @@ extension ImageDataset {
     /// - Throws: `VisionError.invalidInput` if the image cannot be read or decoded.
     /// - Returns: An `ImageDataset` with normalized RGB channels in `[0, 1]`.
     public static func load(from url: URL) throws -> ImageDataset {
-        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+        guard let cgImage = SecurityScopedFileAccess.withAccess(to: url, {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil as CGImage? }
+            return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        }) else {
             throw VisionError.invalidInput("Could not decode image at URL: \(url.path)")
         }
         return try from(cgImage: cgImage)
@@ -428,62 +431,64 @@ extension ImageDataset {
         targetSize: CGSize = CGSize(width: 224, height: 224),
         classes: [String]? = nil
     ) throws -> ImageFolderDataset {
-        let resolvedRoot = folderURL.resolvingSymlinksInPath()
-        let fileManager = FileManager.default
-        var isDir: ObjCBool = false
-        guard fileManager.fileExists(atPath: resolvedRoot.path, isDirectory: &isDir), isDir.boolValue else {
-            throw VisionError.invalidInput("Directory not found: \(folderURL.path)")
-        }
-
-        guard targetSize.width.isFinite, targetSize.height.isFinite,
-              targetSize.width >= 1.0, targetSize.height >= 1.0 else {
-            throw VisionError.invalidInput("targetSize dimensions must be positive: \(targetSize)")
-        }
-
-        let targetW = Int(round(targetSize.width))
-        let targetH = Int(round(targetSize.height))
-        guard targetW >= 1, targetH >= 1 else {
-            throw VisionError.invalidInput("targetSize pixel dimensions must be at least 1x1")
-        }
-
-        let subdirs = try immediateSubdirectories(in: resolvedRoot)
-        var subdirByName: [String: URL] = [:]
-        for dirURL in subdirs {
-            subdirByName[dirURL.lastPathComponent] = dirURL
-        }
-
-        let resolvedClasses: [String]
-        if let explicitClasses = classes {
-            resolvedClasses = explicitClasses
-        } else {
-            resolvedClasses = subdirByName.keys.sorted()
-        }
-
-        var images: [ImageDataset] = []
-        var labels: [Int] = []
-        var imageURLs: [URL] = []
-
-        for (labelIndex, className) in resolvedClasses.enumerated() {
-            guard let classDirURL = subdirByName[className] else { continue }
-            let urls = try collectSortedImageURLs(in: classDirURL)
-            for imgURL in urls {
-                guard let source = CGImageSourceCreateWithURL(imgURL as CFURL, nil),
-                      let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-                    throw VisionError.invalidInput("Could not decode image at URL: \(imgURL.path)")
-                }
-                let resized = try resizedDataset(from: cgImage, targetWidth: targetW, targetHeight: targetH)
-                images.append(resized)
-                labels.append(labelIndex)
-                imageURLs.append(imgURL)
+        try SecurityScopedFileAccess.withAccess(to: folderURL) {
+            let resolvedRoot = folderURL.resolvingSymlinksInPath()
+            let fileManager = FileManager.default
+            var isDir: ObjCBool = false
+            guard fileManager.fileExists(atPath: resolvedRoot.path, isDirectory: &isDir), isDir.boolValue else {
+                throw VisionError.invalidInput("Directory not found: \(folderURL.path)")
             }
-        }
 
-        return ImageFolderDataset(
-            images: images,
-            labels: labels,
-            classes: resolvedClasses,
-            imageURLs: imageURLs
-        )
+            guard targetSize.width.isFinite, targetSize.height.isFinite,
+                  targetSize.width >= 1.0, targetSize.height >= 1.0 else {
+                throw VisionError.invalidInput("targetSize dimensions must be positive: \(targetSize)")
+            }
+
+            let targetW = Int(round(targetSize.width))
+            let targetH = Int(round(targetSize.height))
+            guard targetW >= 1, targetH >= 1 else {
+                throw VisionError.invalidInput("targetSize pixel dimensions must be at least 1x1")
+            }
+
+            let subdirs = try immediateSubdirectories(in: resolvedRoot)
+            var subdirByName: [String: URL] = [:]
+            for dirURL in subdirs {
+                subdirByName[dirURL.lastPathComponent] = dirURL
+            }
+
+            let resolvedClasses: [String]
+            if let explicitClasses = classes {
+                resolvedClasses = explicitClasses
+            } else {
+                resolvedClasses = subdirByName.keys.sorted()
+            }
+
+            var images: [ImageDataset] = []
+            var labels: [Int] = []
+            var imageURLs: [URL] = []
+
+            for (labelIndex, className) in resolvedClasses.enumerated() {
+                guard let classDirURL = subdirByName[className] else { continue }
+                let urls = try collectSortedImageURLs(in: classDirURL)
+                for imgURL in urls {
+                    guard let source = CGImageSourceCreateWithURL(imgURL as CFURL, nil),
+                          let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+                        throw VisionError.invalidInput("Could not decode image at URL: \(imgURL.path)")
+                    }
+                    let resized = try resizedDataset(from: cgImage, targetWidth: targetW, targetHeight: targetH)
+                    images.append(resized)
+                    labels.append(labelIndex)
+                    imageURLs.append(imgURL)
+                }
+            }
+
+            return ImageFolderDataset(
+                images: images,
+                labels: labels,
+                classes: resolvedClasses,
+                imageURLs: imageURLs
+            )
+        }
     }
 
     /// Loads a split-aware image classification dataset from either a split directory layout or a flat class layout.
@@ -503,72 +508,74 @@ extension ImageDataset {
         at folderURL: URL,
         targetSize: CGSize = CGSize(width: 224, height: 224)
     ) throws -> SplitImageDataset {
-        let resolvedRoot = folderURL.resolvingSymlinksInPath()
-        let fileManager = FileManager.default
-        var isDir: ObjCBool = false
-        guard fileManager.fileExists(atPath: resolvedRoot.path, isDirectory: &isDir), isDir.boolValue else {
-            throw VisionError.invalidInput("Directory not found: \(folderURL.path)")
-        }
+        try SecurityScopedFileAccess.withAccess(to: folderURL) {
+            let resolvedRoot = folderURL.resolvingSymlinksInPath()
+            let fileManager = FileManager.default
+            var isDir: ObjCBool = false
+            guard fileManager.fileExists(atPath: resolvedRoot.path, isDirectory: &isDir), isDir.boolValue else {
+                throw VisionError.invalidInput("Directory not found: \(folderURL.path)")
+            }
 
-        guard targetSize.width.isFinite, targetSize.height.isFinite,
-              targetSize.width >= 1.0, targetSize.height >= 1.0 else {
-            throw VisionError.invalidInput("targetSize dimensions must be positive: \(targetSize)")
-        }
+            guard targetSize.width.isFinite, targetSize.height.isFinite,
+                  targetSize.width >= 1.0, targetSize.height >= 1.0 else {
+                throw VisionError.invalidInput("targetSize dimensions must be positive: \(targetSize)")
+            }
 
-        let topSubdirs = try immediateSubdirectories(in: resolvedRoot)
-        let trainAliases = ["train", "training"]
-        let valAliases = ["val", "valid", "validation"]
-        let testAliases = ["test", "testing"]
+            let topSubdirs = try immediateSubdirectories(in: resolvedRoot)
+            let trainAliases = ["train", "training"]
+            let valAliases = ["val", "valid", "validation"]
+            let testAliases = ["test", "testing"]
 
-        let trainDir = resolveSplitDirectory(from: topSubdirs, aliases: trainAliases)
-        let valDir = resolveSplitDirectory(from: topSubdirs, aliases: valAliases)
-        let testDir = resolveSplitDirectory(from: topSubdirs, aliases: testAliases)
+            let trainDir = resolveSplitDirectory(from: topSubdirs, aliases: trainAliases)
+            let valDir = resolveSplitDirectory(from: topSubdirs, aliases: valAliases)
+            let testDir = resolveSplitDirectory(from: topSubdirs, aliases: testAliases)
 
-        let hasAnySplitDir = (trainDir != nil || valDir != nil || testDir != nil)
-        guard hasAnySplitDir else {
-            let flatTrain = try loadFolder(at: resolvedRoot, targetSize: targetSize, classes: nil)
+            let hasAnySplitDir = (trainDir != nil || valDir != nil || testDir != nil)
+            guard hasAnySplitDir else {
+                let flatTrain = try loadFolder(at: resolvedRoot, targetSize: targetSize, classes: nil)
+                return SplitImageDataset(
+                    train: flatTrain,
+                    validation: nil,
+                    test: nil,
+                    classes: flatTrain.classes
+                )
+            }
+
+            guard let resolvedTrainDir = trainDir else {
+                throw VisionError.invalidInput("Split dataset folder is missing a 'train' or 'training' subdirectory: \(folderURL.path)")
+            }
+
+            var classUnion: Set<String> = []
+            for splitDir in [resolvedTrainDir, valDir, testDir].compactMap({ (dir: URL?) -> URL? in dir }) {
+                let classDirs = try immediateSubdirectories(in: splitDir)
+                for classDir in classDirs {
+                    classUnion.insert(classDir.lastPathComponent)
+                }
+            }
+
+            let globalClasses = classUnion.sorted()
+            let trainDataset = try loadFolder(at: resolvedTrainDir, targetSize: targetSize, classes: globalClasses)
+            let validationDataset: ImageFolderDataset?
+            if let resolvedValDir = valDir {
+                validationDataset = try loadFolder(at: resolvedValDir, targetSize: targetSize, classes: globalClasses)
+            } else {
+                validationDataset = nil
+            }
+
+            let testDataset: ImageFolderDataset?
+            if let resolvedTestDir = testDir {
+                testDataset = try loadFolder(at: resolvedTestDir, targetSize: targetSize, classes: globalClasses)
+            } else {
+                testDataset = nil
+            }
+
             return SplitImageDataset(
-                train: flatTrain,
-                validation: nil,
-                test: nil,
-                classes: flatTrain.classes
+                train: trainDataset,
+                validation: validationDataset,
+                test: testDataset,
+                classes: globalClasses
             )
         }
-
-        guard let resolvedTrainDir = trainDir else {
-            throw VisionError.invalidInput("Split dataset folder is missing a 'train' or 'training' subdirectory: \(folderURL.path)")
-        }
-
-        var classUnion: Set<String> = []
-        for splitDir in [resolvedTrainDir, valDir, testDir].compactMap({ (dir: URL?) -> URL? in dir }) {
-            let classDirs = try immediateSubdirectories(in: splitDir)
-            for classDir in classDirs {
-                classUnion.insert(classDir.lastPathComponent)
-            }
-        }
-
-        let globalClasses = classUnion.sorted()
-        let trainDataset = try loadFolder(at: resolvedTrainDir, targetSize: targetSize, classes: globalClasses)
-        let validationDataset: ImageFolderDataset?
-        if let resolvedValDir = valDir {
-            validationDataset = try loadFolder(at: resolvedValDir, targetSize: targetSize, classes: globalClasses)
-        } else {
-            validationDataset = nil
-        }
-
-        let testDataset: ImageFolderDataset?
-        if let resolvedTestDir = testDir {
-            testDataset = try loadFolder(at: resolvedTestDir, targetSize: targetSize, classes: globalClasses)
-        } else {
-            testDataset = nil
-        }
-
-        return SplitImageDataset(
-            train: trainDataset,
-            validation: validationDataset,
-            test: testDataset,
-            classes: globalClasses
-        )
     }
 
     // MARK: - Private Folder & Resize Helpers

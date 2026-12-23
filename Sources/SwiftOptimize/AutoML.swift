@@ -49,6 +49,12 @@ public struct AutoMLStrategy: Sendable, Equatable, Hashable, CustomStringConvert
 
     /// Evaluates deterministic seeded random hyperparameter samples over ``ParameterSpace`` across candidate model families.
     public static let randomSearch = AutoMLStrategy(rawValue: "randomSearch")
+
+    /// Evaluates hyperparameter configurations per model family using Gaussian Process Bayesian optimization.
+    public static let bayesian = AutoMLStrategy(rawValue: "bayesian")
+
+    /// Evaluates hyperparameter configurations per model family using multi-fidelity Hyperband search.
+    public static let hyperband = AutoMLStrategy(rawValue: "hyperband")
 }
 
 // MARK: - Errors
@@ -262,11 +268,11 @@ public actor AutoML {
     public private(set) var seed: Int
     /// Search budget controlling trial limits, duration caps, and bounded concurrency for search strategies.
     public private(set) var budget: SearchBudget
-    /// Number of random parameter samples per model family when `strategy == .randomSearch`.
+    /// Number of random or Bayesian hyperparameter trials per model family for `.randomSearch` and `.bayesian`.
     public private(set) var searchIterations: Int
-    /// 64-bit seed used by ``ParameterSpace/samplePoints(count:seed:)`` for `.randomSearch`.
+    /// 64-bit seed used by search strategies (`.randomSearch`, `.bayesian`, `.hyperband`) for deterministic sampling.
     public private(set) var searchSeed: UInt64
-    /// Termination reason recorded by `.gridSearch` or `.randomSearch` during the latest `fit` call.
+    /// Termination reason recorded by `.gridSearch`, `.randomSearch`, `.bayesian`, or `.hyperband` during the latest `fit` call.
     public private(set) var searchTerminationReason: SearchTerminationReason?
 
     /// Task type resolved during the last `fit` call.
@@ -291,8 +297,8 @@ public actor AutoML {
     ///   - taskType: Problem domain (default: `.auto`).
     ///   - nFolds: Number of cross-validation folds, at least 2 (default: 3).
     ///   - seed: Random seed (default: 42).
-    ///   - budget: Search budget for `.gridSearch` and `.randomSearch` strategies (default: `SearchBudget()`).
-    ///   - searchIterations: Random samples per model family for `.randomSearch` (default: 8).
+    ///   - budget: Search budget for `.gridSearch`, `.randomSearch`, `.bayesian`, and `.hyperband` strategies (default: `SearchBudget()`).
+    ///   - searchIterations: Trials per model family for `.randomSearch` and `.bayesian` (default: 8).
     public init(
         timeBudgetSeconds: Double = 60.0,
         strategy: AutoMLStrategy = .modelSelection,
@@ -318,8 +324,8 @@ public actor AutoML {
     ///   - strategy: Search strategy (default: `.modelSelection`).
     ///   - taskType: Problem domain (default: `.auto`).
     ///   - nFolds: Number of cross-validation folds, at least 2 (default: 3).
-    ///   - budget: Search budget for `.gridSearch` and `.randomSearch` strategies (default: `SearchBudget()`).
-    ///   - searchIterations: Random samples per model family for `.randomSearch` (default: 8).
+    ///   - budget: Search budget for `.gridSearch`, `.randomSearch`, `.bayesian`, and `.hyperband` strategies (default: `SearchBudget()`).
+    ///   - searchIterations: Trials per model family for `.randomSearch` and `.bayesian` (default: 8).
     ///   - seed: 64-bit random seed for deterministic fold shuffling and hyperparameter sampling.
     public init(
         timeBudgetSeconds: Double = 60.0,
@@ -351,7 +357,7 @@ public actor AutoML {
         guard nFolds >= 2 else {
             throw AutoMLError.invalidInput("nFolds must be at least 2, got \(nFolds)")
         }
-        if strategy == .randomSearch, searchIterations <= 0 {
+        if (strategy == .randomSearch || strategy == .bayesian), searchIterations <= 0 {
             throw AutoMLError.invalidInput("searchIterations must be at least 1, got \(searchIterations)")
         }
         if let maxTrials = budget.maxTrials, maxTrials <= 0 {
@@ -427,6 +433,7 @@ public actor AutoML {
             let entry: AutoMLLeaderboardEntry
             let candidate: CandidateSpec
             let order: Int
+            let fidelity: Int
             let pooledTrue: [Double]
             let pooledPred: [Double]
         }
@@ -441,14 +448,7 @@ public actor AutoML {
                 searchSeed: searchSeed,
                 estimatorSeed: seed
             )
-            var effectiveBudget = budget
-            let timeBudgetDuration = Duration.seconds(max(0.0, timeBudgetSeconds))
-            if let explicitDuration = effectiveBudget.maxDuration {
-                effectiveBudget.maxDuration = min(explicitDuration, timeBudgetDuration)
-            } else {
-                effectiveBudget.maxDuration = timeBudgetDuration
-            }
-
+            let effectiveBudget = Self.mergedBudget(budget: budget, timeBudgetSeconds: timeBudgetSeconds)
             let cappedCount = effectiveBudget.maxTrials.map { min($0, candidates.count) } ?? candidates.count
 
             enum CandidateOutcome: Sendable {
@@ -462,33 +462,24 @@ public actor AutoML {
                 budget: effectiveBudget
             ) { index in
                 let candidate = candidates[index]
-                var foldScores: [Double] = []
-                var pooledTrue: [Double] = []
-                var pooledPred: [Double] = []
-                foldScores.reserveCapacity(folds.count)
-
                 do {
-                    for fold in folds {
-                        try Task.checkCancellation()
-                        let preds = try await candidate.fitPredict(fold.trainFeatures, fold.trainTargets, fold.valFeatures)
-                        guard preds.count == fold.valTargets.count else {
-                            throw AutoMLError.invalidInput("predicted \(preds.count) values for \(fold.valTargets.count) validation samples")
-                        }
-                        let score = try Self.scoreFold(
-                            isClassification: isClassification,
-                            yTrue: fold.valTargets,
-                            yPred: preds,
-                            metricName: metricName
-                        )
-                        foldScores.append(score)
-                        pooledTrue.append(contentsOf: fold.valTargets)
-                        pooledPred.append(contentsOf: preds)
-                    }
-                    return (foldScores: foldScores, payload: CandidateOutcome.succeeded(candidate, pooledTrue, pooledPred))
+                    let result = try await Self.evaluateCandidateOnFolds(
+                        candidate: candidate,
+                        folds: folds,
+                        isClassification: isClassification,
+                        metricName: metricName
+                    )
+                    return (
+                        foldScores: result.foldScores,
+                        payload: CandidateOutcome.succeeded(candidate, result.pooledTrue, result.pooledPred)
+                    )
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    return (foldScores: [0.0], payload: CandidateOutcome.failed(name: candidate.displayName, reason: error.localizedDescription))
+                    return (
+                        foldScores: [0.0],
+                        payload: CandidateOutcome.failed(name: candidate.displayName, reason: error.localizedDescription)
+                    )
                 }
             }
 
@@ -511,12 +502,242 @@ public actor AutoML {
                         entry: entry,
                         candidate: candidate,
                         order: trial.trialIndex,
+                        fidelity: 1,
                         pooledTrue: pooledTrue,
                         pooledPred: pooledPred
                     ))
                 case .failed(let name, let reason):
                     failures.append(AutoMLCandidateFailure(name: name, reason: reason))
                 }
+            }
+        } else if strategy == .bayesian || strategy == .hyperband {
+            let families = Self.modelFamilySearchSpecs(isClassification: isClassification)
+            let baseBudget = Self.mergedBudget(budget: budget, timeBudgetSeconds: timeBudgetSeconds)
+            let clock = ContinuousClock()
+            let searchStart = clock.now
+            let searchDeadline = baseBudget.maxDuration.map { searchStart.advanced(by: $0) }
+
+            var remainingTrials = baseBudget.maxTrials
+            var globalOrderOffset = 0
+            var sawCancellation = false
+            var hitTimeLimit = false
+            var hitTrialLimit = false
+
+            let maxResource = 9
+            let minResource = 1
+            let reductionFactor = 3
+
+            for (familyIndex, family) in families.enumerated() {
+                if Task.isCancelled {
+                    if evaluated.isEmpty && failures.isEmpty {
+                        throw CancellationError()
+                    }
+                    sawCancellation = true
+                    break
+                }
+                if let searchDeadline, clock.now >= searchDeadline, !evaluated.isEmpty || !failures.isEmpty {
+                    hitTimeLimit = true
+                    break
+                }
+                if let rem = remainingTrials, rem <= 0 {
+                    hitTrialLimit = true
+                    break
+                }
+
+                let familiesLeft = families.count - familyIndex
+                let familyMaxTrials = remainingTrials.map { max(1, ($0 + familiesLeft - 1) / familiesLeft) }
+                let remainingDuration: Duration? = searchDeadline.map { deadlineInstant in
+                    let now = clock.now
+                    return now >= deadlineInstant ? .zero : now.duration(to: deadlineInstant)
+                }
+                var familyBudget = baseBudget
+                familyBudget.maxTrials = familyMaxTrials
+                familyBudget.maxDuration = remainingDuration
+
+                let familySeed = searchSeed &+ UInt64(familyIndex + 1) &* 0x9E37_79B9_7F4A_7C15
+                let estimatorSeed = seed
+                let collector = LockedEvaluationCollector()
+
+                if strategy == .bayesian {
+                    let initialRandom = min(3, max(1, searchIterations / 2))
+                    let result = try await HyperparameterSearch.bayesianSearch(
+                        space: family.space,
+                        iterations: searchIterations,
+                        initialRandomTrials: initialRandom,
+                        acquisition: .expectedImprovement,
+                        seed: familySeed,
+                        budget: familyBudget
+                    ) { point in
+                        let candidate = family.makeCandidate(point, estimatorSeed)
+                        let trialStart = clock.now
+                        do {
+                            let evalResult = try await Self.evaluateCandidateOnFolds(
+                                candidate: candidate,
+                                folds: folds,
+                                isClassification: isClassification,
+                                metricName: metricName
+                            )
+                            let elapsed = HyperparameterSearch.seconds(from: trialStart.duration(to: clock.now))
+                            collector.recordSuccess(
+                                key: EvaluationKey(point: point, resource: 1),
+                                candidate: candidate,
+                                foldScores: evalResult.foldScores,
+                                pooledTrue: evalResult.pooledTrue,
+                                pooledPred: evalResult.pooledPred,
+                                duration: elapsed
+                            )
+                            return evalResult.foldScores
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            collector.recordFailure(
+                                key: EvaluationKey(point: point, resource: 1),
+                                name: candidate.displayName,
+                                reason: error.localizedDescription
+                            )
+                            return [-1.0]
+                        }
+                    }
+
+                    var seenPoints: Set<ParameterPoint> = []
+                    for trial in result.trials {
+                        guard seenPoints.insert(trial.point).inserted else { continue }
+                        let key = EvaluationKey(point: trial.point, resource: 1)
+                        guard let record = collector.record(for: key) else { continue }
+                        switch record {
+                        case .succeeded(let candidate, _, let pooledTrue, let pooledPred, let duration):
+                            let entry = AutoMLLeaderboardEntry(
+                                name: candidate.name,
+                                parameters: candidate.parameters,
+                                metricName: metricName,
+                                meanScore: trial.meanScore,
+                                stdScore: trial.stdScore,
+                                foldScores: trial.foldScores,
+                                fitDuration: duration
+                            )
+                            evaluated.append(Evaluated(
+                                entry: entry,
+                                candidate: candidate,
+                                order: globalOrderOffset + trial.trialIndex,
+                                fidelity: 1,
+                                pooledTrue: pooledTrue,
+                                pooledPred: pooledPred
+                            ))
+                        case .failed(let name, let reason):
+                            failures.append(AutoMLCandidateFailure(name: name, reason: reason))
+                        }
+                    }
+
+                    globalOrderOffset += result.trials.count
+                    if let rem = remainingTrials {
+                        remainingTrials = max(0, rem - result.trials.count)
+                    }
+                    if result.terminationReason == .cancelled {
+                        sawCancellation = true
+                        break
+                    } else if result.terminationReason == .timeLimitReached {
+                        hitTimeLimit = true
+                        break
+                    } else if result.terminationReason == .trialLimitReached {
+                        hitTrialLimit = true
+                    }
+                } else {
+                    let hb = try await HyperparameterSearch.runHyperband(
+                        space: family.space,
+                        minResource: minResource,
+                        maxResource: maxResource,
+                        reductionFactor: reductionFactor,
+                        seed: familySeed,
+                        budget: familyBudget
+                    ) { point, resource in
+                        let candidate = family.makeCandidate(point, estimatorSeed)
+                        let trialStart = clock.now
+                        do {
+                            let evalResult = try await Self.evaluateCandidateOnFolds(
+                                candidate: candidate,
+                                folds: folds,
+                                isClassification: isClassification,
+                                metricName: metricName,
+                                subsampleResource: resource,
+                                maxResource: maxResource,
+                                subsampleSeed: familySeed &+ UInt64(resource) &* 0xBF58_476D_1CE4_E5B9
+                            )
+                            let elapsed = HyperparameterSearch.seconds(from: trialStart.duration(to: clock.now))
+                            collector.recordSuccess(
+                                key: EvaluationKey(point: point, resource: resource),
+                                candidate: candidate,
+                                foldScores: evalResult.foldScores,
+                                pooledTrue: evalResult.pooledTrue,
+                                pooledPred: evalResult.pooledPred,
+                                duration: elapsed
+                            )
+                            return evalResult.foldScores
+                        } catch is CancellationError {
+                            throw CancellationError()
+                        } catch {
+                            collector.recordFailure(
+                                key: EvaluationKey(point: point, resource: resource),
+                                name: candidate.displayName,
+                                reason: error.localizedDescription
+                            )
+                            return [-1.0]
+                        }
+                    }
+
+                    // Keep each point's highest-resource evaluation for the leaderboard.
+                    var seenPoints: Set<ParameterPoint> = []
+                    for trial in hb.multiFidelityTrials {
+                        guard seenPoints.insert(trial.point).inserted else { continue }
+                        let key = EvaluationKey(point: trial.point, resource: trial.resource)
+                        guard let record = collector.record(for: key) else { continue }
+                        switch record {
+                        case .succeeded(let candidate, _, let pooledTrue, let pooledPred, let duration):
+                            let entry = AutoMLLeaderboardEntry(
+                                name: candidate.name,
+                                parameters: candidate.parameters,
+                                metricName: metricName,
+                                meanScore: trial.meanScore,
+                                stdScore: trial.stdScore,
+                                foldScores: trial.foldScores,
+                                fitDuration: duration
+                            )
+                            evaluated.append(Evaluated(
+                                entry: entry,
+                                candidate: candidate,
+                                order: globalOrderOffset + trial.trialIndex,
+                                fidelity: trial.resource,
+                                pooledTrue: pooledTrue,
+                                pooledPred: pooledPred
+                            ))
+                        case .failed(let name, let reason):
+                            failures.append(AutoMLCandidateFailure(name: name, reason: reason))
+                        }
+                    }
+
+                    globalOrderOffset += hb.multiFidelityTrials.count
+                    if let rem = remainingTrials {
+                        remainingTrials = max(0, rem - hb.multiFidelityTrials.count)
+                    }
+                    if hb.result.terminationReason == .cancelled {
+                        sawCancellation = true
+                        break
+                    } else if hb.result.terminationReason == .timeLimitReached {
+                        hitTimeLimit = true
+                        break
+                    } else if hb.result.terminationReason == .trialLimitReached {
+                        hitTrialLimit = true
+                    }
+                }
+            }
+
+            if sawCancellation || Task.isCancelled {
+                searchTerminationReason = .cancelled
+            } else if hitTimeLimit {
+                searchTerminationReason = .timeLimitReached
+            } else if hitTrialLimit {
+                searchTerminationReason = .trialLimitReached
+            } else {
+                searchTerminationReason = .completed
             }
         } else {
             let candidates = Self.baselineCandidates(isClassification: isClassification, seed: seed)
@@ -568,14 +789,17 @@ public actor AutoML {
                     foldScores: foldScores,
                     fitDuration: Date().timeIntervalSince(candStart)
                 )
-                evaluated.append(Evaluated(entry: entry, candidate: candidate, order: order, pooledTrue: pooledTrue, pooledPred: pooledPred))
+                evaluated.append(Evaluated(entry: entry, candidate: candidate, order: order, fidelity: 1, pooledTrue: pooledTrue, pooledPred: pooledPred))
             }
         }
 
         failedCandidates = failures
 
-        // 4. Rank: mean desc, std asc, candidate order asc
+        // 4. Rank: (for Hyperband: highest fidelity first), then mean desc, std asc, candidate order asc
         evaluated.sort { a, b in
+            if strategy == .hyperband && a.fidelity != b.fidelity {
+                return a.fidelity > b.fidelity
+            }
             if a.entry.meanScore != b.entry.meanScore { return a.entry.meanScore > b.entry.meanScore }
             if a.entry.stdScore != b.entry.stdScore { return a.entry.stdScore < b.entry.stdScore }
             return a.order < b.order
@@ -689,6 +913,180 @@ public actor AutoML {
             throw AutoMLError.invalidInput("non-finite \(metricName) on a validation fold")
         }
         return score
+    }
+
+    private struct EvaluationKey: Hashable, Sendable {
+        let point: ParameterPoint
+        let resource: Int
+    }
+
+    private final class LockedEvaluationCollector: @unchecked Sendable {
+        // SAFETY: All mutable state in `records` is synchronized exclusively via `lock`.
+        enum Record: Sendable {
+            case succeeded(CandidateSpec, [Double], [Double], [Double], Double)
+            case failed(name: String, reason: String)
+        }
+
+        private let lock = NSLock()
+        private var records: [EvaluationKey: Record] = [:]
+
+        func recordSuccess(
+            key: EvaluationKey,
+            candidate: CandidateSpec,
+            foldScores: [Double],
+            pooledTrue: [Double],
+            pooledPred: [Double],
+            duration: Double
+        ) {
+            lock.lock()
+            defer { lock.unlock() }
+            records[key] = .succeeded(candidate, foldScores, pooledTrue, pooledPred, duration)
+        }
+
+        func recordFailure(key: EvaluationKey, name: String, reason: String) {
+            lock.lock()
+            defer { lock.unlock() }
+            records[key] = .failed(name: name, reason: reason)
+        }
+
+        func record(for key: EvaluationKey) -> Record? {
+            lock.lock()
+            defer { lock.unlock() }
+            return records[key]
+        }
+    }
+
+    private static func mergedBudget(budget: SearchBudget, timeBudgetSeconds: Double) -> SearchBudget {
+        var effectiveBudget = budget
+        let timeBudgetDuration = Duration.seconds(max(0.0, timeBudgetSeconds))
+        if let explicitDuration = effectiveBudget.maxDuration {
+            effectiveBudget.maxDuration = min(explicitDuration, timeBudgetDuration)
+        } else {
+            effectiveBudget.maxDuration = timeBudgetDuration
+        }
+        return effectiveBudget
+    }
+
+    private static func evaluateCandidateOnFolds(
+        candidate: CandidateSpec,
+        folds: [Fold],
+        isClassification: Bool,
+        metricName: String,
+        subsampleResource: Int? = nil,
+        maxResource: Int? = nil,
+        subsampleSeed: UInt64 = 42
+    ) async throws -> (foldScores: [Double], pooledTrue: [Double], pooledPred: [Double]) {
+        var foldScores: [Double] = []
+        var pooledTrue: [Double] = []
+        var pooledPred: [Double] = []
+        foldScores.reserveCapacity(folds.count)
+
+        for (foldIndex, fold) in folds.enumerated() {
+            try Task.checkCancellation()
+            let trainX: [[Double]]
+            let trainY: [Double]
+            if let resource = subsampleResource, let maxRes = maxResource, resource < maxRes {
+                let foldSeed = subsampleSeed &+ UInt64(foldIndex + 1) &* 0x9E37_79B9_7F4A_7C15
+                (trainX, trainY) = Self.subsampleTrainingFold(
+                    features: fold.trainFeatures,
+                    targets: fold.trainTargets,
+                    resource: resource,
+                    maxResource: maxRes,
+                    isClassification: isClassification,
+                    seed: foldSeed
+                )
+            } else {
+                trainX = fold.trainFeatures
+                trainY = fold.trainTargets
+            }
+
+            let preds = try await candidate.fitPredict(trainX, trainY, fold.valFeatures)
+            guard preds.count == fold.valTargets.count else {
+                throw AutoMLError.invalidInput("predicted \(preds.count) values for \(fold.valTargets.count) validation samples")
+            }
+            let score = try Self.scoreFold(
+                isClassification: isClassification,
+                yTrue: fold.valTargets,
+                yPred: preds,
+                metricName: metricName
+            )
+            foldScores.append(score)
+            pooledTrue.append(contentsOf: fold.valTargets)
+            pooledPred.append(contentsOf: preds)
+        }
+        return (foldScores: foldScores, pooledTrue: pooledTrue, pooledPred: pooledPred)
+    }
+
+    private static func subsampleTrainingFold(
+        features: [[Double]],
+        targets: [Double],
+        resource: Int,
+        maxResource: Int,
+        isClassification: Bool,
+        seed: UInt64
+    ) -> ([[Double]], [Double]) {
+        let total = features.count
+        guard resource < maxResource, total > 4 else {
+            return (features, targets)
+        }
+        let fraction = Double(resource) / Double(maxResource)
+        var rng = SplitMix64(seed: seed)
+
+        if isClassification {
+            var byClass: [Int: [Int]] = [:]
+            for (idx, target) in targets.enumerated() {
+                byClass[Int(target.rounded()), default: []].append(idx)
+            }
+            let sortedLabels = byClass.keys.sorted()
+            let minRequired = min(total, max(sortedLabels.count * 2, 4))
+            let targetCount = min(total, max(minRequired, Int(ceil(Double(total) * fraction))))
+            if targetCount >= total {
+                return (features, targets)
+            }
+
+            var shuffledPerClass: [[Int]] = []
+            shuffledPerClass.reserveCapacity(sortedLabels.count)
+            for label in sortedLabels {
+                var indices = byClass[label]!
+                if indices.count > 1 {
+                    for i in stride(from: indices.count - 1, through: 1, by: -1) {
+                        let j = rng.nextInt(upperBound: i + 1)
+                        indices.swapAt(i, j)
+                    }
+                }
+                shuffledPerClass.append(indices)
+            }
+
+            var selected: [Int] = []
+            selected.reserveCapacity(targetCount)
+            var cursors = [Int](repeating: 0, count: shuffledPerClass.count)
+            while selected.count < targetCount {
+                var addedAny = false
+                for classIdx in 0..<shuffledPerClass.count where selected.count < targetCount {
+                    let cursor = cursors[classIdx]
+                    if cursor < shuffledPerClass[classIdx].count {
+                        selected.append(shuffledPerClass[classIdx][cursor])
+                        cursors[classIdx] += 1
+                        addedAny = true
+                    }
+                }
+                if !addedAny { break }
+            }
+            selected.sort()
+            return (selected.map { features[$0] }, selected.map { targets[$0] })
+        } else {
+            let targetCount = min(total, max(4, Int(ceil(Double(total) * fraction))))
+            if targetCount >= total {
+                return (features, targets)
+            }
+            var indices = Array(0..<total)
+            for i in stride(from: indices.count - 1, through: 1, by: -1) {
+                let j = rng.nextInt(upperBound: i + 1)
+                indices.swapAt(i, j)
+            }
+            let selected = Array(indices.prefix(targetCount)).sorted()
+            return (selected.map { features[$0] }, selected.map { targets[$0] })
+        }
     }
 
     private struct CandidateSpec: Sendable {

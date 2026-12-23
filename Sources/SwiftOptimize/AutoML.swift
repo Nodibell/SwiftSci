@@ -183,20 +183,42 @@ public enum AutoMLFittedModel: Persistable, CoreMLExportable {
         }
     }
 
-    /// Saves the refitted AutoML model as JSON (``EstimatorModelState``) using security-scoped file access.
+    /// Saves the refitted AutoML model as JSON (`EstimatorModelState`, or pipeline archive when wrapping
+    /// preprocessing transformers) using security-scoped file access.
     /// - Parameter url: Destination file URL.
     /// - Throws: `SwiftMLError.notFitted` or `SwiftMLError.unsupportedOperation` if the underlying estimator cannot be serialized, or encoding/I/O errors.
     public func save(to url: URL) async throws {
-        let state: EstimatorModelState
-        switch self {
-        case .classifier(let classifier):
-            state = try await EstimatorModelState(classifier: classifier)
-        case .regressor(let regressor):
-            state = try await EstimatorModelState(regressor: regressor)
-        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        let data = try encoder.encode(state)
+        let data: Data
+        switch self {
+        case .classifier(let classifier):
+            if let pipeline = classifier as? ClassificationPipeline {
+                let archive = AutoMLPipelineArchive(
+                    kind: .classification,
+                    featureNames: pipeline.fittedFeatureNames,
+                    steps: try pipeline.transformers.map { try TransformerState($0) },
+                    estimator: try await EstimatorModelState(classifier: pipeline.estimator)
+                )
+                data = try encoder.encode(archive)
+            } else {
+                let state = try await EstimatorModelState(classifier: classifier)
+                data = try encoder.encode(state)
+            }
+        case .regressor(let regressor):
+            if let pipeline = regressor as? RegressionPipeline {
+                let archive = AutoMLPipelineArchive(
+                    kind: .regression,
+                    featureNames: pipeline.preparedFeatureNames,
+                    steps: try pipeline.transformers.map { try TransformerState($0) },
+                    estimator: try await EstimatorModelState(regressor: pipeline.estimator)
+                )
+                data = try encoder.encode(archive)
+            } else {
+                let state = try await EstimatorModelState(regressor: regressor)
+                data = try encoder.encode(state)
+            }
+        }
         try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
@@ -206,7 +228,27 @@ public enum AutoMLFittedModel: Persistable, CoreMLExportable {
     /// - Returns: A restored ``AutoMLFittedModel`` (`.classifier` or `.regressor`).
     public static func load(from url: URL) async throws -> AutoMLFittedModel {
         let data = try SecurityScopedFileAccess.readData(from: url)
-        let state = try JSONDecoder().decode(EstimatorModelState.self, from: data)
+        let decoder = JSONDecoder()
+        if let archive = try? decoder.decode(AutoMLPipelineArchive.self, from: data) {
+            let transformers = try archive.steps.map { try $0.makeTransformer() }
+            switch archive.kind {
+            case .classification:
+                let estimator = try archive.estimator.makeClassifier()
+                return .classifier(ClassificationPipeline(
+                    transformers: transformers,
+                    estimator: estimator,
+                    fittedFeatureNames: archive.featureNames
+                ))
+            case .regression:
+                let estimator = try archive.estimator.makeRegressor()
+                return .regressor(RegressionPipeline(
+                    transformers: transformers,
+                    estimator: estimator,
+                    fittedFeatureNames: archive.featureNames
+                ))
+            }
+        }
+        let state = try decoder.decode(EstimatorModelState.self, from: data)
         switch state {
         case .logisticRegression, .decisionTreeClassifier, .randomForestClassifier,
              .mlpClassifier, .oneVsRest, .linearSVC,
@@ -216,6 +258,27 @@ public enum AutoMLFittedModel: Persistable, CoreMLExportable {
              .gradientBoostedTreesRegressor, .mlpRegressor, .histGradientBoostingRegressor:
             return .regressor(try state.makeRegressor())
         }
+    }
+}
+
+private struct AutoMLPipelineArchive: Codable, Sendable {
+    enum Kind: String, Codable, Sendable {
+        case classification
+        case regression
+    }
+
+    let autoMLPipelineVersion: Int
+    let kind: Kind
+    let featureNames: [String]?
+    let steps: [TransformerState]
+    let estimator: EstimatorModelState
+
+    init(kind: Kind, featureNames: [String]?, steps: [TransformerState], estimator: EstimatorModelState) {
+        self.autoMLPipelineVersion = 1
+        self.kind = kind
+        self.featureNames = featureNames
+        self.steps = steps
+        self.estimator = estimator
     }
 }
 
@@ -272,9 +335,13 @@ public actor AutoML {
     public private(set) var searchIterations: Int
     /// 64-bit seed used by search strategies (`.randomSearch`, `.bayesian`, `.hyperband`) for deterministic sampling.
     public private(set) var searchSeed: UInt64
+    /// Whether search strategies include inside-fold `"imputer"` and `"scaler"` preprocessing dimensions.
+    public private(set) var includePreprocessingSearch: Bool
     /// Termination reason recorded by `.gridSearch`, `.randomSearch`, `.bayesian`, or `.hyperband` during the latest `fit` call.
     public private(set) var searchTerminationReason: SearchTerminationReason?
 
+    /// Profile and ``TargetLeakageDetector`` warnings captured during the latest `fit(dataFrame:...)` call, or `nil`.
+    public private(set) var lastDataProfile: AutoMLDataProfile?
     /// Task type resolved during the last `fit` call.
     public private(set) var resolvedTaskType: AutoMLTaskType?
     /// Display name of the winning candidate.
@@ -299,6 +366,7 @@ public actor AutoML {
     ///   - seed: Random seed (default: 42).
     ///   - budget: Search budget for `.gridSearch`, `.randomSearch`, `.bayesian`, and `.hyperband` strategies (default: `SearchBudget()`).
     ///   - searchIterations: Trials per model family for `.randomSearch` and `.bayesian` (default: 8).
+    ///   - includePreprocessingSearch: When `true`, searches inside-fold imputation and scaling dimensions and wraps refitted models in a pipeline (default: `false`).
     public init(
         timeBudgetSeconds: Double = 60.0,
         strategy: AutoMLStrategy = .modelSelection,
@@ -306,7 +374,8 @@ public actor AutoML {
         nFolds: Int = 3,
         seed: Int = 42,
         budget: SearchBudget = SearchBudget(),
-        searchIterations: Int = 8
+        searchIterations: Int = 8,
+        includePreprocessingSearch: Bool = false
     ) {
         self.timeBudgetSeconds = timeBudgetSeconds
         self.strategy = strategy
@@ -316,6 +385,7 @@ public actor AutoML {
         self.searchSeed = UInt64(bitPattern: Int64(seed))
         self.budget = budget
         self.searchIterations = searchIterations
+        self.includePreprocessingSearch = includePreprocessingSearch
     }
 
     /// Creates a new AutoML controller with an explicit 64-bit search seed.
@@ -327,6 +397,7 @@ public actor AutoML {
     ///   - budget: Search budget for `.gridSearch`, `.randomSearch`, `.bayesian`, and `.hyperband` strategies (default: `SearchBudget()`).
     ///   - searchIterations: Trials per model family for `.randomSearch` and `.bayesian` (default: 8).
     ///   - seed: 64-bit random seed for deterministic fold shuffling and hyperparameter sampling.
+    ///   - includePreprocessingSearch: When `true`, searches inside-fold imputation and scaling dimensions and wraps refitted models in a pipeline (default: `false`).
     public init(
         timeBudgetSeconds: Double = 60.0,
         strategy: AutoMLStrategy = .modelSelection,
@@ -334,7 +405,8 @@ public actor AutoML {
         nFolds: Int = 3,
         budget: SearchBudget = SearchBudget(),
         searchIterations: Int = 8,
-        seed: UInt64
+        seed: UInt64,
+        includePreprocessingSearch: Bool = false
     ) {
         self.timeBudgetSeconds = timeBudgetSeconds
         self.strategy = strategy
@@ -344,6 +416,7 @@ public actor AutoML {
         self.searchSeed = seed
         self.budget = budget
         self.searchIterations = searchIterations
+        self.includePreprocessingSearch = includePreprocessingSearch
     }
 
     /// Runs model selection with cross-validation.
@@ -354,6 +427,20 @@ public actor AutoML {
     ///   and `time_spent_seconds`. Classification reports include the confusion matrix.
     /// - Throws: ``AutoMLError`` for invalid or ambiguous input, `CancellationError` if the parent task is cancelled.
     public func fit(features: [[Double]], targets: [Double]) async throws -> EvaluationReport {
+        try await fitInternal(
+            features: features,
+            targets: targets,
+            forcePreprocessingSearch: false,
+            dataProfile: nil
+        )
+    }
+
+    internal func fitInternal(
+        features: [[Double]],
+        targets: [Double],
+        forcePreprocessingSearch: Bool,
+        dataProfile: AutoMLDataProfile?
+    ) async throws -> EvaluationReport {
         guard nFolds >= 2 else {
             throw AutoMLError.invalidInput("nFolds must be at least 2, got \(nFolds)")
         }
@@ -383,9 +470,12 @@ public actor AutoML {
         bestCandidateSpec = nil
         fittedBestModel = nil
         searchTerminationReason = nil
+        lastDataProfile = dataProfile
+
+        let usePreprocessing = includePreprocessingSearch || forcePreprocessingSearch
 
         // 1. Task type
-        let isClassification = try resolveTaskType(targets: targets)
+        let isClassification = try Self.resolveTaskType(targets: targets, requestedTaskType: taskType)
         resolvedTaskType = isClassification ? .classification : .regression
 
         // 2. Folds
@@ -446,7 +536,8 @@ public actor AutoML {
                 isClassification: isClassification,
                 searchIterations: searchIterations,
                 searchSeed: searchSeed,
-                estimatorSeed: seed
+                estimatorSeed: seed,
+                includePreprocessing: usePreprocessing
             )
             let effectiveBudget = Self.mergedBudget(budget: budget, timeBudgetSeconds: timeBudgetSeconds)
             let cappedCount = effectiveBudget.maxTrials.map { min($0, candidates.count) } ?? candidates.count
@@ -511,7 +602,10 @@ public actor AutoML {
                 }
             }
         } else if strategy == .bayesian || strategy == .hyperband {
-            let families = Self.modelFamilySearchSpecs(isClassification: isClassification)
+            let families = Self.modelFamilySearchSpecs(
+                isClassification: isClassification,
+                includePreprocessing: usePreprocessing
+            )
             let baseBudget = Self.mergedBudget(budget: budget, timeBudgetSeconds: timeBudgetSeconds)
             let clock = ContinuousClock()
             let searchStart = clock.now
@@ -740,7 +834,11 @@ public actor AutoML {
                 searchTerminationReason = .completed
             }
         } else {
-            let candidates = Self.baselineCandidates(isClassification: isClassification, seed: seed)
+            let candidates = Self.baselineCandidates(
+                isClassification: isClassification,
+                seed: seed,
+                includePreprocessing: usePreprocessing
+            )
 
             candidateLoop: for (order, candidate) in candidates.enumerated() {
                 try Task.checkCancellation()
@@ -842,6 +940,18 @@ public actor AutoML {
     /// - Throws: `AutoMLError` if `fit` has not been completed or if fitting fails.
     @discardableResult
     public func refitBestModel(features: [[Double]], targets: [Double]) async throws -> AutoMLFittedModel {
+        try await refitBestModelInternal(
+            features: features,
+            targets: targets,
+            featureNames: lastDataProfile?.featureColumns
+        )
+    }
+
+    internal func refitBestModelInternal(
+        features: [[Double]],
+        targets: [Double],
+        featureNames: [String]?
+    ) async throws -> AutoMLFittedModel {
         guard let spec = bestCandidateSpec else {
             throw AutoMLError.invalidInput("No winning model available. Call fit(features:targets:) before refitting.")
         }
@@ -851,7 +961,7 @@ public actor AutoML {
         guard features.count == targets.count else {
             throw AutoMLError.invalidInput("features count (\(features.count)) does not match targets count (\(targets.count))")
         }
-        let model = try await spec.fitFull(features, targets)
+        let model = try await spec.fitFull(features, targets, featureNames)
         self.fittedBestModel = model
         return model
     }
@@ -869,17 +979,17 @@ public actor AutoML {
 
     // MARK: - Task Type Resolution
 
-    private func resolveTaskType(targets: [Double]) throws -> Bool {
+    internal static func resolveTaskType(targets: [Double], requestedTaskType: AutoMLTaskType) throws -> Bool {
         let isWhole: (Double) -> Bool = { $0.isFinite && abs($0.rounded() - $0) < 1e-7 }
         let uniqueCount = Set(targets).count
         guard uniqueCount >= 2 else { throw AutoMLError.constantTarget }
 
-        if taskType == .classification {
+        if requestedTaskType == .classification {
             if let bad = targets.first(where: { !isWhole($0) }) {
                 throw AutoMLError.nonIntegerClassLabel(bad)
             }
             return true
-        } else if taskType == .regression {
+        } else if requestedTaskType == .regression {
             return false
         } else {
             guard targets.allSatisfy(isWhole) else { return false }
@@ -1093,7 +1203,7 @@ public actor AutoML {
         let name: String
         let parameters: [String: String]
         let fitPredict: @Sendable (_ trainX: [[Double]], _ trainY: [Double], _ testX: [[Double]]) async throws -> [Double]
-        let fitFull: @Sendable (_ x: [[Double]], _ y: [Double]) async throws -> AutoMLFittedModel
+        let fitFull: @Sendable (_ x: [[Double]], _ y: [Double], _ featureNames: [String]?) async throws -> AutoMLFittedModel
 
         var displayName: String {
             guard !parameters.isEmpty else { return name }
@@ -1109,14 +1219,132 @@ public actor AutoML {
         let makeCandidate: @Sendable (_ point: ParameterPoint, _ seed: Int) -> CandidateSpec
     }
 
+    private static func makeClassifierCandidate<M: ClassifierEstimator>(
+        name: String,
+        parameters: [String: String],
+        preprocessing: AutoMLPreprocessingConfiguration?,
+        builder: @Sendable @escaping () throws -> M,
+        fitEstimator: @Sendable @escaping (M, [[Double]], [Double]) async throws -> Void = { model, x, y in
+            try await model.fit(features: x, targets: y)
+        }
+    ) -> CandidateSpec {
+        CandidateSpec(
+            name: name,
+            parameters: parameters,
+            fitPredict: { x, y, tx in
+                let trainX: [[Double]]
+                let testX: [[Double]]
+                if let preprocessing {
+                    let prepared = try AutoMLPreprocessingConfiguration.fitAndTransformFold(
+                        configuration: preprocessing,
+                        trainFeatures: x,
+                        validationFeatures: tx
+                    )
+                    trainX = prepared.trainFeatures
+                    testX = prepared.validationFeatures
+                } else {
+                    trainX = x
+                    testX = tx
+                }
+                let model = try builder()
+                try await fitEstimator(model, trainX, y)
+                return try await model.predict(features: testX).map(Double.init)
+            },
+            fitFull: { x, y, featureNames in
+                if let preprocessing {
+                    let prepared = try AutoMLPreprocessingConfiguration.fitAndTransformFull(
+                        configuration: preprocessing,
+                        features: x
+                    )
+                    let model = try builder()
+                    try await fitEstimator(model, prepared.features, y)
+                    let pipeline = ClassificationPipeline(
+                        transformers: prepared.fittedTransformers,
+                        estimator: model,
+                        fittedFeatureNames: featureNames
+                    )
+                    return .classifier(pipeline)
+                } else {
+                    let model = try builder()
+                    try await fitEstimator(model, x, y)
+                    return .classifier(model)
+                }
+            }
+        )
+    }
+
+    private static func makeRegressorCandidate<M: RegressorEstimator>(
+        name: String,
+        parameters: [String: String],
+        preprocessing: AutoMLPreprocessingConfiguration?,
+        builder: @Sendable @escaping () throws -> M,
+        fitEstimator: @Sendable @escaping (M, [[Double]], [Double]) async throws -> Void = { model, x, y in
+            try await model.fit(features: x, targets: y)
+        }
+    ) -> CandidateSpec {
+        CandidateSpec(
+            name: name,
+            parameters: parameters,
+            fitPredict: { x, y, tx in
+                let trainX: [[Double]]
+                let testX: [[Double]]
+                if let preprocessing {
+                    let prepared = try AutoMLPreprocessingConfiguration.fitAndTransformFold(
+                        configuration: preprocessing,
+                        trainFeatures: x,
+                        validationFeatures: tx
+                    )
+                    trainX = prepared.trainFeatures
+                    testX = prepared.validationFeatures
+                } else {
+                    trainX = x
+                    testX = tx
+                }
+                let model = try builder()
+                try await fitEstimator(model, trainX, y)
+                return try await model.predict(features: testX)
+            },
+            fitFull: { x, y, featureNames in
+                if let preprocessing {
+                    let prepared = try AutoMLPreprocessingConfiguration.fitAndTransformFull(
+                        configuration: preprocessing,
+                        features: x
+                    )
+                    let model = try builder()
+                    try await fitEstimator(model, prepared.features, y)
+                    let pipeline = RegressionPipeline(
+                        transformers: prepared.fittedTransformers,
+                        estimator: model,
+                        fittedFeatureNames: featureNames
+                    )
+                    return .regressor(pipeline)
+                } else {
+                    let model = try builder()
+                    try await fitEstimator(model, x, y)
+                    return .regressor(model)
+                }
+            }
+        )
+    }
+
+    private static func parseHiddenLayers(_ spec: String?) -> [Int] {
+        guard let spec, !spec.isEmpty else { return [16, 8] }
+        let parsed = spec.split(separator: "-").compactMap { Int($0) }.filter { $0 > 0 }
+        return parsed.isEmpty ? [16, 8] : parsed
+    }
+
     private static func searchCandidates(
         strategy: AutoMLStrategy,
         isClassification: Bool,
         searchIterations: Int,
         searchSeed: UInt64,
-        estimatorSeed: Int
+        estimatorSeed: Int,
+        includePreprocessing: Bool
     ) throws -> [CandidateSpec] {
-        let families = modelFamilySearchSpecs(isClassification: isClassification)
+        let families = modelFamilySearchSpecs(
+            isClassification: isClassification,
+            includePreprocessing: includePreprocessing
+        )
         var perFamilyCandidates: [[CandidateSpec]] = []
         perFamilyCandidates.reserveCapacity(families.count)
 
@@ -1152,9 +1380,13 @@ public actor AutoML {
         return interleaved
     }
 
-    private static func modelFamilySearchSpecs(isClassification: Bool) -> [ModelFamilySearchSpec] {
+    private static func modelFamilySearchSpecs(
+        isClassification: Bool,
+        includePreprocessing: Bool
+    ) -> [ModelFamilySearchSpec] {
+        let baseFamilies: [ModelFamilySearchSpec]
         if isClassification {
-            return [
+            baseFamilies = [
                 ModelFamilySearchSpec(
                     name: "LogisticRegression",
                     space: ParameterSpace([
@@ -1168,18 +1400,42 @@ public actor AutoML {
                     makeCandidate: { point, _ in
                         let lr = Float(point.double("learningRate") ?? 0.1)
                         let epochs = point.int("epochs") ?? 200
-                        return CandidateSpec(
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeClassifierCandidate(
                             name: "LogisticRegression",
                             parameters: point.stringDictionary,
-                            fitPredict: { x, y, tx in
-                                let m = LogisticRegression()
+                            preprocessing: prep,
+                            builder: { LogisticRegression() },
+                            fitEstimator: { m, x, y in
                                 try await m.fit(features: x, targets: y, learningRate: lr, epochs: epochs)
-                                return try await m.predict(features: tx).map(Double.init)
-                            },
-                            fitFull: { x, y in
-                                let m = LogisticRegression()
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "LinearSVC",
+                    space: ParameterSpace([
+                        ("C", .logDouble(lower: 0.1, upper: 10.0, gridPoints: 3)),
+                        ("learningRate", .logDouble(lower: 0.05, upper: 0.2, gridPoints: 2)),
+                        ("epochs", .int(lower: 200, upper: 400, step: 200))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "C": .double(1.0),
+                        "learningRate": .double(0.1),
+                        "epochs": .int(200)
+                    ]),
+                    makeCandidate: { point, _ in
+                        let cValue = point.double("C") ?? 1.0
+                        let lr = Float(point.double("learningRate") ?? 0.1)
+                        let epochs = point.int("epochs") ?? 200
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeClassifierCandidate(
+                            name: "LinearSVC",
+                            parameters: point.stringDictionary,
+                            preprocessing: prep,
+                            builder: { LinearSVC(C: cValue) },
+                            fitEstimator: { m, x, y in
                                 try await m.fit(features: x, targets: y, learningRate: lr, epochs: epochs)
-                                return .classifier(m)
                             }
                         )
                     }
@@ -1200,19 +1456,12 @@ public actor AutoML {
                         let maxDepth = point.int("maxDepth") ?? 4
                         let minSamplesSplit = point.int("minSamplesSplit") ?? 2
                         let criterion: SplitCriterion = point.string("criterion") == "entropy" ? .entropy : .gini
-                        return CandidateSpec(
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeClassifierCandidate(
                             name: "DecisionTreeClassifier",
                             parameters: point.stringDictionary,
-                            fitPredict: { x, y, tx in
-                                let m = DecisionTreeClassifier(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, criterion: criterion)
-                                try await m.fit(features: x, targets: y)
-                                return try await m.predict(features: tx).map(Double.init)
-                            },
-                            fitFull: { x, y in
-                                let m = DecisionTreeClassifier(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, criterion: criterion)
-                                try await m.fit(features: x, targets: y)
-                                return .classifier(m)
-                            }
+                            preprocessing: prep,
+                            builder: { DecisionTreeClassifier(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, criterion: criterion) }
                         )
                     }
                 ),
@@ -1232,19 +1481,12 @@ public actor AutoML {
                         let nEstimators = point.int("nEstimators") ?? 15
                         let maxDepth = point.int("maxDepth") ?? 5
                         let criterion: SplitCriterion = point.string("criterion") == "entropy" ? .entropy : .gini
-                        return CandidateSpec(
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeClassifierCandidate(
                             name: "RandomForestClassifier",
                             parameters: point.stringDictionary,
-                            fitPredict: { x, y, tx in
-                                let m = RandomForestClassifier(nEstimators: nEstimators, maxDepth: maxDepth, criterion: criterion, randomState: seed)
-                                try await m.fit(features: x, targets: y)
-                                return try await m.predict(features: tx).map(Double.init)
-                            },
-                            fitFull: { x, y in
-                                let m = RandomForestClassifier(nEstimators: nEstimators, maxDepth: maxDepth, criterion: criterion, randomState: seed)
-                                try await m.fit(features: x, targets: y)
-                                return .classifier(m)
-                            }
+                            preprocessing: prep,
+                            builder: { RandomForestClassifier(nEstimators: nEstimators, maxDepth: maxDepth, criterion: criterion, randomState: seed) }
                         )
                     }
                 ),
@@ -1267,37 +1509,58 @@ public actor AutoML {
                         let learningRate = point.double("learningRate") ?? 0.1
                         let maxDepth = point.int("maxDepth") ?? 5
                         let minSamplesLeaf = point.int("minSamplesLeaf") ?? 1
-                        return CandidateSpec(
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeClassifierCandidate(
                             name: "HistGradientBoostingClassifier",
                             parameters: point.stringDictionary,
-                            fitPredict: { x, y, tx in
-                                let m = try HistGradientBoostingClassifier(
+                            preprocessing: prep,
+                            builder: {
+                                try HistGradientBoostingClassifier(
                                     nEstimators: nEstimators,
                                     learningRate: learningRate,
                                     maxDepth: maxDepth,
                                     minSamplesLeaf: minSamplesLeaf,
                                     randomState: seed
                                 )
-                                try await m.fit(features: x, targets: y)
-                                return try await m.predict(features: tx).map(Double.init)
-                            },
-                            fitFull: { x, y in
-                                let m = try HistGradientBoostingClassifier(
-                                    nEstimators: nEstimators,
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "MLPClassifier",
+                    space: ParameterSpace([
+                        ("hiddenLayers", .categorical([.string("16"), .string("16-8"), .string("32-16")])),
+                        ("learningRate", .logDouble(lower: 0.01, upper: 0.05, gridPoints: 2)),
+                        ("maxIter", .int(lower: 30, upper: 60, step: 30))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "hiddenLayers": .string("16-8"),
+                        "learningRate": .double(0.05),
+                        "maxIter": .int(60)
+                    ]),
+                    makeCandidate: { point, seed in
+                        let layers = parseHiddenLayers(point.string("hiddenLayers"))
+                        let learningRate = point.double("learningRate") ?? 0.05
+                        let maxIter = point.int("maxIter") ?? 60
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeClassifierCandidate(
+                            name: "MLPClassifier",
+                            parameters: point.stringDictionary,
+                            preprocessing: prep,
+                            builder: {
+                                MLPClassifier(
+                                    hiddenLayerSizes: layers,
+                                    maxIter: maxIter,
                                     learningRate: learningRate,
-                                    maxDepth: maxDepth,
-                                    minSamplesLeaf: minSamplesLeaf,
-                                    randomState: seed
+                                    seed: seed
                                 )
-                                try await m.fit(features: x, targets: y)
-                                return .classifier(m)
                             }
                         )
                     }
                 )
             ]
         } else {
-            return [
+            baseFamilies = [
                 ModelFamilySearchSpec(
                     name: "LinearRegression",
                     space: ParameterSpace([
@@ -1311,18 +1574,14 @@ public actor AutoML {
                     makeCandidate: { point, _ in
                         let lr = Float(point.double("learningRate") ?? 0.01)
                         let epochs = point.int("epochs") ?? 1000
-                        return CandidateSpec(
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeRegressorCandidate(
                             name: "LinearRegression",
                             parameters: point.stringDictionary,
-                            fitPredict: { x, y, tx in
-                                let m = LinearRegression()
+                            preprocessing: prep,
+                            builder: { LinearRegression() },
+                            fitEstimator: { m, x, y in
                                 try await m.fit(features: x, targets: y, learningRate: lr, epochs: epochs)
-                                return try await m.predict(features: tx)
-                            },
-                            fitFull: { x, y in
-                                let m = LinearRegression()
-                                try await m.fit(features: x, targets: y, learningRate: lr, epochs: epochs)
-                                return .regressor(m)
                             }
                         )
                     }
@@ -1340,19 +1599,12 @@ public actor AutoML {
                     makeCandidate: { point, _ in
                         let maxDepth = point.int("maxDepth") ?? 4
                         let minSamplesSplit = point.int("minSamplesSplit") ?? 2
-                        return CandidateSpec(
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeRegressorCandidate(
                             name: "DecisionTreeRegressor",
                             parameters: point.stringDictionary,
-                            fitPredict: { x, y, tx in
-                                let m = DecisionTreeRegressor(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit)
-                                try await m.fit(features: x, targets: y)
-                                return try await m.predict(features: tx)
-                            },
-                            fitFull: { x, y in
-                                let m = DecisionTreeRegressor(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit)
-                                try await m.fit(features: x, targets: y)
-                                return .regressor(m)
-                            }
+                            preprocessing: prep,
+                            builder: { DecisionTreeRegressor(maxDepth: maxDepth, minSamplesSplit: minSamplesSplit) }
                         )
                     }
                 ),
@@ -1372,19 +1624,12 @@ public actor AutoML {
                         let nEstimators = point.int("nEstimators") ?? 15
                         let maxDepth = point.int("maxDepth") ?? 5
                         let minSamplesSplit = point.int("minSamplesSplit") ?? 2
-                        return CandidateSpec(
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeRegressorCandidate(
                             name: "RandomForestRegressor",
                             parameters: point.stringDictionary,
-                            fitPredict: { x, y, tx in
-                                let m = RandomForestRegressor(nEstimators: nEstimators, maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, randomState: seed)
-                                try await m.fit(features: x, targets: y)
-                                return try await m.predict(features: tx)
-                            },
-                            fitFull: { x, y in
-                                let m = RandomForestRegressor(nEstimators: nEstimators, maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, randomState: seed)
-                                try await m.fit(features: x, targets: y)
-                                return .regressor(m)
-                            }
+                            preprocessing: prep,
+                            builder: { RandomForestRegressor(nEstimators: nEstimators, maxDepth: maxDepth, minSamplesSplit: minSamplesSplit, randomState: seed) }
                         )
                     }
                 ),
@@ -1407,153 +1652,173 @@ public actor AutoML {
                         let learningRate = point.double("learningRate") ?? 0.1
                         let maxDepth = point.int("maxDepth") ?? 4
                         let minSamplesSplit = point.int("minSamplesSplit") ?? 2
-                        return CandidateSpec(
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeRegressorCandidate(
                             name: "GradientBoostedTreesRegressor",
                             parameters: point.stringDictionary,
-                            fitPredict: { x, y, tx in
-                                let m = try GradientBoostedTreesRegressor(
+                            preprocessing: prep,
+                            builder: {
+                                try GradientBoostedTreesRegressor(
                                     nEstimators: nEstimators,
                                     learningRate: learningRate,
                                     maxDepth: maxDepth,
                                     minSamplesSplit: minSamplesSplit
                                 )
-                                try await m.fit(features: x, targets: y)
-                                return try await m.predict(features: tx)
-                            },
-                            fitFull: { x, y in
-                                let m = try GradientBoostedTreesRegressor(
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "HistGradientBoostingRegressor",
+                    space: ParameterSpace([
+                        ("nEstimators", .int(lower: 30, upper: 90, step: 30)),
+                        ("learningRate", .logDouble(lower: 0.05, upper: 0.25, gridPoints: 3)),
+                        ("maxDepth", .int(lower: 3, upper: 7, step: 2)),
+                        ("minSamplesLeaf", .categorical([.int(1), .int(3)]))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "nEstimators": .int(60),
+                        "learningRate": .double(0.1),
+                        "maxDepth": .int(5),
+                        "minSamplesLeaf": .int(1)
+                    ]),
+                    makeCandidate: { point, _ in
+                        let nEstimators = point.int("nEstimators") ?? 60
+                        let learningRate = point.double("learningRate") ?? 0.1
+                        let maxDepth = point.int("maxDepth") ?? 5
+                        let minSamplesLeaf = point.int("minSamplesLeaf") ?? 1
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeRegressorCandidate(
+                            name: "HistGradientBoostingRegressor",
+                            parameters: point.stringDictionary,
+                            preprocessing: prep,
+                            builder: {
+                                try HistGradientBoostingRegressor(
                                     nEstimators: nEstimators,
                                     learningRate: learningRate,
                                     maxDepth: maxDepth,
-                                    minSamplesSplit: minSamplesSplit
+                                    minSamplesLeaf: minSamplesLeaf
                                 )
-                                try await m.fit(features: x, targets: y)
-                                return .regressor(m)
+                            }
+                        )
+                    }
+                ),
+                ModelFamilySearchSpec(
+                    name: "MLPRegressor",
+                    space: ParameterSpace([
+                        ("hiddenLayers", .categorical([.string("16"), .string("16-8"), .string("32-16")])),
+                        ("learningRate", .logDouble(lower: 0.01, upper: 0.05, gridPoints: 2)),
+                        ("maxIter", .int(lower: 30, upper: 60, step: 30))
+                    ]),
+                    defaultPoint: ParameterPoint(values: [
+                        "hiddenLayers": .string("16-8"),
+                        "learningRate": .double(0.05),
+                        "maxIter": .int(60)
+                    ]),
+                    makeCandidate: { point, seed in
+                        let layers = parseHiddenLayers(point.string("hiddenLayers"))
+                        let learningRate = point.double("learningRate") ?? 0.05
+                        let maxIter = point.int("maxIter") ?? 60
+                        let prep = includePreprocessing ? AutoMLPreprocessingConfiguration.from(point: point) : nil
+                        return makeRegressorCandidate(
+                            name: "MLPRegressor",
+                            parameters: point.stringDictionary,
+                            preprocessing: prep,
+                            builder: {
+                                MLPRegressor(
+                                    hiddenLayerSizes: layers,
+                                    maxIter: maxIter,
+                                    learningRate: learningRate,
+                                    seed: seed
+                                )
                             }
                         )
                     }
                 )
             ]
         }
+
+        guard includePreprocessing else { return baseFamilies }
+        return baseFamilies.map { family in
+            ModelFamilySearchSpec(
+                name: family.name,
+                space: AutoMLPreprocessingConfiguration.augmentedSpace(family.space),
+                defaultPoint: AutoMLPreprocessingConfiguration.augmentedPoint(family.defaultPoint),
+                makeCandidate: family.makeCandidate
+            )
+        }
     }
 
-    private static func baselineCandidates(isClassification: Bool, seed: Int) -> [CandidateSpec] {
+    private static func baselineCandidates(
+        isClassification: Bool,
+        seed: Int,
+        includePreprocessing: Bool
+    ) -> [CandidateSpec] {
+        let baselinePrep = includePreprocessing
+            ? AutoMLPreprocessingConfiguration(imputer: .mean, scaler: .standard)
+            : nil
+        let prepParams: [String: String] = includePreprocessing
+            ? ["imputer": AutoMLImputerChoice.mean.rawValue, "scaler": AutoMLScalerChoice.standard.rawValue]
+            : [:]
+
+        func merged(_ base: [String: String]) -> [String: String] {
+            guard includePreprocessing else { return base }
+            return base.merging(prepParams) { current, _ in current }
+        }
+
         if isClassification {
             return [
-                CandidateSpec(
+                makeClassifierCandidate(
                     name: "LogisticRegression",
-                    parameters: ["epochs": "200"],
-                    fitPredict: { x, y, tx in
-                        let m = LogisticRegression()
-                        try await m.fit(features: x, targets: y, epochs: 200)
-                        return try await m.predict(features: tx).map(Double.init)
-                    },
-                    fitFull: { x, y in
-                        let m = LogisticRegression()
-                        try await m.fit(features: x, targets: y, epochs: 200)
-                        return .classifier(m)
-                    }
+                    parameters: merged(["epochs": "200"]),
+                    preprocessing: baselinePrep,
+                    builder: { LogisticRegression() },
+                    fitEstimator: { m, x, y in try await m.fit(features: x, targets: y, epochs: 200) }
                 ),
-                CandidateSpec(
+                makeClassifierCandidate(
                     name: "DecisionTreeClassifier",
-                    parameters: ["maxDepth": "4"],
-                    fitPredict: { x, y, tx in
-                        let m = DecisionTreeClassifier(maxDepth: 4)
-                        try await m.fit(features: x, targets: y)
-                        return try await m.predict(features: tx).map(Double.init)
-                    },
-                    fitFull: { x, y in
-                        let m = DecisionTreeClassifier(maxDepth: 4)
-                        try await m.fit(features: x, targets: y)
-                        return .classifier(m)
-                    }
+                    parameters: merged(["maxDepth": "4"]),
+                    preprocessing: baselinePrep,
+                    builder: { DecisionTreeClassifier(maxDepth: 4) }
                 ),
-                CandidateSpec(
+                makeClassifierCandidate(
                     name: "RandomForestClassifier",
-                    parameters: ["nEstimators": "15", "maxDepth": "5"],
-                    fitPredict: { x, y, tx in
-                        let m = RandomForestClassifier(nEstimators: 15, maxDepth: 5, randomState: seed)
-                        try await m.fit(features: x, targets: y)
-                        return try await m.predict(features: tx).map(Double.init)
-                    },
-                    fitFull: { x, y in
-                        let m = RandomForestClassifier(nEstimators: 15, maxDepth: 5, randomState: seed)
-                        try await m.fit(features: x, targets: y)
-                        return .classifier(m)
-                    }
+                    parameters: merged(["nEstimators": "15", "maxDepth": "5"]),
+                    preprocessing: baselinePrep,
+                    builder: { RandomForestClassifier(nEstimators: 15, maxDepth: 5, randomState: seed) }
                 ),
-                CandidateSpec(
+                makeClassifierCandidate(
                     name: "MLPClassifier",
-                    parameters: ["hiddenLayers": "16-8", "learningRate": "0.05", "maxIter": "50"],
-                    fitPredict: { x, y, tx in
-                        let m = MLPClassifier(hiddenLayerSizes: [16, 8], maxIter: 50, learningRate: 0.05, seed: seed)
-                        try await m.fit(features: x, targets: y)
-                        return try await m.predict(features: tx).map(Double.init)
-                    },
-                    fitFull: { x, y in
-                        let m = MLPClassifier(hiddenLayerSizes: [16, 8], maxIter: 50, learningRate: 0.05, seed: seed)
-                        try await m.fit(features: x, targets: y)
-                        return .classifier(m)
-                    }
+                    parameters: merged(["hiddenLayers": "16-8", "learningRate": "0.05", "maxIter": "50"]),
+                    preprocessing: baselinePrep,
+                    builder: { MLPClassifier(hiddenLayerSizes: [16, 8], maxIter: 50, learningRate: 0.05, seed: seed) }
                 )
             ]
         } else {
             return [
-                CandidateSpec(
+                makeRegressorCandidate(
                     name: "LinearRegression",
-                    parameters: [:],
-                    fitPredict: { x, y, tx in
-                        let m = LinearRegression()
-                        try await m.fit(features: x, targets: y)
-                        return try await m.predict(features: tx)
-                    },
-                    fitFull: { x, y in
-                        let m = LinearRegression()
-                        try await m.fit(features: x, targets: y)
-                        return .regressor(m)
-                    }
+                    parameters: merged([:]),
+                    preprocessing: baselinePrep,
+                    builder: { LinearRegression() }
                 ),
-                CandidateSpec(
+                makeRegressorCandidate(
                     name: "DecisionTreeRegressor",
-                    parameters: ["maxDepth": "4"],
-                    fitPredict: { x, y, tx in
-                        let m = DecisionTreeRegressor(maxDepth: 4)
-                        try await m.fit(features: x, targets: y)
-                        return try await m.predict(features: tx)
-                    },
-                    fitFull: { x, y in
-                        let m = DecisionTreeRegressor(maxDepth: 4)
-                        try await m.fit(features: x, targets: y)
-                        return .regressor(m)
-                    }
+                    parameters: merged(["maxDepth": "4"]),
+                    preprocessing: baselinePrep,
+                    builder: { DecisionTreeRegressor(maxDepth: 4) }
                 ),
-                CandidateSpec(
+                makeRegressorCandidate(
                     name: "RandomForestRegressor",
-                    parameters: ["nEstimators": "15", "maxDepth": "5"],
-                    fitPredict: { x, y, tx in
-                        let m = RandomForestRegressor(nEstimators: 15, maxDepth: 5, randomState: seed)
-                        try await m.fit(features: x, targets: y)
-                        return try await m.predict(features: tx)
-                    },
-                    fitFull: { x, y in
-                        let m = RandomForestRegressor(nEstimators: 15, maxDepth: 5, randomState: seed)
-                        try await m.fit(features: x, targets: y)
-                        return .regressor(m)
-                    }
+                    parameters: merged(["nEstimators": "15", "maxDepth": "5"]),
+                    preprocessing: baselinePrep,
+                    builder: { RandomForestRegressor(nEstimators: 15, maxDepth: 5, randomState: seed) }
                 ),
-                CandidateSpec(
+                makeRegressorCandidate(
                     name: "MLPRegressor",
-                    parameters: ["hiddenLayers": "16-8", "learningRate": "0.05", "maxIter": "50"],
-                    fitPredict: { x, y, tx in
-                        let m = MLPRegressor(hiddenLayerSizes: [16, 8], maxIter: 50, learningRate: 0.05, seed: seed)
-                        try await m.fit(features: x, targets: y)
-                        return try await m.predict(features: tx)
-                    },
-                    fitFull: { x, y in
-                        let m = MLPRegressor(hiddenLayerSizes: [16, 8], maxIter: 50, learningRate: 0.05, seed: seed)
-                        try await m.fit(features: x, targets: y)
-                        return .regressor(m)
-                    }
+                    parameters: merged(["hiddenLayers": "16-8", "learningRate": "0.05", "maxIter": "50"]),
+                    preprocessing: baselinePrep,
+                    builder: { MLPRegressor(hiddenLayerSizes: [16, 8], maxIter: 50, learningRate: 0.05, seed: seed) }
                 )
             ]
         }

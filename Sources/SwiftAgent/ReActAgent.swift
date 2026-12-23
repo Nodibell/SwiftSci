@@ -406,10 +406,16 @@ public actor ReActAgent {
     private func run(
         query: String,
         chatTemplate: ChatTemplate? = nil,
+        maxPromptCharacters: Int? = nil,
         completion: @escaping @Sendable (String) async throws -> Response
     ) async throws -> (finalAnswer: String, trace: [AgentStep]) {
         try Task.checkCancellation()
-        let stream = self.stream(query: query, chatTemplate: chatTemplate, completion: completion)
+        let stream = self.stream(
+            query: query,
+            chatTemplate: chatTemplate,
+            maxPromptCharacters: maxPromptCharacters,
+            completion: completion
+        )
         var finalAnswer: String = ""
         var trajectory: [AgentStep] = []
 
@@ -453,7 +459,8 @@ public actor ReActAgent {
         query: String,
         pastContext: String,
         trace: [AgentStep],
-        template: ChatTemplate?
+        template: ChatTemplate?,
+        maxPromptCharacters: Int? = nil
     ) -> String {
         var toolsBlock = "Available Tools:\n"
         for (_, tool) in tools.sorted(by: { $0.key < $1.key }) {
@@ -466,53 +473,83 @@ public actor ReActAgent {
         }
         let formatBlock = "Format instructions:\nThought: [reasoning]\nAction: [tool name]\nAction Input: [input]\nOr:\nThought: [reasoning]\nFinal Answer: [result]\n\n"
 
-        var historyBlock = ""
-        if !trace.isEmpty {
-            historyBlock += "Previous History:\n"
-            for step in trace {
-                historyBlock += "Thought: \(step.thought)\n"
-                if let act = step.action, let inp = step.actionInput {
-                    historyBlock += "Action: \(act)\nAction Input: \(inp)\n"
-                }
-                if let obs = step.observation {
-                    historyBlock += "Observation: \(obs)\n"
+        func render(steps: [AgentStep]) -> String {
+            var historyBlock = ""
+            if !steps.isEmpty {
+                historyBlock += "Previous History:\n"
+                for step in steps {
+                    historyBlock += "Thought: \(step.thought)\n"
+                    if let act = step.action, let inp = step.actionInput {
+                        historyBlock += "Action: \(act)\nAction Input: \(inp)\n"
+                    }
+                    if let obs = step.observation {
+                        historyBlock += "Observation: \(obs)\n"
+                    }
                 }
             }
-        }
 
-        if let template {
-            var systemContent = "You are an autonomous AI analyst answering the user's question.\n\n"
+            if let template {
+                var systemContent = "You are an autonomous AI analyst answering the user's question.\n\n"
+                if !pastContext.isEmpty {
+                    systemContent += pastContext
+                }
+                systemContent += toolsBlock + "\n" + formatBlock.trimmingCharacters(in: .newlines)
+
+                var userContent = query
+                if !historyBlock.isEmpty {
+                    userContent += "\n\n" + historyBlock.trimmingCharacters(in: .newlines)
+                }
+                return template.render(
+                    messages: [
+                        .system(systemContent),
+                        .user(userContent)
+                    ],
+                    addGenerationPrompt: true
+                )
+            }
+
+            var prompt = "You are an autonomous AI analyst answering the following question: '\(query)'.\n\n"
             if !pastContext.isEmpty {
-                systemContent += pastContext
+                prompt += pastContext
             }
-            systemContent += toolsBlock + "\n" + formatBlock.trimmingCharacters(in: .newlines)
+            prompt += toolsBlock
+            prompt += "\n" + formatBlock
+            prompt += historyBlock
+            return prompt
+        }
 
-            var userContent = query
-            if !historyBlock.isEmpty {
-                userContent += "\n\n" + historyBlock.trimmingCharacters(in: .newlines)
-            }
-            return template.render(
-                messages: [
-                    .system(systemContent),
-                    .user(userContent)
-                ],
-                addGenerationPrompt: true
+        var trimmedTrace = trace
+        var rendered = render(steps: trimmedTrace)
+        guard let limit = maxPromptCharacters, limit > 0, rendered.count > limit else {
+            return rendered
+        }
+
+        while rendered.count > limit, trimmedTrace.count > 1 {
+            trimmedTrace.removeFirst()
+            rendered = render(steps: trimmedTrace)
+        }
+
+        if rendered.count > limit, let last = trimmedTrace.last, let obs = last.observation, !obs.isEmpty {
+            let overhead = rendered.count - obs.count
+            let suffix = "... [truncated]"
+            let allowedObs = max(0, limit - overhead - suffix.count)
+            let clippedObs = allowedObs > 0 ? String(obs.prefix(allowedObs)) + suffix : String(suffix.prefix(max(0, limit - overhead)))
+            let clippedStep = AgentStep(
+                thought: last.thought,
+                action: last.action,
+                actionInput: last.actionInput,
+                observation: clippedObs,
+                completionInfo: last.completionInfo
             )
+            rendered = render(steps: [clippedStep])
         }
-
-        var prompt = "You are an autonomous AI analyst answering the following question: '\(query)'.\n\n"
-        if !pastContext.isEmpty {
-            prompt += pastContext
-        }
-        prompt += toolsBlock
-        prompt += "\n" + formatBlock
-        prompt += historyBlock
-        return prompt
+        return rendered
     }
 
     private func stream(
         query: String,
         chatTemplate: ChatTemplate? = nil,
+        maxPromptCharacters: Int? = nil,
         completion: @escaping @Sendable (String) async throws -> Response
     ) -> AsyncStream<AgentStreamEvent> {
         guard !Task.isCancelled else { return AsyncStream { $0.finish() } }
@@ -558,7 +595,8 @@ public actor ReActAgent {
                             query: query,
                             pastContext: pastContext,
                             trace: trace,
-                            template: chatTemplate
+                            template: chatTemplate,
+                            maxPromptCharacters: maxPromptCharacters
                         )
 
                         let response = try await completion(prompt)
@@ -767,9 +805,15 @@ public actor ReActAgent {
         chatTemplate: ChatTemplate? = nil
     ) async throws -> (finalAnswer: String, trace: [AgentStep]) {
         let resolved = Self.resolveTemplateAndOptions(model: model, options: options, chatTemplate: chatTemplate)
-        return try await run(query: query, chatTemplate: resolved.template, completion: { prompt in
-            try await Self.generateResponse(prompt: prompt, model: model, options: resolved.options)
-        })
+        let maxChars = Self.maxPromptCharacters(for: model, options: resolved.options)
+        return try await run(
+            query: query,
+            chatTemplate: resolved.template,
+            maxPromptCharacters: maxChars,
+            completion: { prompt in
+                try await Self.generateResponse(prompt: prompt, model: model, options: resolved.options)
+            }
+        )
     }
 
     /// Streams real-time reasoning thoughts, tool execution states, and answer deltas using a native `LLMModel`.
@@ -793,9 +837,15 @@ public actor ReActAgent {
         chatTemplate: ChatTemplate? = nil
     ) -> AsyncStream<AgentStreamEvent> {
         let resolved = Self.resolveTemplateAndOptions(model: model, options: options, chatTemplate: chatTemplate)
-        return stream(query: query, chatTemplate: resolved.template, completion: { prompt in
-            try await Self.generateResponse(prompt: prompt, model: model, options: resolved.options)
-        })
+        let maxChars = Self.maxPromptCharacters(for: model, options: resolved.options)
+        return stream(
+            query: query,
+            chatTemplate: resolved.template,
+            maxPromptCharacters: maxChars,
+            completion: { prompt in
+                try await Self.generateResponse(prompt: prompt, model: model, options: resolved.options)
+            }
+        )
     }
 
     private nonisolated static func resolveTemplateAndOptions(
@@ -820,6 +870,18 @@ public actor ReActAgent {
             effectiveOptions.stopSequences.append(stop)
         }
         return (effectiveTemplate, effectiveOptions)
+    }
+
+    private nonisolated static func maxPromptCharacters(
+        for model: any LLMModel,
+        options: LLMOptions
+    ) -> Int? {
+        guard let bounded = model as? any ContextWindowReportingLLMModel, bounded.contextSize > 0 else {
+            return nil
+        }
+        let reservedResponseTokens = min(max(0, options.maxTokens), bounded.contextSize / 2)
+        let promptTokenBudget = max(256, bounded.contextSize - reservedResponseTokens)
+        return promptTokenBudget * 3
     }
 
     private nonisolated static func generateResponse(

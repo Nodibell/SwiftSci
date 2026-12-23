@@ -15,6 +15,7 @@ Local Causal Transformer Decoder & Weight Parsers.
 - **Weight Parsers**: Zero-copy `GGUFParser` and `SafeTensorsParser` weight loaders.
 - **Token Sampling**: `SamplingConfiguration` provides decoupled temperature, Top-K, Top-P (nucleus), and repetition-penalty controls applied at the logits level before softmax, and an optional `seed` that makes `temperature > 0` generation repeatable.
 - **GPU Execution**: UMA unified memory tensor acceleration via MLX integration.
+- **Apple Foundation Models Backend (Opt-In)**: `FoundationModelsLLM` wraps Apple's on-device `SystemLanguageModel` (`#if canImport(FoundationModels)`) with `LLMModel` and `ContextWindowReportingLLMModel` conformance (8,192-token context window), runtime availability checking (`FoundationModelsLLM.isAvailable` / `checkAvailability()`), and cumulative-snapshot delta streaming — requiring no model downloads or MLX GPU buffers, and only available on Apple Intelligence-capable devices where the feature is enabled.
 
 ### Example Usage
 
@@ -28,6 +29,17 @@ let decoder = try TransformerDecoder.load(directory: URL(fileURLWithPath: "Llama
 for try await chunk in decoder.generateStream(prompt: "Explain KV caching.", options: LLMOptions(maxTokens: 64)) {
     print(chunk, terminator: "")
 }
+
+// Or use Apple's on-device Foundation Models when Apple Intelligence is enabled:
+#if canImport(FoundationModels)
+if FoundationModelsLLM.isAvailable {
+    let fm = FoundationModelsLLM(instructions: "Answer concisely.")
+    let stream = try await fm.generate(prompt: "Summarize KV caching in one sentence.")
+    for await delta in stream {
+        print(delta, terminator: "")
+    }
+}
+#endif
 ```
 
 ## Topics

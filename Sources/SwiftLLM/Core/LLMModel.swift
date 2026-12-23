@@ -121,6 +121,12 @@ public protocol LLMModel: Sendable {
     func generate(prompt: String, options: LLMOptions) async throws -> AsyncStream<String>
 }
 
+/// A local model that reports its maximum context window capacity in tokens.
+public protocol ContextWindowReportingLLMModel: LLMModel {
+    /// Maximum combined prompt and generated token capacity supported by the model.
+    var contextSize: Int { get }
+}
+
 /// A local model that reports exact completion metadata and streaming failures.
 ///
 /// Successful iteration yields text chunks followed by exactly one completion record

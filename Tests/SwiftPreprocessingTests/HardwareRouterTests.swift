@@ -93,7 +93,9 @@ struct HardwareRouterTests {
 
     @Test("HardwareRouter thresholds sit exactly on the measured boundaries", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))
     func testThresholdBoundaries() async {
-        let r = HardwareRouter.shared
+        let r = HardwareRouter(conditionsProvider: {
+            ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false, availableMemory: nil)
+        })
         let t = HardwareRouter.Thresholds.current
         let rules: [(String, Int?)] = [("KMeans", t.kMeans), ("PCA", t.pca), ("LinearSVC", t.linearSVC),
                                        ("LinearRegression", t.linearModels), ("LogisticRegression", t.linearModels)]
@@ -125,7 +127,9 @@ struct HardwareRouterTests {
 
     @Test("HardwareRouter does not trap on invalid or overflowing dimensions", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))
     func testInvalidDimensions() async {
-        let r = HardwareRouter.shared
+        let r = HardwareRouter(conditionsProvider: {
+            ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false, availableMemory: nil)
+        })
         for algo in ["KMeans", "LinearSVC", "PCA", "MLP", "LinearRegression", "Unknown"] {
             #expect(await r.resolveDevice(for: algo, sampleCount: 0, featureCount: 10, requestedDevice: .auto) == .cpu)
             #expect(await r.resolveDevice(for: algo, sampleCount: 10, featureCount: 0, requestedDevice: .auto) == .cpu)
@@ -134,6 +138,54 @@ struct HardwareRouterTests {
         #expect(await r.resolveDevice(for: "KMeans", sampleCount: Int.max, featureCount: Int.max, requestedDevice: .auto) == .gpu)
         #expect(await r.resolveDevice(for: "LinearSVC", sampleCount: Int.max, featureCount: 2, requestedDevice: .auto) == .gpu)
         #expect(await r.resolveDevice(for: "RandomForest", sampleCount: Int.max, featureCount: Int.max, requestedDevice: .auto) == .cpu)
+    }
+
+    @Test("HardwareRouter adapts .auto routing to thermal, Low Power Mode, and memory pressure while preserving explicit overrides", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))
+    func testAdaptivePressureRouting() async {
+        let largeSamples = 100_000
+        let features = 32 // 3,200,000 cells — well above all GPU thresholds
+
+        // Nominal and fair thermal states with ample (or unreported) memory route to GPU.
+        for state in [ProcessInfo.ThermalState.nominal, .fair] {
+            let router = HardwareRouter(conditionsProvider: {
+                ComputeConditions(thermalState: state, isLowPowerModeEnabled: false, availableMemory: nil)
+            })
+            #expect(await router.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .auto) == .gpu)
+        }
+
+        // Serious and critical thermal states force .auto to CPU, but honor explicit .gpu / .ane / .cpu.
+        for state in [ProcessInfo.ThermalState.serious, .critical] {
+            let router = HardwareRouter(conditionsProvider: {
+                ComputeConditions(thermalState: state, isLowPowerModeEnabled: false, availableMemory: 4_000_000_000)
+            })
+            #expect(await router.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .auto) == .cpu)
+            #expect(await router.resolveDevice(for: "PCA", sampleCount: largeSamples, featureCount: features, requestedDevice: .auto) == .cpu)
+            #expect(await router.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .gpu) == .gpu)
+            #expect(await router.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .ane) == .gpu)
+            #expect(await router.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .cpu) == .cpu)
+        }
+
+        // Low Power Mode forces .auto to CPU even when thermal state is nominal.
+        let lowPowerRouter = HardwareRouter(conditionsProvider: {
+            ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: true, availableMemory: 4_000_000_000)
+        })
+        #expect(await lowPowerRouter.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .auto) == .cpu)
+        #expect(await lowPowerRouter.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .gpu) == .gpu)
+
+        // Low available memory below minimumAvailableMemoryForGPU forces .auto to CPU; at or above allows GPU.
+        let minMem = HardwareRouter.minimumAvailableMemoryForGPU
+        for lowMem in [0, 128 * 1024 * 1024, minMem - 1] {
+            let lowMemRouter = HardwareRouter(conditionsProvider: {
+                ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false, availableMemory: lowMem)
+            })
+            #expect(await lowMemRouter.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .auto) == .cpu)
+            #expect(await lowMemRouter.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .gpu) == .gpu)
+        }
+
+        let boundaryMemRouter = HardwareRouter(conditionsProvider: {
+            ComputeConditions(thermalState: .nominal, isLowPowerModeEnabled: false, availableMemory: minMem)
+        })
+        #expect(await boundaryMemRouter.resolveDevice(for: "LinearRegression", sampleCount: largeSamples, featureCount: features, requestedDevice: .auto) == .gpu)
     }
 
     @Test("HardwareRouter maps ANE to GPU and honors .auto/.cpu/.gpu", .enabled(if: Self.mlxLinked, "GPU routing needs MLX"))

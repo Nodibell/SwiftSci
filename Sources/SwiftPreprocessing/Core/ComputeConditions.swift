@@ -6,9 +6,10 @@ import os
 /// A snapshot of the device conditions that affect on-device training: thermal state,
 /// Low Power Mode and the memory the process can still allocate.
 ///
-/// `HardwareRouter` reports these conditions but does not route by them yet: CPU and GPU
-/// thresholds will be tuned from on-device measurements. Read them to adapt your own work,
-/// for example to pause training when ``isConstrained`` is `true`.
+/// ``HardwareRouter`` consults these conditions during `.auto` routing, falling back to `.cpu`
+/// when ``isConstrained`` is `true` or when ``availableMemory`` is below
+/// ``HardwareRouter/minimumAvailableMemoryForGPU``. You can also read them directly to adapt
+/// your own work, for example to pause training when ``isConstrained`` is `true`.
 public struct ComputeConditions: Sendable, Equatable {
     /// The system's thermal state.
     public var thermalState: ProcessInfo.ThermalState

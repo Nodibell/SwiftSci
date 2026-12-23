@@ -8,6 +8,12 @@
 #if canImport(MLX)
 import Foundation
 import SwiftVision
+#if canImport(CoreVideo)
+import CoreVideo
+#endif
+#if canImport(ImageIO)
+import ImageIO
+#endif
 
 // MARK: - YOLODetector File Loading Extensions
 
@@ -23,6 +29,27 @@ extension YOLODetector {
         let dataset = try ImageDataset.load(from: imageData)
         return try await detect(image: dataset)
     }
+
+    #if canImport(CoreVideo) && canImport(ImageIO)
+    /// Detects object bounding boxes in a Core Video pixel buffer (`CVPixelBuffer`) without disk I/O.
+    ///
+    /// Converts the buffer into an `ImageDataset` via `ImageDataset(pixelBuffer:orientation:)` and
+    /// forwards it to ``detect(image:)``.
+    ///
+    /// - Parameters:
+    ///   - pixelBuffer: Source `CVPixelBuffer` (for example, from an `AVCaptureSession` camera frame).
+    ///   - orientation: Image orientation describing how the pixel buffer contents should be oriented
+    ///     (default: `.up`).
+    /// - Returns: Detected bounding boxes in normalized `[0.0, 1.0]` oriented image coordinates, filtered by NMS.
+    /// - Throws: `VisionError.invalidInput` if the pixel buffer has invalid dimensions or cannot be decoded.
+    public nonisolated func detect(
+        pixelBuffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation = .up
+    ) async throws -> [BoundingBox] {
+        let dataset = try ImageDataset(pixelBuffer: pixelBuffer, orientation: orientation)
+        return try await detect(image: dataset)
+    }
+    #endif
 }
 
 // MARK: - Training

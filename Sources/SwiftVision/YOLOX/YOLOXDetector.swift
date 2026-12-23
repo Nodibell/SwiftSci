@@ -8,6 +8,12 @@
 // See NOTICE and LICENSE-APACHE-2.0.
 
 import Foundation
+#if canImport(CoreVideo)
+import CoreVideo
+#endif
+#if canImport(ImageIO)
+import ImageIO
+#endif
 
 /// One detection before it is mapped to a ``BoundingBox``: corners in network-input pixels.
 struct YOLOXCandidate: Equatable, Sendable {
@@ -150,6 +156,27 @@ public final class YOLOXDetector: Persistable, @unchecked Sendable {
     public func detect(image: ImageDataset) throws -> [BoundingBox] {
         try detect(images: [image])[0]
     }
+
+    #if canImport(CoreVideo) && canImport(ImageIO)
+    /// Detects objects in a Core Video pixel buffer (`CVPixelBuffer`) without disk I/O.
+    ///
+    /// Converts the pixel buffer to an ``ImageDataset`` via ``ImageDataset/init(pixelBuffer:orientation:)``
+    /// and runs the same letterbox, forward pass, and NMS pipeline as ``detect(image:)``.
+    ///
+    /// - Parameters:
+    ///   - pixelBuffer: Source `CVPixelBuffer` (for example, from an `AVCaptureSession` camera output).
+    ///   - orientation: Image orientation describing how the pixel buffer contents should be oriented
+    ///     (default: `.up`).
+    /// - Returns: Detected bounding boxes in oriented image pixel coordinates.
+    /// - Throws: ``VisionError/invalidInput(_:)`` if the pixel buffer is invalid or cannot be decoded.
+    public func detect(
+        pixelBuffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation = .up
+    ) throws -> [BoundingBox] {
+        let image = try ImageDataset(pixelBuffer: pixelBuffer, orientation: orientation)
+        return try detect(image: image)
+    }
+    #endif
 
     /// Detects objects in several images with one batched forward pass.
     public func detect(images: [ImageDataset]) throws -> [[BoundingBox]] {

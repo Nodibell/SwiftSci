@@ -6,6 +6,12 @@ import Vision
 #if canImport(CoreGraphics)
 import CoreGraphics
 #endif
+#if canImport(CoreVideo)
+import CoreVideo
+#endif
+#if canImport(ImageIO)
+import ImageIO
+#endif
 
 /// A detector that `NeuralObjectDetector` can run: YOLOX, or a model from another module such as SwiftYOLO.
 public protocol ObjectDetectionModel: Sendable {
@@ -108,6 +114,44 @@ public struct NeuralObjectDetector: Sendable {
         }
     }
 
+    #if canImport(CoreVideo) && canImport(ImageIO)
+    /// Detects object bounding boxes directly from a Core Video `CVPixelBuffer` without disk I/O.
+    ///
+    /// - For ``Engine/systemVision``, dispatches directly to `VNImageRequestHandler(cvPixelBuffer:orientation:)`.
+    /// - For ``Engine/model(_:)`` wrapping a ``YOLOXDetector``, calls ``YOLOXDetector/detect(pixelBuffer:orientation:)``.
+    /// - For any other ``ObjectDetectionModel``, converts the buffer via ``ImageDataset/init(pixelBuffer:orientation:)``
+    ///   and calls ``ObjectDetectionModel/detect(image:)``.
+    ///
+    /// - Parameters:
+    ///   - pixelBuffer: Source `CVPixelBuffer` (for example, from an `AVCaptureVideoDataOutput` camera frame).
+    ///   - orientation: Image orientation describing how the pixel buffer contents should be oriented
+    ///     (default: `.up`).
+    /// - Throws: ``VisionError/invalidInput(_:)`` if the buffer is invalid or inference fails, or
+    ///   ``VisionError/notImplemented(_:)`` if Apple Vision is unavailable.
+    /// - Returns: List of detected `BoundingBox` instances.
+    public func detect(
+        pixelBuffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation = .up
+    ) async throws -> [BoundingBox] {
+        switch engine {
+        case .systemVision:
+            #if canImport(Vision)
+            return try detectWithSystemVision(pixelBuffer: pixelBuffer, orientation: orientation)
+            #else
+            throw VisionError.notImplemented("Apple Vision detection is not available on this platform")
+            #endif
+        case .model(let detector):
+            #if canImport(MLX)
+            if let yoloxDetector = detector as? YOLOXDetector {
+                return try yoloxDetector.detect(pixelBuffer: pixelBuffer, orientation: orientation)
+            }
+            #endif
+            let dataset = try ImageDataset(pixelBuffer: pixelBuffer, orientation: orientation)
+            return try await detector.detect(image: dataset)
+        }
+    }
+    #endif
+
     // MARK: - Class-Filtered Detection
 
     /// Detects objects in an image file and keeps only boxes whose `classLabel` is in `targetClasses`.
@@ -132,6 +176,24 @@ public struct NeuralObjectDetector: Sendable {
     public func detect(image: ImageDataset, targetClasses: Set<String>?) async throws -> [BoundingBox] {
         Self.filter(try await detect(image: image), to: targetClasses)
     }
+
+    #if canImport(CoreVideo) && canImport(ImageIO)
+    /// Detects objects in a `CVPixelBuffer` and keeps only boxes whose `classLabel` is in `targetClasses`.
+    /// - Parameters:
+    ///   - pixelBuffer: Source `CVPixelBuffer`.
+    ///   - orientation: Image orientation describing how the pixel buffer contents should be oriented
+    ///     (default: `.up`).
+    ///   - targetClasses: Labels to keep; `nil` keeps every box and an empty set keeps none.
+    /// - Throws: ``VisionError/invalidInput(_:)`` if the buffer is invalid or inference fails.
+    /// - Returns: Detected boxes restricted to `targetClasses`.
+    public func detect(
+        pixelBuffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation = .up,
+        targetClasses: Set<String>?
+    ) async throws -> [BoundingBox] {
+        Self.filter(try await detect(pixelBuffer: pixelBuffer, orientation: orientation), to: targetClasses)
+    }
+    #endif
 
     /// Evaluates detection on an annotated dataset after restricting predictions to `targetClasses`.
     ///
@@ -238,27 +300,9 @@ public struct NeuralObjectDetector: Sendable {
     // MARK: - Private Helpers
 
     #if canImport(Vision)
-    private func detectWithSystemVision(imageURL: URL) async throws -> [BoundingBox] {
+    private func performSystemVision(with handler: VNImageRequestHandler) throws -> [BoundingBox] {
         let animalReq = VNRecognizeAnimalsRequest()
         let humanReq = VNDetectHumanRectanglesRequest()
-        try SecurityScopedFileAccess.withAccess(to: imageURL) {
-            let handler = VNImageRequestHandler(url: imageURL, options: [:])
-
-            do {
-                try handler.perform([animalReq, humanReq])
-            } catch {
-                throw VisionError.invalidInput("System Vision request failed: \(error.localizedDescription)")
-            }
-        }
-
-        return extractBoundingBoxes(from: animalReq, humanReq: humanReq)
-    }
-
-    #if canImport(CoreGraphics)
-    private func detectWithSystemVision(cgImage: CGImage) async throws -> [BoundingBox] {
-        let animalReq = VNRecognizeAnimalsRequest()
-        let humanReq = VNDetectHumanRectanglesRequest()
-        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
 
         do {
             try handler.perform([animalReq, humanReq])
@@ -267,6 +311,32 @@ public struct NeuralObjectDetector: Sendable {
         }
 
         return extractBoundingBoxes(from: animalReq, humanReq: humanReq)
+    }
+
+    private func detectWithSystemVision(imageURL: URL) async throws -> [BoundingBox] {
+        try SecurityScopedFileAccess.withAccess(to: imageURL) {
+            let handler = VNImageRequestHandler(url: imageURL, options: [:])
+            return try performSystemVision(with: handler)
+        }
+    }
+
+    #if canImport(CoreGraphics)
+    private func detectWithSystemVision(cgImage: CGImage) async throws -> [BoundingBox] {
+        let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
+        return try performSystemVision(with: handler)
+    }
+    #endif
+
+    #if canImport(CoreVideo) && canImport(ImageIO)
+    private func detectWithSystemVision(
+        pixelBuffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation
+    ) throws -> [BoundingBox] {
+        guard CVPixelBufferGetWidth(pixelBuffer) > 0, CVPixelBufferGetHeight(pixelBuffer) > 0 else {
+            throw VisionError.invalidInput("CVPixelBuffer dimensions must be non-zero")
+        }
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation, options: [:])
+        return try performSystemVision(with: handler)
     }
     #endif
 

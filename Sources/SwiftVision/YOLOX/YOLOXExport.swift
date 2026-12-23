@@ -12,6 +12,9 @@ import SwiftDataFrame
 import MLX
 import MLXNN
 import SwiftML
+#if canImport(CoreML)
+import CoreML
+#endif
 
 /// How an exported Core ML model takes its input.
 public enum YOLOXCoreMLInput: Sendable, Equatable {
@@ -85,6 +88,9 @@ extension YOLOXDetector {
     /// and the detector's class names in the metadata.
     ///
     /// See ``YOLOXModel/exportCoreML(to:inputWidth:inputHeight:input:decode:classNames:)``.
+    /// For `.mlpackage` or one-step compiled `.mlmodelc` deployment, use
+    /// ``writeMLPackage(to:input:author:description:)`` or
+    /// ``exportCompiledCoreML(to:input:author:description:)``.
     /// - Parameters:
     ///   - url: Destination `.mlmodel` file.
     ///   - input: An image (default) or a multi-array input.
@@ -93,6 +99,58 @@ extension YOLOXDetector {
         try model.exportCoreML(to: url, inputWidth: inputWidth, inputHeight: inputHeight,
                                input: input, classNames: classNames)
     }
+
+    /// Exports the detector's network into a Core ML `.mlpackage` bundle at the detector's input size.
+    ///
+    /// - Parameters:
+    ///   - url: Destination `.mlpackage` directory URL.
+    ///   - input: An image (default) or a multi-array input.
+    ///   - author: Model author metadata string. Defaults to `"SwiftSci"`.
+    ///   - description: Model summary description string. Defaults to `"YOLOX object detector exported by SwiftSci"`.
+    /// - Throws: ``VisionError/invalidInput(_:)`` if input dimensions are invalid, or
+    ///   ``SwiftMLError/exportFailed(_:)`` on packaging failure.
+    public func writeMLPackage(
+        to url: URL,
+        input: YOLOXCoreMLInput = .image,
+        author: String = "SwiftSci",
+        description: String = "YOLOX object detector exported by SwiftSci"
+    ) throws {
+        let graph = try YOLOXExportGraph(model: model, width: inputWidth, height: inputHeight, decode: true)
+        let data = YOLOXCoreMLWriter.write(graph, input: input, classNames: classNames)
+        try CoreMLExporter.writeMLPackage(modelData: data, to: url, author: author, description: description)
+    }
+
+    #if canImport(CoreML)
+    /// Exports and compiles the detector's network on-device into a Core ML `.mlmodelc` bundle.
+    ///
+    /// Packages the `.mlmodel` into a temporary `.mlpackage`, compiles it via `MLModel.compileModel(at:)`,
+    /// and writes the compiled `.mlmodelc` bundle to `destinationURL` using security-scoped write access.
+    ///
+    /// - Parameters:
+    ///   - destinationURL: Destination `.mlmodelc` directory URL.
+    ///   - input: An image (default) or a multi-array input.
+    ///   - author: Model author metadata string. Defaults to `"SwiftSci"`.
+    ///   - description: Model summary description string. Defaults to `"YOLOX object detector exported by SwiftSci"`.
+    /// - Throws: ``VisionError/invalidInput(_:)`` if input dimensions are invalid, or
+    ///   ``SwiftMLError/exportFailed(_:)`` on compilation or I/O failure.
+    /// - Returns: `destinationURL` pointing to the compiled `.mlmodelc` bundle.
+    @discardableResult
+    public func exportCompiledCoreML(
+        to destinationURL: URL,
+        input: YOLOXCoreMLInput = .image,
+        author: String = "SwiftSci",
+        description: String = "YOLOX object detector exported by SwiftSci"
+    ) async throws -> URL {
+        let graph = try YOLOXExportGraph(model: model, width: inputWidth, height: inputHeight, decode: true)
+        let data = YOLOXCoreMLWriter.write(graph, input: input, classNames: classNames)
+        return try await CoreMLExporter.exportCompiledCoreML(
+            modelData: data,
+            to: destinationURL,
+            author: author,
+            description: description
+        )
+    }
+    #endif
 }
 
 // MARK: - Graph

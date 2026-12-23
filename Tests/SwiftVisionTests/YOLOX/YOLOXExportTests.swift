@@ -175,5 +175,27 @@ struct YOLOXExportTests {
             }
         }
     }
+
+    @Test("YOLOXDetector writes .mlpackage and compiles .mlmodelc on-device")
+    func detectorMLPackageAndCompiledCoreML() async throws {
+        let model = try Self.model("tiny-random")
+        let detector = try YOLOXDetector(model: model, classNames: ["a", "b", "c"], inputWidth: 64, inputHeight: 64)
+
+        let packageURL = Self.temporaryURL("mlpackage")
+        defer { try? FileManager.default.removeItem(at: packageURL) }
+        try detector.writeMLPackage(to: packageURL, input: .image)
+        #expect(FileManager.default.fileExists(atPath: packageURL.appendingPathComponent("Manifest.json").path))
+
+        let compiledURL = Self.temporaryURL("mlmodelc")
+        defer { try? FileManager.default.removeItem(at: compiledURL) }
+        let outURL = try await detector.exportCompiledCoreML(to: compiledURL, input: .multiArray)
+        #expect(outURL == compiledURL)
+
+        let config = MLModelConfiguration()
+        config.computeUnits = .cpuOnly
+        let loaded = try MLModel(contentsOf: compiledURL, configuration: config)
+        let inputDesc = try #require(loaded.modelDescription.inputDescriptionsByName["images"])
+        #expect(inputDesc.type == .multiArray)
+    }
 }
 #endif

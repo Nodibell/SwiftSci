@@ -126,11 +126,43 @@ public struct AutoMLCandidateFailure: Sendable, Equatable {
 }
 
 /// A trained model instance returned by AutoML after refitting on the full training dataset.
-public enum AutoMLFittedModel: Persistable {
+public enum AutoMLFittedModel: Persistable, CoreMLExportable {
     /// Fitted classification model conforming to `ClassifierEstimator`.
     case classifier(any ClassifierEstimator)
     /// Fitted regression model conforming to `RegressorEstimator`.
     case regressor(any RegressorEstimator)
+
+    /// Exports the refitted AutoML model as binary Apple Core ML `.mlmodel` `Data`.
+    ///
+    /// Delegates to the underlying estimator's ``CoreMLExportable`` conformance, enabling
+    /// ``CoreMLExportable/writeCoreML(to:featureNames:outputName:)``,
+    /// ``CoreMLExportable/writeMLPackage(to:featureNames:outputName:author:description:)``, and
+    /// ``CoreMLExportable/exportCompiledCoreML(to:featureNames:outputName:author:description:)``.
+    ///
+    /// - Parameters:
+    ///   - featureNames: Ordered list of input feature column names matching training order.
+    ///   - outputName: Name of the predicted output feature. Defaults to `"prediction"`.
+    /// - Throws: ``SwiftMLError/exportFailed(_:)`` if the wrapped custom estimator does not conform
+    ///   to ``CoreMLExportable``, or any error thrown by the underlying estimator's export.
+    /// - Returns: Binary `.mlmodel` payload data.
+    public func exportCoreML(featureNames: [String], outputName: String = "prediction") async throws -> Data {
+        switch self {
+        case .classifier(let model):
+            guard let exportable = model as? any CoreMLExportable else {
+                throw SwiftMLError.exportFailed(
+                    "Wrapped classifier \(type(of: model)) does not conform to CoreMLExportable."
+                )
+            }
+            return try await exportable.exportCoreML(featureNames: featureNames, outputName: outputName)
+        case .regressor(let model):
+            guard let exportable = model as? any CoreMLExportable else {
+                throw SwiftMLError.exportFailed(
+                    "Wrapped regressor \(type(of: model)) does not conform to CoreMLExportable."
+                )
+            }
+            return try await exportable.exportCoreML(featureNames: featureNames, outputName: outputName)
+        }
+    }
 
     /// Predicts output values (class labels or continuous predictions) for the given features.
     public func predict(features: [[Double]]) async throws -> [Double] {

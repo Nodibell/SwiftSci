@@ -259,7 +259,9 @@ public actor YOLOClassifier {
         }
         if let epoch { metadata["epoch"] = String(epoch) }
         if !fusedBatchNormBlocks.isEmpty { metadata["fused_batchnorm"] = fusedBatchNormBlocks.sorted().joined(separator: ",") }
-        try MLX.save(arrays: weights, metadata: metadata, url: url)
+        try SecurityScopedFileAccess.withWriteAccess(to: url) {
+            try MLX.save(arrays: weights, metadata: metadata, url: url)
+        }
     }
 
     /// Binds weights in MLX layout after checking that every network parameter is covered with a matching shape.
@@ -286,7 +288,7 @@ public actor YOLOClassifier {
         case "onnx":
             let data: Data
             do {
-                data = try Data(contentsOf: url, options: .mappedIfSafe)
+                data = try SecurityScopedFileAccess.readData(from: url, options: .mappedIfSafe)
             } catch {
                 throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path): \(error.localizedDescription)")
             }
@@ -296,7 +298,9 @@ public actor YOLOClassifier {
         case "safetensors":
             let arrays: [String: MLXArray], metadata: [String: String]
             do {
-                (arrays, metadata) = try MLX.loadArraysAndMetadata(url: url)
+                (arrays, metadata) = try SecurityScopedFileAccess.withAccess(to: url) {
+                    try MLX.loadArraysAndMetadata(url: url)
+                }
             } catch {
                 throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path): \(error.localizedDescription)")
             }

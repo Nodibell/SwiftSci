@@ -1548,23 +1548,32 @@ extension DataFrame {
     /// - Returns: A `DataFrame` populated with the table contents.
     /// - Throws: `DatabaseError` if connection fails, query execution errors, or schemas are invalid.
     public static func readSQLite(url sqliteURL: URL, table: String? = nil) async throws -> DataFrame {
-        guard FileManager.default.fileExists(atPath: sqliteURL.path) else {
-            throw SwiftMLError.fileNotFound(sqliteURL)
-        }
-        let conn = SQLiteConnection(databasePath: sqliteURL.path)
-        let targetTable: String
-        if let explicitTable = table {
-            targetTable = explicitTable
-        } else {
-            let discoverSQL = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC LIMIT 1;"
-            let res = try await conn.executeQuery(discoverSQL)
-            guard let firstRow = res.rows.first,
-                  let nameVal = firstRow.first else {
-                throw SwiftMLError.parseError(line: 0, description: "No user tables found in SQLite database at \(sqliteURL.path)")
+        try await SecurityScopedFileAccess.withAccess(to: sqliteURL) {
+            guard FileManager.default.fileExists(atPath: sqliteURL.path) else {
+                throw SwiftMLError.fileNotFound(sqliteURL)
             }
-            targetTable = nameVal.description
+            let conn = SQLiteConnection(databasePath: sqliteURL.path)
+            do {
+                let targetTable: String
+                if let explicitTable = table {
+                    targetTable = explicitTable
+                } else {
+                    let discoverSQL = "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name ASC LIMIT 1;"
+                    let res = try await conn.executeQuery(discoverSQL)
+                    guard let firstRow = res.rows.first,
+                          let nameVal = firstRow.first else {
+                        throw SwiftMLError.parseError(line: 0, description: "No user tables found in SQLite database at \(sqliteURL.path)")
+                    }
+                    targetTable = nameVal.description
+                }
+                let df = try await conn.readDataFrame(table: targetTable)
+                await conn.close()
+                return df
+            } catch {
+                await conn.close()
+                throw error
+            }
         }
-        return try await conn.readDataFrame(table: targetTable)
     }
 
     /// Initializes a `DataFrame` directly from a SQLite database file with automatic table discovery.

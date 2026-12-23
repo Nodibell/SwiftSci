@@ -361,7 +361,9 @@ extension YOLODetector {
         let checkpointFolder = configuration.checkpointDirectory
         if let checkpointFolder {
             do {
-                try FileManager.default.createDirectory(at: checkpointFolder, withIntermediateDirectories: true)
+                try SecurityScopedFileAccess.withWriteAccess(to: checkpointFolder) {
+                    try FileManager.default.createDirectory(at: checkpointFolder, withIntermediateDirectories: true)
+                }
             } catch {
                 throw VisionError.invalidInput("Cannot create checkpoint folder \(checkpointFolder.path): \(error.localizedDescription)")
             }
@@ -543,7 +545,9 @@ extension YOLODetector {
         }
         if let epoch { metadata["epoch"] = String(epoch) }
         if !fusedBatchNormBlocks.isEmpty { metadata["fused_batchnorm"] = fusedBatchNormBlocks.sorted().joined(separator: ",") }
-        try MLX.save(arrays: weights, metadata: metadata, url: url)
+        try SecurityScopedFileAccess.withWriteAccess(to: url) {
+            try MLX.save(arrays: weights, metadata: metadata, url: url)
+        }
     }
 
     /// Loads SafeTensors weights written by ``saveWeights(to:)``, or an Ultralytics state dict converted with
@@ -615,14 +619,16 @@ extension YOLODetector {
         }
         switch url.pathExtension.lowercased() {
         case "onnx":
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            guard let data = try? SecurityScopedFileAccess.readData(from: url, options: .mappedIfSafe) else {
                 throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path)")
             }
             return mapped(ONNXWeightReader.parse(data: data).mapValues { $0.ndim == 4 ? $0.transposed(0, 2, 3, 1) : $0 })
         case "safetensors":
             let arrays: [String: MLXArray], metadata: [String: String]
             do {
-                (arrays, metadata) = try MLX.loadArraysAndMetadata(url: url)
+                (arrays, metadata) = try SecurityScopedFileAccess.withAccess(to: url) {
+                    try MLX.loadArraysAndMetadata(url: url)
+                }
             } catch {
                 throw VisionError.invalidInput("Failed to read YOLOv8 weights at \(url.path): \(error.localizedDescription)")
             }

@@ -55,10 +55,12 @@ internal final class CSVReadCursor: @unchecked Sendable {
     }
 
     private func open() throws -> Input? {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw SwiftMLError.fileNotFound(url)
+        let data = try SecurityScopedFileAccess.withAccess(to: url) {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw SwiftMLError.fileNotFound(url)
+            }
+            return try Data(contentsOf: url, options: .alwaysMapped)
         }
-        let data = try Data(contentsOf: url, options: .alwaysMapped)
         return try data.withUnsafeBytes { rawBuffer in
             let buffer = rawBuffer.bindMemory(to: UInt8.self)
             let first = try parser.scanBatch(buffer: buffer, maximumRows: 1)

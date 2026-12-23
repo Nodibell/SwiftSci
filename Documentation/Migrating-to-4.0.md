@@ -136,7 +136,12 @@ Seven option-like `enum` types that are expected to grow in 4.x are now `struct`
 
 Closed-set enums, caseless namespace enums, and error enums remain `enum`s per the 4.0 release policy (`Documentation/Audit/4.0.0.md` §1.1: new error cases ship in minor releases only).
 
+## Security-scoped file access (Phase 3.5)
+
+All public `URL`-based file and directory readers and writers across `SwiftDataFrame`, `SwiftDatabase`, `SwiftML`, `SwiftNLP`, `SwiftSafeTensors`, `SwiftLLM`, `SwiftVision`, `SwiftYOLO`, and `SwiftWorkflow` now manage `startAccessingSecurityScopedResource()` / `stopAccessingSecurityScopedResource()` internally with balanced `defer` cleanup.
+
+Callers passing URLs from SwiftUI `.fileImporter` / `.fileExporter`, `UIDocumentPickerViewController`, `NSOpenPanel`, or security-scoped bookmarks no longer need manual `startAccessingSecurityScopedResource()` boilerplate around SwiftSci I/O calls. For file writes (including creating new files inside a security-scoped folder), SwiftSci requests access on the target URL first and falls back to its parent directory when needed. Non-security-scoped and temporary file URLs behave identically to 3.x.
+
 ## Still to come
 
-Later 4.0 pull requests add their entries here: one model lifecycle and
-security-scoped file access. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.
+Later 4.0 pull requests add their entries here: one model lifecycle. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.

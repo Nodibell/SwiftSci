@@ -65,14 +65,16 @@ public struct YOLOCheckpointInfo: Sendable, Equatable {
         let metadata: [String: String]
         switch url.pathExtension.lowercased() {
         case "onnx":
-            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else {
+            guard let data = try? SecurityScopedFileAccess.readData(from: url, options: .mappedIfSafe) else {
                 throw VisionError.invalidInput("Failed to read YOLOv8 checkpoint at \(url.path)")
             }
             shapes = ONNXWeightReader.parse(data: data).mapValues(\.shape)
             metadata = ONNXWeightReader.metadata(data: data)
         case "safetensors":
             do {
-                let (arrays, meta) = try MLX.loadArraysAndMetadata(url: url)
+                let (arrays, meta) = try SecurityScopedFileAccess.withAccess(to: url) {
+                    try MLX.loadArraysAndMetadata(url: url)
+                }
                 shapes = arrays.mapValues(\.shape)
                 metadata = meta
             } catch {

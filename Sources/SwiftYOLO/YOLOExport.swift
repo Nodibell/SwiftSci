@@ -262,10 +262,11 @@ extension YOLODetector {
         let output = YOLOGraphEmitter(builder: writer).detector(backbone: backbone, neck: neck, head: head, input: "images",
                                                                 imageSize: imageSize)
         let anchors = [8, 16, 32].reduce(0) { $0 + (imageSize / $1) * (imageSize / $1) }
-        try writer.model(input: "images", inputShape: [1, 3, imageSize, imageSize], output: output, outputName: "output0",
-                         outputShape: [1, 4 + head.numClasses, anchors],
-                         metadata: yoloExportMetadata(names: classLabels, imageSize: imageSize, task: "detect", scale: scale))
-            .write(to: url)
+        let onnxData = writer.model(
+            input: "images", inputShape: [1, 3, imageSize, imageSize], output: output, outputName: "output0",
+            outputShape: [1, 4 + head.numClasses, anchors],
+            metadata: yoloExportMetadata(names: classLabels, imageSize: imageSize, task: "detect", scale: scale))
+        try SecurityScopedFileAccess.writeData(onnxData, to: url)
     }
 }
 
@@ -279,10 +280,11 @@ extension YOLOClassifier {
         let writer = ONNXGraphWriter()
         let output = YOLOGraphEmitter(builder: writer).classifier(model, input: "images", imageSize: preprocessor.size)
         let size = preprocessor.size
-        try writer.model(input: "images", inputShape: [1, 3, size, size], output: output, outputName: "output0",
-                         outputShape: [1, model.numClasses],
-                         metadata: yoloExportMetadata(names: classLabels, imageSize: size, task: "classify", scale: scale))
-            .write(to: url)
+        let onnxData = writer.model(
+            input: "images", inputShape: [1, 3, size, size], output: output, outputName: "output0",
+            outputShape: [1, model.numClasses],
+            metadata: yoloExportMetadata(names: classLabels, imageSize: size, task: "classify", scale: scale))
+        try SecurityScopedFileAccess.writeData(onnxData, to: url)
     }
 }
 #endif // canImport(MLX)

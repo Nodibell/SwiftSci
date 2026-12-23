@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 
 // MARK: - Histogram gradient boosting
 
@@ -156,7 +157,8 @@ extension HistGradientBoostingClassifier {
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -165,7 +167,7 @@ extension HistGradientBoostingClassifier {
     /// - Returns: A fitted ``HistGradientBoostingClassifier``.
     public static func load(from url: URL) throws -> HistGradientBoostingClassifier {
         try HistGradientBoostingClassifier(modelState: JSONDecoder().decode(
-            HistGradientBoostingClassifierModelState.self, from: Data(contentsOf: url)))
+            HistGradientBoostingClassifierModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
 
@@ -174,7 +176,8 @@ extension HistGradientBoostingRegressor {
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a regressor saved with ``save(to:)``; it predicts without retraining.
@@ -183,7 +186,7 @@ extension HistGradientBoostingRegressor {
     /// - Returns: A fitted ``HistGradientBoostingRegressor``.
     public static func load(from url: URL) throws -> HistGradientBoostingRegressor {
         try HistGradientBoostingRegressor(modelState: JSONDecoder().decode(
-            HistGradientBoostingRegressorModelState.self, from: Data(contentsOf: url)))
+            HistGradientBoostingRegressorModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
 
@@ -220,7 +223,8 @@ extension CalibratedClassifier {
     /// - Throws: `SwiftMLError.notFitted`, `SwiftMLError.unsupportedOperation` for a base estimator without a
     ///   serializable state, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try await modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try await modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -229,7 +233,7 @@ extension CalibratedClassifier {
     /// - Returns: A fitted ``CalibratedClassifier``.
     public static func load(from url: URL) throws -> CalibratedClassifier {
         try CalibratedClassifier(modelState: JSONDecoder().decode(
-            CalibratedClassifierModelState.self, from: Data(contentsOf: url)))
+            CalibratedClassifierModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
 
@@ -283,7 +287,8 @@ extension LinearSVC {
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -291,6 +296,7 @@ extension LinearSVC {
     /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for an inconsistent state.
     /// - Returns: A fitted ``LinearSVC``.
     public static func load(from url: URL) throws -> LinearSVC {
-        try LinearSVC(modelState: JSONDecoder().decode(LinearSVCModelState.self, from: Data(contentsOf: url)))
+        try LinearSVC(modelState: JSONDecoder().decode(
+            LinearSVCModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }

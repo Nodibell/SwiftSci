@@ -9,8 +9,9 @@ public enum FeatherReader {
     /// - Returns: The loaded `DataFrame`.
     /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     public static func read(url: URL) async throws -> DataFrame {
-        let arrowReader = ArrowReader()
-        let result = arrowReader.fromFile(url)
+        let result = SecurityScopedFileAccess.withAccess(to: url) {
+            ArrowReader().fromFile(url)
+        }
         
         switch result {
         case .success(let readerResult):

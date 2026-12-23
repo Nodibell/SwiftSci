@@ -107,12 +107,14 @@ public struct GenerationConfiguration: Sendable, Equatable {
     /// - Throws: An error if the file exists but cannot be read or parsed.
     /// - Returns: The parsed `GenerationConfiguration`, or `nil` when `generation_config.json` is absent.
     public static func loadIfPresent(in directory: URL) throws -> GenerationConfiguration? {
-        let url = directory.appendingPathComponent("generation_config.json")
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return nil
+        try SecurityScopedFileAccess.withAccess(to: directory) {
+            let url = directory.appendingPathComponent("generation_config.json")
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                return nil
+            }
+            let data = try SecurityScopedFileAccess.readData(from: url)
+            return try GenerationConfiguration(huggingFaceGenerationConfigJSON: data)
         }
-        let data = try Data(contentsOf: url)
-        return try GenerationConfiguration(huggingFaceGenerationConfigJSON: data)
     }
 
     /// Builds an ``LLMOptions`` value applying this configuration's non-nil overrides on top of standard defaults.

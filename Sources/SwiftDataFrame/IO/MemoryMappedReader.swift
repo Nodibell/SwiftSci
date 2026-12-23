@@ -27,31 +27,33 @@ public final class MemoryMappedReader: @unchecked Sendable {
         self.fileURL = url
         let path = url.path
 
-        let fd = open(path, O_RDONLY)
-        guard fd >= 0 else {
-            throw SwiftMLError.fileNotFound(url)
-        }
+        let (fd, fileSize, ptr) = try SecurityScopedFileAccess.withAccess(to: url) { () throws -> (Int32, Int, UnsafeMutableRawPointer?) in
+            let fd = open(path, O_RDONLY)
+            guard fd >= 0 else {
+                throw SwiftMLError.fileNotFound(url)
+            }
 
-        var statBuffer = stat()
-        guard fstat(fd, &statBuffer) == 0 else {
-            close(fd)
-            throw SwiftMLError.parseError(line: 0, description: "Failed to stat file at \(path)")
-        }
+            var statBuffer = stat()
+            guard fstat(fd, &statBuffer) == 0 else {
+                close(fd)
+                throw SwiftMLError.parseError(line: 0, description: "Failed to stat file at \(path)")
+            }
 
-        let fileSize = Int(statBuffer.st_size)
-        self.fileDescriptor = fd
-        self.size = fileSize
-
-        if fileSize == 0 {
-            self.mappedPointer = nil
-        } else {
+            let fileSize = Int(statBuffer.st_size)
+            if fileSize == 0 {
+                return (fd, fileSize, nil)
+            }
             let ptr = mmap(nil, fileSize, PROT_READ, MAP_SHARED, fd, 0)
             if ptr == MAP_FAILED {
                 close(fd)
                 throw SwiftMLError.parseError(line: 0, description: "Failed to mmap file of size \(fileSize) bytes at \(path)")
             }
-            self.mappedPointer = ptr
+            return (fd, fileSize, ptr)
         }
+
+        self.fileDescriptor = fd
+        self.size = fileSize
+        self.mappedPointer = ptr
     }
 
     deinit {

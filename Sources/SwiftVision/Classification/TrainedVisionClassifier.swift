@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 @_exported import SwiftML
 #if canImport(Vision)
 import Vision
@@ -145,8 +146,10 @@ public actor TrainedVisionClassifier {
     ///   ``SwiftMLError/emptyInput`` if no training images are found,
     ///   or ``SwiftMLError/invalidParameter(_:)`` if fewer than 2 classes are present.
     public func fit(folderURL: URL) async throws {
-        let (imageURLs, labels) = try Self.collectTrainingURLsAndLabels(from: folderURL)
-        try await fit(imageURLs: imageURLs, labels: labels)
+        try await SecurityScopedFileAccess.withAccess(to: folderURL) {
+            let (imageURLs, labels) = try Self.collectTrainingURLsAndLabels(from: folderURL)
+            try await fit(imageURLs: imageURLs, labels: labels)
+        }
     }
 
     /// Trains the classifier from local image file URLs and matching string class labels.
@@ -347,7 +350,7 @@ public actor TrainedVisionClassifier {
             outputLabelName: outputLabelName
         )
         do {
-            try data.write(to: url, options: .atomic)
+            try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
         } catch {
             throw SwiftMLError.exportFailed(
                 "Failed to write Core ML Vision pipeline to \(url.path): \(error.localizedDescription)"
@@ -551,18 +554,21 @@ public actor TrainedVisionClassifier {
         #if canImport(Vision)
         let request = VNGenerateImageFeaturePrintRequest()
         request.revision = VNGenerateImageFeaturePrintRequestRevision2
-        let handler = VNImageRequestHandler(url: imageURL, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            throw VisionError.invalidInput(
-                "Feature print extraction failed for '\(imageURL.lastPathComponent)': \(error.localizedDescription)"
-            )
-        }
-        guard let observation = request.results?.first as? VNFeaturePrintObservation else {
-            throw VisionError.invalidInput(
-                "No feature print observation produced for '\(imageURL.lastPathComponent)'."
-            )
+        let observation: VNFeaturePrintObservation = try SecurityScopedFileAccess.withAccess(to: imageURL) {
+            let handler = VNImageRequestHandler(url: imageURL, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                throw VisionError.invalidInput(
+                    "Feature print extraction failed for '\(imageURL.lastPathComponent)': \(error.localizedDescription)"
+                )
+            }
+            guard let observation = request.results?.first as? VNFeaturePrintObservation else {
+                throw VisionError.invalidInput(
+                    "No feature print observation produced for '\(imageURL.lastPathComponent)'."
+                )
+            }
+            return observation
         }
         return try extractDoubles(from: observation)
         #elseif canImport(CoreGraphics) && canImport(ImageIO)

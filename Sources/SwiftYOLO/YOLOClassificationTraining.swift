@@ -54,40 +54,43 @@ public struct YOLOClassificationDataset: Sendable, Equatable {
     ///   reason), has no class subdirectories, if a class subdirectory has
     ///   no images, or if the directory is a YOLO detection split (`images/` and `labels/`) rather than an image folder.
     public init(directory: URL) throws {
-        let fm = FileManager.default
-        let entries: [URL]
-        do {
-            entries = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
-                                                 options: [.skipsHiddenFiles])
-        } catch {
-            throw VisionError.invalidInput("Cannot read \(directory.path): \(error.localizedDescription)")
-        }
-        let classDirs = entries.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
-            .sorted { $0.lastPathComponent < $1.lastPathComponent }
-        guard !classDirs.isEmpty else {
-            throw VisionError.invalidInput("No class subdirectories in \(directory.path)")
-        }
-        let names = classDirs.map(\.lastPathComponent)
-        if Set(names) == ["images", "labels"] {
-            throw VisionError.invalidInput(
-                "\(directory.path) is a YOLO detection split (images/ and labels/), not a classification image folder "
-                + "(<class name>/<image>). Train a YOLODetector on [YOLODatasetSample], or crop the labeled boxes into class "
-                + "folders with YOLOClassificationDataset(croppingDetectionSamples:into:).")
-        }
-        var samples: [Sample] = []
-        var empty: [String] = []
-        for (label, dir) in classDirs.enumerated() {
-            let files = (fm.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])?
-                .compactMap { $0 as? URL } ?? [])
-                .filter { Self.imageExtensions.contains($0.pathExtension.lowercased()) }
-                .sorted { $0.path < $1.path }
-            if files.isEmpty { empty.append(dir.lastPathComponent) }
-            samples += files.map { Sample(url: $0, label: label) }
-        }
-        guard empty.isEmpty else {
-            throw VisionError.invalidInput(
-                "Class folder\(empty.count == 1 ? "" : "s") \(empty.joined(separator: ", ")) in \(directory.path) "
-                + "contain\(empty.count == 1 ? "s" : "") no images (\(Self.imageExtensions.sorted().joined(separator: ", ")))")
+        let (names, samples) = try SecurityScopedFileAccess.withAccess(to: directory) { () throws -> ([String], [Sample]) in
+            let fm = FileManager.default
+            let entries: [URL]
+            do {
+                entries = try fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isDirectoryKey],
+                                                     options: [.skipsHiddenFiles])
+            } catch {
+                throw VisionError.invalidInput("Cannot read \(directory.path): \(error.localizedDescription)")
+            }
+            let classDirs = entries.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            guard !classDirs.isEmpty else {
+                throw VisionError.invalidInput("No class subdirectories in \(directory.path)")
+            }
+            let names = classDirs.map(\.lastPathComponent)
+            if Set(names) == ["images", "labels"] {
+                throw VisionError.invalidInput(
+                    "\(directory.path) is a YOLO detection split (images/ and labels/), not a classification image folder "
+                    + "(<class name>/<image>). Train a YOLODetector on [YOLODatasetSample], or crop the labeled boxes into class "
+                    + "folders with YOLOClassificationDataset(croppingDetectionSamples:into:).")
+            }
+            var samples: [Sample] = []
+            var empty: [String] = []
+            for (label, dir) in classDirs.enumerated() {
+                let files = (fm.enumerator(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])?
+                    .compactMap { $0 as? URL } ?? [])
+                    .filter { Self.imageExtensions.contains($0.pathExtension.lowercased()) }
+                    .sorted { $0.path < $1.path }
+                if files.isEmpty { empty.append(dir.lastPathComponent) }
+                samples += files.map { Sample(url: $0, label: label) }
+            }
+            guard empty.isEmpty else {
+                throw VisionError.invalidInput(
+                    "Class folder\(empty.count == 1 ? "" : "s") \(empty.joined(separator: ", ")) in \(directory.path) "
+                    + "contain\(empty.count == 1 ? "s" : "") no images (\(Self.imageExtensions.sorted().joined(separator: ", ")))")
+            }
+            return (names, samples)
         }
         try self.init(classNames: names, samples: samples)
     }
@@ -346,7 +349,9 @@ extension YOLOClassifier {
         let checkpointFolder = configuration.checkpointDirectory
         if let checkpointFolder {
             do {
-                try FileManager.default.createDirectory(at: checkpointFolder, withIntermediateDirectories: true)
+                try SecurityScopedFileAccess.withWriteAccess(to: checkpointFolder) {
+                    try FileManager.default.createDirectory(at: checkpointFolder, withIntermediateDirectories: true)
+                }
             } catch {
                 throw VisionError.invalidInput("Cannot create checkpoint folder \(checkpointFolder.path): \(error.localizedDescription)")
             }

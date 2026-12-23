@@ -96,7 +96,7 @@ public enum ParquetWriter: Sendable {
 
         // Write to destination URL
         let finalData = Data(fileBytes)
-        try finalData.write(to: url)
+        try SecurityScopedFileAccess.writeData(finalData, to: url)
     }
 
     // MARK: – Page Encoding

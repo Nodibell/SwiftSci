@@ -182,11 +182,12 @@ extension YOLODetector {
         let output = YOLOGraphEmitter(builder: writer).detector(backbone: backbone, neck: neck, head: head, input: "image",
                                                                 imageSize: imageSize)
         let anchors = [8, 16, 32].reduce(0) { $0 + (imageSize / $1) * (imageSize / $1) }
-        try writer.model(input: "image", imageSize: imageSize, output: output, outputName: "output0",
-                         outputShape: [1, 4 + head.numClasses, anchors],
-                         metadata: yoloExportMetadata(names: classLabels, imageSize: imageSize, task: "detect", scale: scale),
-                         description: "\(scale.displayName) object detector exported by SwiftSci")
-            .write(to: url)
+        let mlmodelData = writer.model(
+            input: "image", imageSize: imageSize, output: output, outputName: "output0",
+            outputShape: [1, 4 + head.numClasses, anchors],
+            metadata: yoloExportMetadata(names: classLabels, imageSize: imageSize, task: "detect", scale: scale),
+            description: "\(scale.displayName) object detector exported by SwiftSci")
+        try SecurityScopedFileAccess.writeData(mlmodelData, to: url)
     }
 }
 
@@ -200,11 +201,12 @@ extension YOLOClassifier {
         let writer = CoreMLGraphWriter()
         let output = YOLOGraphEmitter(builder: writer).classifier(model, input: "image", imageSize: preprocessor.size)
         let size = preprocessor.size
-        try writer.model(input: "image", imageSize: size, output: output, outputName: "output0",
-                         outputShape: [1, model.numClasses],
-                         metadata: yoloExportMetadata(names: classLabels, imageSize: size, task: "classify", scale: scale),
-                         description: "\(scale.displayName)-cls image classifier exported by SwiftSci")
-            .write(to: url)
+        let mlmodelData = writer.model(
+            input: "image", imageSize: size, output: output, outputName: "output0",
+            outputShape: [1, model.numClasses],
+            metadata: yoloExportMetadata(names: classLabels, imageSize: size, task: "classify", scale: scale),
+            description: "\(scale.displayName)-cls image classifier exported by SwiftSci")
+        try SecurityScopedFileAccess.writeData(mlmodelData, to: url)
     }
 }
 #endif // canImport(MLX)

@@ -43,7 +43,9 @@ final class CoreMLPredictionSession {
         }
         let configuration = MLModelConfiguration()
         configuration.computeUnits = computeUnits
-        let loaded = try MLModel(contentsOf: compiledModelURL, configuration: configuration)
+        let loaded = try SecurityScopedFileAccess.withAccess(to: compiledModelURL) {
+            try MLModel(contentsOf: compiledModelURL, configuration: configuration)
+        }
         let inputs = loaded.modelDescription.inputDescriptionsByName
         if inputs.count == 1, let feature = inputs.values.first, feature.type == .multiArray {
             let vector = try ArrayFeature(feature, rank: inputLayout == .matrix ? 2 : 1)

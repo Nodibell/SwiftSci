@@ -46,6 +46,10 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Added
 
+- **`CVPixelBuffer` camera ingestion (`SwiftVision` & `SwiftYOLO`, Phase 4-A)**:
+  - Added `ImageDataset(pixelBuffer:orientation:)` and `ImageDataset.from(pixelBuffer:orientation:)` (`#if canImport(CoreVideo) && canImport(ImageIO)`) with fast locked-buffer reading and `bytesPerRow` stride handling for `kCVPixelFormatType_32BGRA` / `kCVPixelFormatType_32RGBA` (including all `CGImagePropertyOrientation` transforms) and shared-`CIContext` conversion for bi-planar YUV camera formats (`420YpCbCr8BiPlanarVideoRange` / `420YpCbCr8BiPlanarFullRange`) without disk I/O or image encoding.
+  - Added `YOLOXDetector.detect(pixelBuffer:orientation:)` (`#if canImport(MLX) && canImport(CoreVideo) && canImport(ImageIO)`), `NeuralObjectDetector.detect(pixelBuffer:orientation:)` and `detect(pixelBuffer:orientation:targetClasses:)` (dispatching to `VNImageRequestHandler(cvPixelBuffer:orientation:)` for `.systemVision` and `YOLOXDetector.detect(pixelBuffer:orientation:)` or `ImageDataset(pixelBuffer:orientation:)` for `.model(_:)`), and `YOLODetector.detect(pixelBuffer:orientation:)` in `SwiftYOLO`.
+  - Added `Tests/SwiftVisionTests/PixelBufferDetectionTests.swift` and `Tests/SwiftYOLOTests/YOLOPixelBufferTests.swift`.
 - **Forecast & Cluster lifecycle and full-state persistence (`A-040`, Phase 3.4, Sub-PR 2/2)**:
   - Conformed `ARIMAModel`, `SARIMAModel`, `AutoARIMA`, `ETSModel`, `ExponentialSmoothing`, `GARCHModel`, `KoopmanOperator`, and `PiecewiseTrendDecomposition` (`SwiftForecast`) to `Fittable` (`FitInput == [Double]`), and conformed all nine `SwiftForecast` models (the eight `Fittable` models plus `KalmanFilter`) to `Persistable` using `SecurityScopedFileAccess` and versioned JSON state (`formatVersion = 1`).
   - Conformed `KalmanState` to `Codable` and `Equatable`, and conformed `ARIMAEstimationMethod`, `AutoARIMAOrder`, `ETSModel.ErrorType`, `ETSModel.TrendType`, `ETSModel.SeasonalType`, `SmoothingMethod`, `DecompositionModel`, `ObservableDictionary`, and `GrowthType` to `Codable`.

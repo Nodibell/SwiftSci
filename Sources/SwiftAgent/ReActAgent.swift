@@ -146,6 +146,9 @@ public actor ReActAgent {
     public let toolTimeoutSeconds: Double
     /// Optional episodic or semantic memory store for contextual continuity across turns.
     public let memory: (any AgentMemory)?
+    /// Optional async handler consulted before executing tools with `requiresApproval == true`.
+    /// When `nil`, tools requiring approval fail closed (denied).
+    private var approvalHandler: (@Sendable (ApprovalRequest) async -> Bool)?
 
     /// Initializes a ReAct Agent with available tools.
     ///
@@ -154,11 +157,13 @@ public actor ReActAgent {
     ///   - maxSteps: Maximum step limit to prevent infinite loops (default: 10).
     ///   - toolTimeoutSeconds: Maximum execution time allowed per tool call in seconds (default: 30.0).
     ///   - memory: Optional episodic or semantic memory store.
+    ///   - approvalHandler: Optional async approval callback for tools with `requiresApproval == true`. Defaults to `nil` (fail closed).
     public init(
         tools: [any AgentTool] = [],
         maxSteps: Int = 10,
         toolTimeoutSeconds: Double = 30.0,
-        memory: (any AgentMemory)? = nil
+        memory: (any AgentMemory)? = nil,
+        approvalHandler: (@Sendable (ApprovalRequest) async -> Bool)? = nil
     ) {
         var toolMap: [String: any AgentTool] = [:]
         for tool in tools {
@@ -168,6 +173,14 @@ public actor ReActAgent {
         self.maxSteps = maxSteps
         self.toolTimeoutSeconds = toolTimeoutSeconds
         self.memory = memory
+        self.approvalHandler = approvalHandler
+    }
+
+    /// Updates the approval handler consulted for tools with `requiresApproval == true`.
+    ///
+    /// - Parameter handler: Async approval callback, or `nil` to fail closed.
+    public func setApprovalHandler(_ handler: (@Sendable (ApprovalRequest) async -> Bool)?) {
+        self.approvalHandler = handler
     }
 
     /// Registers a new tool with the agent.
@@ -657,6 +670,22 @@ public actor ReActAgent {
                         if actTool.requiresApproval {
                             let req = ApprovalRequest(id: callId, toolName: actTool.name, arguments: ["input": input], explanation: "Tool execution requires confirmation.")
                             continuation.yield(.approvalRequested(req))
+                            let approved: Bool
+                            if let handler = approvalHandler {
+                                approved = await handler(req)
+                            } else {
+                                // Fail closed when a tool requires approval and no handler is configured.
+                                approved = false
+                            }
+                            try Task.checkCancellation()
+                            if !approved {
+                                let denialObs = "Error: Execution of tool '\(actTool.name)' was denied (approval required)."
+                                let out = AgentToolOutput(text: denialObs, durationMs: 0.0)
+                                continuation.yield(.toolExecutionCompleted(callId: callId, tool: actTool.name, output: out, durationMs: 0.0))
+                                let step = AgentStep(thought: parsed.thought, action: actTool.name, actionInput: input, observation: denialObs, completionInfo: response.completionInfo)
+                                trace.append(step)
+                                continue
+                            }
                         }
 
                         continuation.yield(.toolExecutionStarted(callId: callId, tool: actTool.name))

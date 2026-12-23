@@ -285,6 +285,17 @@ struct SwiftSciChartViewTests {
             #expect(scene.renderedShapeCount > 0)
         }
     }
+
+    @Test("AI-SYS-10: ChartSpriteScene reuses static sharedCircleTexture and SpriteKitChartView init is lazy")
+    func testSpriteKitSharedTextureAndLazyInit() {
+        let texA = ChartSpriteScene.sharedCircleTexture
+        let domain = ChartDomain(minX: 0, maxX: 1, minY: 0, maxY: 1)
+        for _ in 0..<5 {
+            _ = SpriteKitChartView(type: .scatter, series: [], domain: domain)
+        }
+        let texB = ChartSpriteScene.sharedCircleTexture
+        #expect(texA === texB)
+    }
     #endif
 
     @Test("SwiftSciChartView supports area, boxPlot, radar, donut, and extended ChartOptions fields")

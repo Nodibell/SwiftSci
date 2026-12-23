@@ -430,6 +430,83 @@ public actor PostgreSQLConnection: DatabaseConnection {
     }
 
 
+    internal static func parseSSLMode(from urlStr: String) -> SSLMode {
+        guard let items = URLComponents(string: urlStr)?.queryItems else {
+            return .disable
+        }
+        var mode: SSLMode = .disable
+        for item in items {
+            let key = item.name.lowercased()
+            let val = (item.value ?? "").lowercased()
+            if key == "sslmode" || key == "ssl-mode" || key == "ssl_mode" {
+                switch val {
+                case "require", "required", "verify-ca", "verify_ca", "verify-full", "verify_full", "verify-identity", "verify_identity":
+                    mode = .require
+                case "prefer", "preferred":
+                    mode = .prefer
+                case "disable", "disabled", "off", "false", "0":
+                    mode = .disable
+                default:
+                    // Unknown non-empty SSL mode fails closed to .require.
+                    if !val.isEmpty { mode = .require }
+                }
+            } else if key == "ssl" {
+                switch val {
+                case "true", "1", "require", "required", "verify-ca", "verify_ca", "verify-full", "verify_full", "verify-identity", "verify_identity":
+                    mode = .require
+                case "prefer", "preferred":
+                    mode = .prefer
+                case "false", "0", "disable", "disabled":
+                    mode = .disable
+                default:
+                    if !val.isEmpty { mode = .require }
+                }
+            }
+        }
+        return mode
+    }
+
+    internal static func hasCompleteServerResponse(_ data: Data) -> Bool {
+        let bytes = [UInt8](data)
+        var offset = 0
+        while offset + 5 <= bytes.count {
+            let msgType = bytes[offset]
+            let lenU32 = (UInt32(bytes[offset + 1]) << 24)
+                | (UInt32(bytes[offset + 2]) << 16)
+                | (UInt32(bytes[offset + 3]) << 8)
+                | UInt32(bytes[offset + 4])
+            guard lenU32 >= 4, let len = Int(exactly: lenU32) else {
+                // Corrupt frame length; stop waiting.
+                return true
+            }
+            let (msgEnd, overflow) = offset.addingReportingOverflow(1 + len)
+            guard !overflow, msgEnd <= bytes.count else {
+                // Incomplete message; need more TCP bytes.
+                return false
+            }
+            // 'Z' = ReadyForQuery (always len == 5)
+            if msgType == 0x5A {
+                return true
+            }
+            // 'E' = ErrorResponse
+            if msgType == 0x45 {
+                return true
+            }
+            // 'R' = AuthenticationRequest requiring client response (authType != 0)
+            if msgType == 0x52 && len >= 8 {
+                let authType = (UInt32(bytes[offset + 5]) << 24)
+                    | (UInt32(bytes[offset + 6]) << 16)
+                    | (UInt32(bytes[offset + 7]) << 8)
+                    | UInt32(bytes[offset + 8])
+                if authType != 0 {
+                    return true
+                }
+            }
+            offset = msgEnd
+        }
+        return false
+    }
+
     private static func parseURL(_ urlStr: String) -> (host: String, port: Int, user: String, password: String, database: String, sslMode: SSLMode) {
         guard let url = URL(string: urlStr) else {
             return ("127.0.0.1", 5432, "postgres", "", "postgres", .disable)
@@ -442,14 +519,7 @@ public actor PostgreSQLConnection: DatabaseConnection {
         if db.hasPrefix("/") { db.removeFirst() }
         if db.isEmpty { db = "postgres" }
 
-        var parsedSSL: SSLMode = .disable
-        if let query = url.query?.lowercased() {
-            if query.contains("sslmode=require") || query.contains("ssl=true") || query.contains("ssl=require") {
-                parsedSSL = .require
-            } else if query.contains("sslmode=prefer") {
-                parsedSSL = .prefer
-            }
-        }
+        let parsedSSL = parseSSLMode(from: urlStr)
         return (h, p, u, pass, db, parsedSSL)
     }
 
@@ -504,7 +574,7 @@ public actor PostgreSQLConnection: DatabaseConnection {
             throw DatabaseError.connectionFailed("Could not connect to PostgreSQL at \(host):\(port)")
         }
 
-        // --- Helper: recv all bytes until ReadyForQuery ('Z') ---
+        // --- Helper: recv framed PostgreSQL v3 messages until ReadyForQuery ('Z'), Error ('E'), or Auth challenge ---
         func recvAll() throws -> Data {
             var allData = Data()
             var chunk = [UInt8](repeating: 0, count: 65_536) // 64KB chunks
@@ -512,20 +582,8 @@ public actor PostgreSQLConnection: DatabaseConnection {
                 let n = recv(sockfd, &chunk, chunk.count, 0)
                 guard n > 0 else { break }
                 allData.append(contentsOf: chunk.prefix(n))
-                // 'Z' = ReadyForQuery — signals end of server response
-                if chunk.prefix(n).contains(0x5A) { break }
-                // 'E' = ErrorResponse — break once complete error packet is received
-                if allData.first == 0x45 && allData.count >= 5 {
-                    let packetLen = Int(allData[1]) << 24 | Int(allData[2]) << 16 | Int(allData[3]) << 8 | Int(allData[4])
-                    if allData.count >= packetLen + 1 { break }
-                }
-                // 'R' = AuthenticationRequest — break if challenge requires client action (authType != 0)
-                if allData.first == 0x52 && allData.count >= 9 {
-                    let authType = Int(allData[5]) << 24 | Int(allData[6]) << 16 | Int(allData[7]) << 8 | Int(allData[8])
-                    if authType != 0 {
-                        let packetLen = Int(allData[1]) << 24 | Int(allData[2]) << 16 | Int(allData[3]) << 8 | Int(allData[4])
-                        if allData.count >= packetLen + 1 { break }
-                    }
+                if Self.hasCompleteServerResponse(allData) {
+                    break
                 }
             }
             return allData
@@ -922,14 +980,7 @@ public actor MySQLConnection: DatabaseConnection {
         if db.hasPrefix("/") { db.removeFirst() }
         if db.isEmpty { db = "mysql" }
 
-        var parsedSSL: SSLMode = .disable
-        if let query = url.query?.lowercased() {
-            if query.contains("sslmode=require") || query.contains("ssl=true") || query.contains("ssl=require") {
-                parsedSSL = .require
-            } else if query.contains("sslmode=prefer") {
-                parsedSSL = .prefer
-            }
-        }
+        let parsedSSL = PostgreSQLConnection.parseSSLMode(from: urlStr)
         return (h, p, u, pass, db, parsedSSL)
     }
 
@@ -1323,19 +1374,29 @@ extension DataFrame {
         }
         guard !columns.isEmpty else { return }
 
-        let escapedTableName = "\"\(table.replacingOccurrences(of: "\"", with: "\"\""))\""
-        let colNames = columns.map { $0.name }
-        let escapedColNames = colNames.map { "\"\(String($0).replacingOccurrences(of: "\"", with: "\"\""))\"" }.joined(separator: ", ")
-
-        // Handle table creation & modes
-        if mode == .replace {
-            _ = try await connection.executeQuery("DROP TABLE IF EXISTS \(escapedTableName);")
+        let isMySQL = connection is MySQLConnection
+        func escapeIdentifier(_ ident: String) -> String {
+            if isMySQL {
+                return "`\(ident.replacingOccurrences(of: "`", with: "``"))`"
+            }
+            return "\"\(ident.replacingOccurrences(of: "\"", with: "\"\""))\""
         }
+        func escapeStringLiteral(_ raw: String) -> String {
+            if isMySQL {
+                let escapedBackslash = raw.replacingOccurrences(of: "\\", with: "\\\\")
+                return escapedBackslash.replacingOccurrences(of: "'", with: "''")
+            }
+            return raw.replacingOccurrences(of: "'", with: "''")
+        }
+
+        let escapedTableName = escapeIdentifier(table)
+        let colNames = columns.map { $0.name }
+        let escapedColNames = colNames.map { escapeIdentifier($0) }.joined(separator: ", ")
 
         // Generate schema columns based on DataFrame types
         var colDefs: [String] = []
         for col in columns {
-            let colNameEscaped = "\"\(col.name.replacingOccurrences(of: "\"", with: "\"\""))\""
+            let colNameEscaped = escapeIdentifier(col.name)
             let colType: String
             switch col.dtype {
             case .int32, .int64:
@@ -1355,10 +1416,10 @@ extension DataFrame {
             // will fail (table not found) which is the correct "doesn't exist" signal.
             let checkSQL: String
             if connection is SQLiteConnection {
-                checkSQL = "SELECT COUNT(*) as cnt FROM sqlite_master WHERE type='table' AND name='\(table.replacingOccurrences(of: "'", with: "''"))'"
+                checkSQL = "SELECT COUNT(*) as cnt FROM sqlite_master WHERE type='table' AND name='\(escapeStringLiteral(table))'"
             } else {
                 // ANSI information_schema (PostgreSQL 8+, MySQL 5+)
-                checkSQL = "SELECT COUNT(*) as cnt FROM information_schema.tables WHERE table_name='\(table.replacingOccurrences(of: "'", with: "''"))'"
+                checkSQL = "SELECT COUNT(*) as cnt FROM information_schema.tables WHERE table_name='\(escapeStringLiteral(table))'"
             }
             let checkResult = try await connection.executeQuery(checkSQL)
             if let firstRow = checkResult.rows.first,
@@ -1368,47 +1429,67 @@ extension DataFrame {
             }
         }
 
-        let createTableSQL = "CREATE TABLE IF NOT EXISTS \(escapedTableName) (\(colDefs.joined(separator: ", ")));"
-        _ = try await connection.executeQuery(createTableSQL)
+        try Task.checkCancellation()
+        let beginSQL = isMySQL ? "START TRANSACTION;" : "BEGIN;"
+        _ = try await connection.executeQuery(beginSQL)
 
-        // Insert rows in batches
-        let nRows = self.shape.rows
-        guard nRows > 0 else { return }
-
-        let effectiveBatchSize = max(1, batchSize)
-        var rowStart = 0
-        while rowStart < nRows {
-            let rowEnd = min(rowStart + effectiveBatchSize, nRows)
-            var valuesClauses: [String] = []
-            valuesClauses.reserveCapacity(rowEnd - rowStart)
-
-            for r in rowStart..<rowEnd {
-                var rowVals: [String] = []
-                rowVals.reserveCapacity(columns.count)
-                for col in columns {
-                    if let v = col.value(at: r) {
-                        if let d = v as? Double {
-                            rowVals.append(d.isNaN ? "NULL" : "\(d)")
-                        } else if let i = v as? Int {
-                            rowVals.append("\(i)")
-                        } else if let i64 = v as? Int64 {
-                            rowVals.append("\(i64)")
-                        } else if let b = v as? Bool {
-                            rowVals.append(b ? "1" : "0")
-                        } else {
-                            let strVal = "\(v)".replacingOccurrences(of: "'", with: "''")
-                            rowVals.append("'\(strVal)'")
-                        }
-                    } else {
-                        rowVals.append("NULL")
-                    }
-                }
-                valuesClauses.append("(\(rowVals.joined(separator: ", ")))")
+        do {
+            // Handle table creation & modes inside the transaction so .replace is atomic.
+            if mode == .replace {
+                _ = try await connection.executeQuery("DROP TABLE IF EXISTS \(escapedTableName);")
             }
 
-            let insertSQL = "INSERT INTO \(escapedTableName) (\(escapedColNames)) VALUES \(valuesClauses.joined(separator: ", "));"
-            _ = try await connection.executeQuery(insertSQL)
-            rowStart = rowEnd
+            let createTableSQL = "CREATE TABLE IF NOT EXISTS \(escapedTableName) (\(colDefs.joined(separator: ", ")));"
+            _ = try await connection.executeQuery(createTableSQL)
+
+            // Insert rows in batches
+            let nRows = self.shape.rows
+            if nRows > 0 {
+                let effectiveBatchSize = max(1, batchSize)
+                var rowStart = 0
+                while rowStart < nRows {
+                    try Task.checkCancellation()
+                    let rowEnd = min(rowStart + effectiveBatchSize, nRows)
+                    var valuesClauses: [String] = []
+                    valuesClauses.reserveCapacity(rowEnd - rowStart)
+
+                    for r in rowStart..<rowEnd {
+                        var rowVals: [String] = []
+                        rowVals.reserveCapacity(columns.count)
+                        for col in columns {
+                            if let v = col.value(at: r) {
+                                if let d = v as? Double {
+                                    rowVals.append(d.isFinite ? "\(d)" : "NULL")
+                                } else if let f = v as? Float {
+                                    rowVals.append(f.isFinite ? "\(f)" : "NULL")
+                                } else if let i = v as? Int {
+                                    rowVals.append("\(i)")
+                                } else if let i64 = v as? Int64 {
+                                    rowVals.append("\(i64)")
+                                } else if let i32 = v as? Int32 {
+                                    rowVals.append("\(i32)")
+                                } else if let b = v as? Bool {
+                                    rowVals.append(b ? "1" : "0")
+                                } else {
+                                    rowVals.append("'\(escapeStringLiteral("\(v)"))'")
+                                }
+                            } else {
+                                rowVals.append("NULL")
+                            }
+                        }
+                        valuesClauses.append("(\(rowVals.joined(separator: ", ")))")
+                    }
+
+                    let insertSQL = "INSERT INTO \(escapedTableName) (\(escapedColNames)) VALUES \(valuesClauses.joined(separator: ", "));"
+                    _ = try await connection.executeQuery(insertSQL)
+                    rowStart = rowEnd
+                }
+            }
+
+            _ = try await connection.executeQuery("COMMIT;")
+        } catch {
+            _ = try? await connection.executeQuery("ROLLBACK;")
+            throw error
         }
     }
 }

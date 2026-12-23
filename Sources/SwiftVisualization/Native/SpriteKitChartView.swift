@@ -85,12 +85,12 @@ public final class ChartSpriteScene: SKScene {
     private let plotLayer = SKNode()
     private var scatterPool: [SKSpriteNode] = []
     private var lastConfiguredType: ChartType?
-    private let sharedCircleTexture: SKTexture
+    /// Process-wide shared circle texture reused across all `ChartSpriteScene` instances.
+    static let sharedCircleTexture: SKTexture = ChartSpriteScene.makeCircleTexture(diameter: 32)
 
     /// Creates a SpriteKit chart scene with the given canvas size.
     /// - Parameter size: Initial scene size in points.
     override public init(size: CGSize) {
-        self.sharedCircleTexture = Self.makeCircleTexture(diameter: 32)
         super.init(size: size)
         configureSceneDefaults()
     }
@@ -98,7 +98,6 @@ public final class ChartSpriteScene: SKScene {
     /// Creates a scene from an unarchiver.
     /// - Parameter aDecoder: Archive decoder.
     required public init?(coder aDecoder: NSCoder) {
-        self.sharedCircleTexture = Self.makeCircleTexture(diameter: 32)
         super.init(coder: aDecoder)
         configureSceneDefaults()
     }
@@ -183,7 +182,7 @@ public final class ChartSpriteScene: SKScene {
                 scatterPool.reserveCapacity(targets.count)
 
                 for target in targets {
-                    let node = SKSpriteNode(texture: sharedCircleTexture, color: target.color, size: nodeSize)
+                    let node = SKSpriteNode(texture: Self.sharedCircleTexture, color: target.color, size: nodeSize)
                     node.colorBlendFactor = 1.0
                     node.position = target.position
                     plotLayer.addChild(node)
@@ -725,7 +724,7 @@ public struct SpriteKitChartView: View {
     /// Colormap applied when rendering `.heatmap` cells.
     public let colormap: ChartColormap
 
-    @State private var scene = ChartSpriteScene(size: CGSize(width: 300, height: 200))
+    @State private var scene: ChartSpriteScene?
     @State private var lastDragTranslation: CGSize = .zero
     @State private var lastMagnification: CGFloat = 1.0
 
@@ -751,60 +750,74 @@ public struct SpriteKitChartView: View {
     /// The content and gesture behavior of the SpriteKit chart view.
     public var body: some View {
         GeometryReader { proxy in
-            SpriteView(scene: scene, options: [.allowsTransparency])
-                .gesture(
-                    MagnifyGesture()
-                        .onChanged { value in
-                            let delta = value.magnification / max(0.01, lastMagnification)
-                            scene.applyZoom(delta)
-                            lastMagnification = value.magnification
+            Group {
+                if let activeScene = scene {
+                    SpriteView(scene: activeScene, options: [.allowsTransparency])
+                        .gesture(
+                            MagnifyGesture()
+                                .onChanged { value in
+                                    let delta = value.magnification / max(0.01, lastMagnification)
+                                    activeScene.applyZoom(delta)
+                                    lastMagnification = value.magnification
+                                }
+                                .onEnded { _ in
+                                    lastMagnification = 1.0
+                                }
+                        )
+                        .simultaneousGesture(
+                            DragGesture()
+                                .onChanged { value in
+                                    let delta = CGSize(
+                                        width: value.translation.width - lastDragTranslation.width,
+                                        height: value.translation.height - lastDragTranslation.height
+                                    )
+                                    activeScene.pan(by: delta)
+                                    lastDragTranslation = value.translation
+                                }
+                                .onEnded { _ in
+                                    lastDragTranslation = .zero
+                                }
+                        )
+                        .onTapGesture(count: 2) {
+                            activeScene.resetCamera(animated: true)
                         }
-                        .onEnded { _ in
-                            lastMagnification = 1.0
-                        }
-                )
-                .simultaneousGesture(
-                    DragGesture()
-                        .onChanged { value in
-                            let delta = CGSize(
-                                width: value.translation.width - lastDragTranslation.width,
-                                height: value.translation.height - lastDragTranslation.height
-                            )
-                            scene.pan(by: delta)
-                            lastDragTranslation = value.translation
-                        }
-                        .onEnded { _ in
-                            lastDragTranslation = .zero
-                        }
-                )
-                .onTapGesture(count: 2) {
-                    scene.resetCamera(animated: true)
+                } else {
+                    Color.clear
                 }
-                .onAppear {
-                    configureScene(size: proxy.size)
-                }
-                .onChange(of: proxy.size) { _, newSize in
-                    configureScene(size: newSize)
-                }
-                .onChange(of: series) { _, _ in
-                    configureScene(size: proxy.size)
-                }
-                .onChange(of: type) { _, _ in
-                    configureScene(size: proxy.size)
-                }
-                .onChange(of: domain) { _, _ in
-                    configureScene(size: proxy.size)
-                }
-                .onChange(of: colormap) { _, _ in
-                    configureScene(size: proxy.size)
-                }
+            }
+            .onAppear {
+                configureScene(size: proxy.size)
+            }
+            .onChange(of: proxy.size) { _, newSize in
+                configureScene(size: newSize)
+            }
+            .onChange(of: series) { _, _ in
+                configureScene(size: proxy.size)
+            }
+            .onChange(of: type) { _, _ in
+                configureScene(size: proxy.size)
+            }
+            .onChange(of: domain) { _, _ in
+                configureScene(size: proxy.size)
+            }
+            .onChange(of: colormap) { _, _ in
+                configureScene(size: proxy.size)
+            }
         }
     }
 
     private func configureScene(size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
-        scene.size = size
-        scene.configure(
+        let activeScene: ChartSpriteScene
+        if let existing = scene {
+            activeScene = existing
+        } else {
+            let created = ChartSpriteScene(size: size)
+            scene = created
+            activeScene = created
+        }
+        activeScene.size = size
+        activeScene.configure(
             type: type,
             series: series,
             domain: domain,

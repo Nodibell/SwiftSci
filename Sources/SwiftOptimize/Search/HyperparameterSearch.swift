@@ -156,7 +156,7 @@ public struct HyperparameterSearch: Sendable {
 
     // MARK: - Shared Bounded-Concurrency Execution Engine
 
-    private static func validateBudget(_ budget: SearchBudget) throws {
+    internal static func validateBudget(_ budget: SearchBudget) throws {
         if let maxTrials = budget.maxTrials {
             guard maxTrials > 0 else {
                 throw ValidationError.invalidParameter("SearchBudget.maxTrials must be positive, got \(maxTrials).")
@@ -229,6 +229,8 @@ public struct HyperparameterSearch: Sendable {
         trialCount: Int,
         totalRequested: Int,
         budget: SearchBudget,
+        indexOffset: Int = 0,
+        deadline overrideDeadline: ContinuousClock.Instant? = nil,
         evaluate: @Sendable @escaping (Int) async throws -> (foldScores: [Double], payload: Payload)
     ) async throws -> ExecutionSummary<Payload> {
         try Task.checkCancellation()
@@ -238,7 +240,7 @@ public struct HyperparameterSearch: Sendable {
 
         let clock = ContinuousClock()
         let startInstant = clock.now
-        let deadline: ContinuousClock.Instant? = budget.maxDuration.map { startInstant.advanced(by: $0) }
+        let deadline: ContinuousClock.Instant? = overrideDeadline ?? budget.maxDuration.map { startInstant.advanced(by: $0) }
         let concurrency = budget.effectiveConcurrency
 
         // When deadline has already expired (e.g. Duration.zero), launch only 1 initial trial
@@ -261,16 +263,16 @@ public struct HyperparameterSearch: Sendable {
                     do {
                         let (foldScores, payload) = try await evaluate(index)
                         guard !foldScores.isEmpty else {
-                            return .failure(ValidationError.invalidParameter("Trial \(index) returned empty foldScores."))
+                            return .failure(ValidationError.invalidParameter("Trial \(indexOffset + index) returned empty foldScores."))
                         }
                         guard foldScores.allSatisfy(\.isFinite) else {
-                            return .failure(ValidationError.invalidParameter("Trial \(index) returned non-finite fold score."))
+                            return .failure(ValidationError.invalidParameter("Trial \(indexOffset + index) returned non-finite fold score."))
                         }
                         let mean = foldScores.reduce(0.0, +) / Double(foldScores.count)
                         let variance = foldScores.reduce(0.0) { $0 + ($1 - mean) * ($1 - mean) } / Double(foldScores.count)
                         let elapsed = Self.seconds(from: trialStart.duration(to: clock.now))
                         return .success(ExecutedTrial(
-                            trialIndex: index,
+                            trialIndex: indexOffset + index,
                             foldScores: foldScores,
                             meanScore: mean,
                             stdScore: sqrt(variance),
@@ -364,7 +366,7 @@ public struct HyperparameterSearch: Sendable {
         )
     }
 
-    private static func seconds(from duration: Duration) -> Double {
+    internal static func seconds(from duration: Duration) -> Double {
         let components = duration.components
         return Double(components.seconds) + Double(components.attoseconds) * 1e-18
     }

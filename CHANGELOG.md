@@ -46,6 +46,10 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Added
 
+- **AutoML `AM2`: Bayesian Optimization (GP + EI/UCB) & Successive Halving / Hyperband (`SwiftOptimize`)**:
+  - Added `Sources/SwiftOptimize/Search/BayesianOptimization.swift` with extensible `AcquisitionFunction` (`.expectedImprovement(xi:)`, `.upperConfidenceBound(kappa:)`), `UnitCubeEncoder` (linear, log-linear, and categorical one-hot encoding), Matérn-5/2 `GaussianProcessSurrogate` with Cholesky solve and automatic diagonal jitter escalation (`1e-6` → `1e-4` → `1e-2`), and `HyperparameterSearch.bayesianSearch(space:iterations:initialRandomTrials:acquisition:seed:budget:evaluator:)`.
+  - Added `Sources/SwiftOptimize/Search/HyperbandSearch.swift` with `MultiFidelityTrialResult`, `HyperparameterSearch.successiveHalving`, and Li et al. (2018) `HyperparameterSearch.hyperband`, sharing `SearchBudget` limits, thermal/Low Power Mode concurrency throttling, deterministic `trialIndex` tie-breaking, and cooperative `Task` cancellation.
+  - Added `.bayesian` and `.hyperband` to `AutoMLStrategy` and wired both into `AutoML` (with deterministic stratified/seeded training-fold subsampling at intermediate Hyperband rungs and full-fold evaluation at `maxResource`), with tests in `Tests/SwiftOptimizeTests/AutoMLSearchAM2Tests.swift`.
 - **AutoML `AM1`: `ParameterSpace`, `SearchBudget`, `HyperparameterSearch`, and `AutoML` grid/random search (`SwiftOptimize`)**:
   - Added design note `Documentation/Design/AutoML-Search.md` outlining the four-PR AutoML plan (`AM1`–`AM4`).
   - Added `Sources/SwiftOptimize/Search/ParameterSpace.swift` with `ParameterValue`, `ParameterDimension` (`.int`, `.double`, `.logDouble`, `.categorical`), `ParameterPoint`, and ordered deterministic `ParameterSpace` (`validate()`, lexicographic `gridPoints(limit:)`, and SplitMix64 `samplePoints(count:seed:)`).

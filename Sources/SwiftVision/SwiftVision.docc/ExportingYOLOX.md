@@ -15,6 +15,8 @@ import SwiftVision
 
 let detector = try YOLOXDetector(size: .nano, weightsURL: URL(fileURLWithPath: "yolox_nano.safetensors"))
 try detector.exportCoreML(to: URL(fileURLWithPath: "YOLOXNano.mlmodel"))
+try detector.writeMLPackage(to: URL(fileURLWithPath: "YOLOXNano.mlpackage"))
+let compiledURL = try await detector.exportCompiledCoreML(to: URL(fileURLWithPath: "YOLOXNano.mlmodelc"))
 try detector.exportONNX(to: URL(fileURLWithPath: "yolox_nano.onnx"))
 ```
 
@@ -75,5 +77,7 @@ On the GPU or Neural Engine, Core ML may compute in Float16, which changes the s
 - ``YOLOXModel/exportCoreML(to:inputWidth:inputHeight:input:decode:classNames:)``
 - ``YOLOXModel/exportONNX(to:inputWidth:inputHeight:decode:)``
 - ``YOLOXDetector/exportCoreML(to:input:)``
+- ``YOLOXDetector/writeMLPackage(to:input:author:description:)``
+- ``YOLOXDetector/exportCompiledCoreML(to:input:author:description:)``
 - ``YOLOXDetector/exportONNX(to:)``
 - ``YOLOXCoreMLInput``

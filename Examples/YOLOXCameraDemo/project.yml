@@ -1,0 +1,31 @@
+# iOS 26 iPhone demo app for SwiftVision (YOLOX) and SwiftVisualization. Generate with XcodeGen; see README.md.
+name: YOLOXCameraDemo
+options:
+  bundleIdPrefix: dev.swiftsci.examples
+  deploymentTarget:
+    iOS: "26.0"
+packages:
+  SwiftSci:
+    path: ../..
+settings:
+  base:
+    GENERATE_INFOPLIST_FILE: YES
+    SWIFT_VERSION: "6.0"
+    CODE_SIGN_STYLE: Automatic
+    INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+    INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    INFOPLIST_KEY_NSCameraUsageDescription: "Camera access is used to run live on-device YOLOX object detection."
+    INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: "UIInterfaceOrientationPortrait"
+    INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+    TARGETED_DEVICE_FAMILY: "1,2"
+targets:
+  YOLOXCameraDemo:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+    dependencies:
+      - package: SwiftSci
+        product: SwiftVision
+      - package: SwiftSci
+        product: SwiftVisualization

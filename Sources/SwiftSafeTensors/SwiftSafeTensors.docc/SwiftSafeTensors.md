@@ -1,5 +1,12 @@
 # ``SwiftSafeTensors``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Read and write SafeTensors files in plain Swift, on every Apple platform, without MLX.
 
 ## Overview

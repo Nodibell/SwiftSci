@@ -1,5 +1,12 @@
 # ``SwiftLLM``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Local Causal Transformer Decoder & Weight Parsers.
 
 ## Overview
@@ -15,7 +22,12 @@ Local Causal Transformer Decoder & Weight Parsers.
 - **Weight Parsers**: Zero-copy `GGUFParser` and `SafeTensorsParser` weight loaders.
 - **Token Sampling**: `SamplingConfiguration` provides decoupled temperature, Top-K, Top-P (nucleus), and repetition-penalty controls applied at the logits level before softmax, and an optional `seed` that makes `temperature > 0` generation repeatable.
 - **GPU Execution**: UMA unified memory tensor acceleration via MLX integration.
-- **Apple Foundation Models Backend (Opt-In)**: `FoundationModelsLLM` wraps Apple's on-device `SystemLanguageModel` (`#if canImport(FoundationModels)`) with `LLMModel` and `ContextWindowReportingLLMModel` conformance (8,192-token context window), runtime availability checking (`FoundationModelsLLM.isAvailable` / `checkAvailability()`), and cumulative-snapshot delta streaming — requiring no model downloads or MLX GPU buffers, and only available on Apple Intelligence-capable devices where the feature is enabled.
+- **Apple Foundation Models Backend (Opt-In)**: `FoundationModelsLLM` wraps Apple's on-device `SystemLanguageModel` (`#if canImport(FoundationModels)`) with `LLMModel` and `ContextWindowReportingLLMModel` conformance (8,192-token context window), runtime availability checking (`FoundationModelsLLM.isAvailable` / `checkAvailability()`), and cumulative-snapshot delta streaming — requiring no model downloads or MLX GPU buffers, and only available on OS 26 Apple Intelligence-capable devices where the feature is enabled.
+
+### Platform Support
+
+- **macOS 26, iOS 26, and iPadOS 26 (with default `MLX` trait)**: `TransformerDecoder`, `QuantizedLinear`, and `SafeTensorsParser` run on the MLX Metal GPU backend on physical Apple Silicon devices (on the iOS simulator, MLX cannot initialize Metal).
+- **All platforms (including visionOS 26 and `traits: []`)**: `GGUFParser`, `LLMConfig`, `QuantizedTensor.dequantizedFloats()`, `JSONGrammarDecoder`, and `FoundationModelsLLM` (where Apple Intelligence is available) build without MLX. `MLX` is not linked on visionOS, which builds in CI, runs CPU-only, and has **not been tested on a physical Vision Pro device**.
 
 ### Example Usage
 

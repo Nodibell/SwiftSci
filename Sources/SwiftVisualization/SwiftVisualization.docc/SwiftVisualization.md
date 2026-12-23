@@ -1,5 +1,12 @@
 # ``SwiftVisualization``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Adaptive SwiftUI/SpriteKit native charts, perceptual colormaps, self-contained SVG/PNG rendering, and Plotly HTML chart exporters.
 
 ## Overview
@@ -15,6 +22,11 @@ Adaptive SwiftUI/SpriteKit native charts, perceptual colormaps, self-contained S
 - **Live LTTB Decimation**: Configure `ChartOptions(maxRenderedPoints:)` to downsample dense line, area, and scatter series via `ChartDecimator.downsampleLTTB` without mutating source arrays.
 - **Offline Vector & Raster Export**: Generate self-contained light/dark SVG documents with `ChartExporter.renderSVG` or offscreen PNG bytes with `SwiftSciChartView.renderPNGData`.
 - **Correlation Heatmaps & Evaluation Visuals**: `ChartExporter.plotCorrelationHeatmap(df:)`, `plotROCCurve` (with AUC in the title), `plotConfusionMatrix`, `plotClassDistribution`, `plotFeatureImportances`, and `plotBoxPlot`.
+
+### Platform Support
+
+- **macOS 26, iOS 26, and iPadOS 26**: Adaptive SwiftUI `Canvas` (`SwiftSciChartView`) and GPU-batched `SpriteKit` (`SpriteKitChartView` for `.spriteKit` or `.automatic` scatter plots with 500+ points), plus offline SVG/PNG and Plotly HTML export.
+- **visionOS 26**: Builds in CI and runs CPU-only (`MLX` is not linked); `.automatic` and `.spriteKit` automatically fall back to SwiftUI `Canvas`. visionOS has **not been tested on a physical Vision Pro device**.
 
 ### Example Usage
 

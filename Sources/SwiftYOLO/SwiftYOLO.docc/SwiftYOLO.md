@@ -1,5 +1,12 @@
 # ``SwiftYOLO``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 YOLOv8 and YOLO11 detection and classification on MLX, licensed under the GNU AGPL-3.0.
 
 ## Overview
@@ -14,6 +21,12 @@ YOLOv8 and YOLO11 detection and classification on MLX, licensed under the GNU AG
 - **Letterbox preprocessor**: ``YOLOPreprocessor`` resizes with `(114, 114, 114)` grey padding and normalizes.
 - **SIMD non-maximum suppression**: `NonMaximumSuppression.filter(boxes:iouThreshold:scoreThreshold:)` for `BoundingBox` and `BoundingBoxSIMD`. See <doc:ObjectDetectionOptimizations>.
 - **High-level detection**: `NeuralObjectDetector(yoloDetector:)` wraps a ``YOLODetector`` for detection and dataset evaluation.
+
+### Platform Support & Licensing
+
+- **GNU AGPL-3.0 Copyleft License**: `SwiftYOLO` is distributed as a separate library product under the GNU AGPL-3.0 (`NOTICE` and `LICENSE-AGPL-3.0`). For MIT / Apache-2.0 object detection, use `YOLOXDetector` in `SwiftVision`.
+- **macOS 26, iOS 26, and iPadOS 26 (with default `MLX` trait)**: MLX GPU inference, `CVPixelBuffer` camera detection, resumable training checkpoints (`last.training.safetensors`), and ONNX / Core ML export on physical Apple Silicon devices (the iOS simulator cannot initialize MLX Metal).
+- **visionOS 26 & CPU-only (`traits: []`)**: `MLX` is not linked on visionOS (which builds in CI, runs CPU-only, and has **not been tested on a physical Vision Pro device**). `SwiftYOLO`'s MLX-backed detectors, classifiers, and trainers are unavailable without the `MLX` trait or on visionOS.
 
 ### Example Usage
 

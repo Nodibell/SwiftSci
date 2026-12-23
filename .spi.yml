@@ -14,7 +14,9 @@ builder:
         - SwiftLLM
         - SwiftExplain
         - SwiftVisualization
+        - SwiftSafeTensors
         - SwiftVision
+        - SwiftYOLO
         - SwiftDatabase
         - SwiftAgent
         - SwiftWorkflow

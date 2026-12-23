@@ -94,31 +94,32 @@ struct LLMConcurrencyTests {
     }
 
     @Test("PagedKVCache handles concurrent append, read, page count, and reset across sequences")
-    func concurrentPagedKVCache() async {
-        let cache = PagedKVCache(pageSize: 4, numHeads: 2, headDim: 4, numLayers: 1)
+    func concurrentPagedKVCache() async throws {
+        let cache = try PagedKVCache(pageSize: 4, numHeads: 2, headDim: 4, numLayers: 1)
 
-        await withTaskGroup(of: Void.self) { group in
+        try await withThrowingTaskGroup(of: Void.self) { group in
             for seqId in 0..<6 {
                 group.addTask {
                     for step in 0..<10 {
                         let k = MLXArray([Float](repeating: Float(seqId + 1), count: 8), [1, 1, 2, 4])
                         let v = MLXArray([Float](repeating: Float(step + 1), count: 8), [1, 1, 2, 4])
-                        cache.append(sequenceId: seqId, layer: 0, key: k, value: v)
-                        let (keys, values) = cache.getKeysAndValues(sequenceId: seqId, layer: 0)
+                        try cache.append(sequenceId: seqId, layer: 0, key: k, value: v)
+                        let (keys, values) = try cache.getKeysAndValues(sequenceId: seqId, layer: 0)
                         #expect(keys.ndim == 4 && values.ndim == 4)
                         _ = cache.totalAllocatedPages
                     }
                 }
             }
+            try await group.waitForAll()
         }
 
         #expect(cache.totalAllocatedPages == 18) // 6 sequences * 3 pages of size 4 for 10 tokens
         for seqId in 0..<6 {
-            let (keys, values) = cache.getKeysAndValues(sequenceId: seqId, layer: 0)
+            let (keys, values) = try cache.getKeysAndValues(sequenceId: seqId, layer: 0)
             #expect(keys.shape == [1, 10, 2, 4])
             #expect(values.shape == [1, 10, 2, 4])
             cache.reset(sequenceId: seqId)
-            #expect(cache.getKeysAndValues(sequenceId: seqId, layer: 0).keys.shape == [1, 0, 2, 4])
+            #expect(try cache.getKeysAndValues(sequenceId: seqId, layer: 0).keys.shape == [1, 0, 2, 4])
         }
     }
 

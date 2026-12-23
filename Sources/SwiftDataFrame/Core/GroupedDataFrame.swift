@@ -22,22 +22,39 @@ public enum FilterCondition: Sendable {
         guard let value else { return false }
 
         switch self {
-        case .equals(let rhs):              return compare(value, rhs) == .orderedSame
-        case .notEquals(let rhs):           return compare(value, rhs) != .orderedSame
-        case .greaterThan(let rhs):         return compare(value, rhs) == .orderedDescending
-        case .lessThan(let rhs):            return compare(value, rhs) == .orderedAscending
-        case .greaterThanOrEqual(let rhs):  return compare(value, rhs) != .orderedAscending
-        case .lessThanOrEqual(let rhs):     return compare(value, rhs) != .orderedDescending
+        case .equals(let rhs):
+            return compare(value, rhs) == .orderedSame
+        case .notEquals(let rhs):
+            if let cmp = compare(value, rhs) {
+                return cmp != .orderedSame
+            }
+            // NaN != x is true for numeric comparisons; incompatible types match 0 rows.
+            if let l = toDouble(value), let r = toDouble(rhs) {
+                return l.isNaN || r.isNaN
+            }
+            return false
+        case .greaterThan(let rhs):
+            return compare(value, rhs) == .orderedDescending
+        case .lessThan(let rhs):
+            return compare(value, rhs) == .orderedAscending
+        case .greaterThanOrEqual(let rhs):
+            guard let cmp = compare(value, rhs) else { return false }
+            return cmp != .orderedAscending
+        case .lessThanOrEqual(let rhs):
+            guard let cmp = compare(value, rhs) else { return false }
+            return cmp != .orderedDescending
         case .contains(let substring):
             guard let str = value as? String else { return false }
             return str.contains(substring)
-        case .isNull, .isNotNull: return false // handled above
+        case .isNull, .isNotNull:
+            return false // handled above
         }
     }
 
-    private func compare(_ lhs: Any, _ rhs: Any) -> ComparisonResult {
+    private func compare(_ lhs: Any, _ rhs: Any) -> ComparisonResult? {
         // Numeric comparisons promoted to Double
         if let l = toDouble(lhs), let r = toDouble(rhs) {
+            if l.isNaN || r.isNaN { return nil }
             return l < r ? .orderedAscending : l > r ? .orderedDescending : .orderedSame
         }
         // String comparison
@@ -52,7 +69,7 @@ public enum FilterCondition: Sendable {
         if let l = lhs as? Bool, let r = rhs as? Bool {
             return l == r ? .orderedSame : l ? .orderedDescending : .orderedAscending
         }
-        return .orderedSame
+        return nil
     }
 
     private func toDouble(_ v: Any) -> Double? {
@@ -537,7 +554,16 @@ public struct GroupedDataFrame: Sendable {
 
         if agg == .count && valueColumns.isEmpty {
             let counts: [Int64?] = groups.counts.map { Int64($0) }
-            resultColumns.append(TypedColumn<Int64>(name: "count", values: counts))
+            let existingNames = Set(resultColumns.map(\.name))
+            var countColName = "count"
+            if existingNames.contains(countColName) {
+                var suffix = 1
+                while existingNames.contains("count_\(suffix)") {
+                    suffix += 1
+                }
+                countColName = "count_\(suffix)"
+            }
+            resultColumns.append(TypedColumn<Int64>(name: countColName, values: counts))
         }
 
         return (try? DataFrame(columns: resultColumns)) ?? DataFrame.empty
@@ -602,7 +628,7 @@ public struct GroupedDataFrame: Sendable {
         case .min, .max:
             var result = [Double?](repeating: nil, count: groups.count)
             for row in ids.indices {
-                guard let value = valueAt(row)?.doubleValue else { continue }
+                guard let value = valueAt(row)?.doubleValue, !value.isNaN else { continue }
                 let group = ids[row]
                 if result[group] == nil || (agg == .min ? value < result[group]! : value > result[group]!) {
                     result[group] = value

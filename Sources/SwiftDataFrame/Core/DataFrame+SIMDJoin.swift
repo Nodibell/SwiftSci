@@ -59,9 +59,18 @@ extension DataFrame {
                 resultColumns.append(gatheredKey.name == key ? gatheredKey : gatheredKey.renamed(to: key))
             }
 
+            var usedNames: Set<String> = [key]
+            let reservedNames = Set(self.columnNames).union(other.columnNames)
+
             // 2. Gather left columns
             for leftCol in self.columns where leftCol.name != key {
-                let colName = other._columns[leftCol.name] != nil ? "\(leftCol.name)_x" : leftCol.name
+                let colName = Self.disambiguatedJoinColumnName(
+                    leftCol.name,
+                    collidesWithOther: other._columns[leftCol.name] != nil,
+                    suffix: "_x",
+                    usedNames: &usedNames,
+                    reservedNames: reservedNames
+                )
                 if leftIsIdentity {
                     resultColumns.append(colName == leftCol.name ? leftCol : leftCol.renamed(to: colName))
                 } else {
@@ -72,7 +81,13 @@ extension DataFrame {
 
             // 3. Gather right columns
             for rightCol in other.columns where rightCol.name != key {
-                let colName = self._columns[rightCol.name] != nil ? "\(rightCol.name)_y" : rightCol.name
+                let colName = Self.disambiguatedJoinColumnName(
+                    rightCol.name,
+                    collidesWithOther: self._columns[rightCol.name] != nil,
+                    suffix: "_y",
+                    usedNames: &usedNames,
+                    reservedNames: reservedNames
+                )
                 if rightIsIdentity {
                     resultColumns.append(colName == rightCol.name ? rightCol : rightCol.renamed(to: colName))
                 } else {
@@ -106,15 +121,30 @@ extension DataFrame {
         )
         resultColumns.append(joinedKeyCol)
 
+        var usedNames: Set<String> = [key]
+        let reservedNames = Set(self.columnNames).union(other.columnNames)
+
         // 2. Gather left columns
         for leftCol in self.columns where leftCol.name != key {
-            let colName = other._columns[leftCol.name] != nil ? "\(leftCol.name)_x" : leftCol.name
+            let colName = Self.disambiguatedJoinColumnName(
+                leftCol.name,
+                collidesWithOther: other._columns[leftCol.name] != nil,
+                suffix: "_x",
+                usedNames: &usedNames,
+                reservedNames: reservedNames
+            )
             resultColumns.append(leftCol.gatheredWithNulls(at: leftIndices, newName: colName))
         }
 
         // 3. Gather right columns
         for rightCol in other.columns where rightCol.name != key {
-            let colName = self._columns[rightCol.name] != nil ? "\(rightCol.name)_y" : rightCol.name
+            let colName = Self.disambiguatedJoinColumnName(
+                rightCol.name,
+                collidesWithOther: self._columns[rightCol.name] != nil,
+                suffix: "_y",
+                usedNames: &usedNames,
+                reservedNames: reservedNames
+            )
             resultColumns.append(rightCol.gatheredWithNulls(at: rightIndices, newName: colName))
         }
 
@@ -130,6 +160,39 @@ extension DataFrame {
         x = (x ^ (x >> 27)) &* 0x94d049bb133111eb
         x = x ^ (x >> 31)
         return Int(truncatingIfNeeded: x)
+    }
+
+    private static func disambiguatedJoinColumnName(
+        _ base: String,
+        collidesWithOther: Bool,
+        suffix: String,
+        usedNames: inout Set<String>,
+        reservedNames: Set<String>
+    ) -> String {
+        if !collidesWithOther && !usedNames.contains(base) {
+            usedNames.insert(base)
+            return base
+        }
+        var candidate = "\(base)\(suffix)"
+        if usedNames.contains(candidate) || reservedNames.contains(candidate) {
+            var counter = 2
+            while usedNames.contains("\(base)\(suffix)_\(counter)") || reservedNames.contains("\(base)\(suffix)_\(counter)") {
+                counter += 1
+            }
+            candidate = "\(base)\(suffix)_\(counter)"
+        }
+        usedNames.insert(candidate)
+        return candidate
+    }
+
+    private static func normalizedInt64Values(for column: any AnyColumn) -> [Int64?]? {
+        if let c = column as? TypedColumn<Int64> {
+            return c.values
+        }
+        if let c = column as? TypedColumn<Int> {
+            return c.values.map { $0.map(Int64.init) }
+        }
+        return nil
     }
 
     private func computeInnerJoinIndices(
@@ -152,6 +215,15 @@ extension DataFrame {
                 return buildAndProbeInnerHashTable(
                     leftValues: lCol.values,
                     rightValues: rCol.values,
+                    leftCount: leftCount,
+                    rightCount: rightCount
+                )
+            }
+            if let lv = Self.normalizedInt64Values(for: leftKeyCol),
+               let rv = Self.normalizedInt64Values(for: rightKeyCol) {
+                return buildAndProbeInnerHashTable(
+                    leftValues: lv,
+                    rightValues: rv,
                     leftCount: leftCount,
                     rightCount: rightCount
                 )
@@ -496,6 +568,16 @@ extension DataFrame {
                 return buildAndProbeHashTable(
                     leftValues: lCol.values,
                     rightValues: rCol.values,
+                    leftCount: leftCount,
+                    rightCount: rightCount,
+                    how: how
+                )
+            }
+            if let lv = Self.normalizedInt64Values(for: leftKeyCol),
+               let rv = Self.normalizedInt64Values(for: rightKeyCol) {
+                return buildAndProbeHashTable(
+                    leftValues: lv,
+                    rightValues: rv,
                     leftCount: leftCount,
                     rightCount: rightCount,
                     how: how

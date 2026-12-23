@@ -44,7 +44,7 @@ struct DenseGroupingTests {
         let sums = try #require(group.sum()[column: "value", as: Double.self])
         #expect(sums.values.allSatisfy { $0?.isNaN == true })
         let minima = try #require(group.min()[column: "value", as: Double.self])
-        #expect(minima.values[0]?.isNaN == true)
+        #expect(minima.values[0] == 5)
         #expect(minima.values[1] == -3)
         #expect(minima.values[2] == -.infinity)
         let first = try #require(try group.agg(["value": .first])[column: "value_first", as: Double.self])

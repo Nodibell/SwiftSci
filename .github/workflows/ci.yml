@@ -108,7 +108,7 @@ jobs:
 
 
   build-cpu-only:
-    name: Build (macOS, MLX trait off)
+    name: Build & Test (macOS, MLX trait off)
     runs-on: macos-26
 
     steps:
@@ -122,6 +122,9 @@ jobs:
 
       - name: Build without MLX
         run: swift build --build-tests --disable-default-traits
+
+      - name: Run CPU-only unit tests
+        run: swift test --skip-build --disable-default-traits
 
 
   # ─────────────────────────────────────────────────────────────

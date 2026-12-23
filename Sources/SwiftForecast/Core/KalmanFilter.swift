@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 
 // MARK: - KalmanFilter (3.5 Flat Buffer Optimization)
 //
@@ -27,6 +28,66 @@ public actor KalmanFilter {
     private var x0: [Double] = [] // Initial state mean vector (stateSize)
     private var P0: [Double] = [] // Initial state covariance (stateSize x stateSize)
     private var isInitialized = false
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let stateSize: Int
+        let observationSize: Int
+        let F: [Double]
+        let H: [Double]
+        let Q: [Double]
+        let R: [Double]
+        let x: [Double]
+        let P: [Double]
+        let x0: [Double]
+        let P0: [Double]
+        let isInitialized: Bool
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "KalmanFilter")
+        guard state.stateSize > 0 else {
+            throw ForecastError.invalidParameter("KalmanFilter stateSize must be > 0, got \(state.stateSize)")
+        }
+        guard state.observationSize > 0 else {
+            throw ForecastError.invalidParameter("KalmanFilter observationSize must be > 0, got \(state.observationSize)")
+        }
+        guard state.isInitialized else {
+            throw ForecastError.notFitted
+        }
+        let n = state.stateSize
+        let m = state.observationSize
+        guard state.F.count == n * n,
+              state.H.count == m * n,
+              state.Q.count == n * n,
+              state.R.count == m * m,
+              state.x.count == n,
+              state.P.count == n * n,
+              state.x0.count == n,
+              state.P0.count == n * n else {
+            throw ForecastError.invalidParameter("KalmanFilter persisted matrix or vector dimensions do not match stateSize/observationSize.")
+        }
+        try ForecastValidation.ensureFinite(state.F)
+        try ForecastValidation.ensureFinite(state.H)
+        try ForecastValidation.ensureFinite(state.Q)
+        try ForecastValidation.ensureFinite(state.R)
+        try ForecastValidation.ensureFinite(state.x)
+        try ForecastValidation.ensureFinite(state.P)
+        try ForecastValidation.ensureFinite(state.x0)
+        try ForecastValidation.ensureFinite(state.P0)
+
+        self.stateSize = n
+        self.observationSize = m
+        self.F = state.F
+        self.H = state.H
+        self.Q = state.Q
+        self.R = state.R
+        self.x = state.x
+        self.P = state.P
+        self.x0 = state.x0
+        self.P0 = state.P0
+        self.isInitialized = true
+    }
 
     /// Creates a new KalmanFilter instance.
     /// - Parameters:
@@ -125,9 +186,8 @@ public actor KalmanFilter {
         let HT = transposeFlat(H, rows: m, cols: n)
         let I = identityFlat(n)
 
-        // H-11: Deterministic forward filtering starting from initial conditions
-        self.x = self.x0
-        self.P = self.P0
+        var curX = self.x
+        var curP = self.P
 
         for z in observations {
             guard z.count == m else {
@@ -141,9 +201,9 @@ public actor KalmanFilter {
 
             // 1. Predict
             // xPred = F * x
-            let xPred = matVecMulFlat(F, rows: n, cols: n, vec: x)
+            let xPred = matVecMulFlat(F, rows: n, cols: n, vec: curX)
             // PPred = F * P * F^T + Q
-            let FP = matMulFlat(F, rA: n, cA: n, P, rB: n, cB: n)
+            let FP = matMulFlat(F, rA: n, cA: n, curP, rB: n, cB: n)
             let FPFT = matMulFlat(FP, rA: n, cA: n, FT, rB: n, cB: n)
             let PPred = vecAddFlat(FPFT, Q)
 
@@ -166,7 +226,7 @@ public actor KalmanFilter {
 
             // Updated state: x = xPred + K * y
             let Ky = matVecMulFlat(K, rows: n, cols: m, vec: y)
-            self.x = vecAddFlat(xPred, Ky)
+            curX = vecAddFlat(xPred, Ky)
 
             // Updated covariance (Joseph form): P = (I - K*H) * PPred * (I - K*H)^T + K * R * K^T
             let KH = matMulFlat(K, rA: n, cA: m, H, rB: m, cB: n)
@@ -179,10 +239,13 @@ public actor KalmanFilter {
             let KT = transposeFlat(K, rows: n, cols: m)
             let term2 = matMulFlat(KR, rA: n, cA: m, KT, rB: m, cB: n)
 
-            self.P = vecAddFlat(term1, term2)
+            curP = vecAddFlat(term1, term2)
 
-            states.append(KalmanState(mean: self.x, covariance: unflatten(self.P, rows: n, cols: n)))
+            states.append(KalmanState(mean: curX, covariance: unflatten(curP, rows: n, cols: n)))
         }
+
+        self.x = curX
+        self.P = curP
 
         return states
     }
@@ -566,5 +629,38 @@ extension KalmanFilter {
         )
 
         return kf
+    }
+}
+
+extension KalmanFilter: Persistable {
+    /// Saves the full initialized `KalmanFilter` configuration and current running state (`x`, `P`, `x0`, `P0`, `F`, `H`, `Q`, `R`) to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the filter has not been fully initialized, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        try checkInitialization()
+        let state = PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            stateSize: stateSize,
+            observationSize: observationSize,
+            F: F,
+            H: H,
+            Q: Q,
+            R: R,
+            x: x,
+            P: P,
+            x0: x0,
+            P0: P0,
+            isInitialized: isInitialized
+        )
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `KalmanFilter` and restores both its initial conditions and current running filter state.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `KalmanFilter` ready to continue filtering or predict without resetting.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> KalmanFilter {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try KalmanFilter(persistedState: state)
     }
 }

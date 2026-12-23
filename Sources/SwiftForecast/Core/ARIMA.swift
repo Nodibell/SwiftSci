@@ -1,11 +1,10 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 import SwiftStats
 
-
-
 /// Parameter estimation method for ARIMA models.
-public enum ARIMAEstimationMethod: String, Sendable, CaseIterable {
+public enum ARIMAEstimationMethod: String, Sendable, CaseIterable, Codable {
     /// High-speed conditional two-stage least-squares regression (Hannan-Rissanen heuristic).
     case hannanRissanen = "hannan_rissanen"
 }
@@ -42,6 +41,78 @@ public actor ARIMAModel {
     public private(set) var residuals: [Double] = []
     public private(set) var isFitted: Bool = false
     
+    internal struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let p: Int
+        let d: Int
+        let q: Int
+        let estimationMethod: ARIMAEstimationMethod
+        let arCoefficients: [Double]
+        let maCoefficients: [Double]
+        let intercept: Double
+        let exogCoefficients: [Double]
+        let regIntercept: Double
+        let fittedExog: [[Double]]?
+        let hasExog: Bool
+        let series: [Double]
+        let diffSeries: [Double]
+        let fittedValues: [Double]
+        let residuals: [Double]
+    }
+
+    internal init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "ARIMAModel")
+        guard state.p >= 0 else { throw ForecastError.invalidAROrder(state.p) }
+        guard state.d >= 0 else { throw ForecastError.invalidDifferencing(state.d) }
+        guard state.q >= 0 else { throw ForecastError.invalidMAOrder(state.q) }
+        guard state.arCoefficients.count == state.p,
+              state.maCoefficients.count == state.q,
+              !state.series.isEmpty,
+              !state.diffSeries.isEmpty,
+              state.fittedValues.count == state.series.count,
+              state.residuals.count == state.diffSeries.count else {
+            throw ForecastError.invalidParameter("ARIMAModel persisted state has inconsistent dimensions.")
+        }
+        try ForecastValidation.ensureFinite(state.arCoefficients)
+        try ForecastValidation.ensureFinite(state.maCoefficients)
+        try ForecastValidation.ensureFinite(state.intercept)
+        try ForecastValidation.ensureFinite(state.exogCoefficients)
+        try ForecastValidation.ensureFinite(state.regIntercept)
+        try ForecastValidation.ensureFinite(state.series)
+        try ForecastValidation.ensureFinite(state.diffSeries)
+        try ForecastValidation.ensureFinite(state.fittedValues)
+        try ForecastValidation.ensureFinite(state.residuals)
+        if state.hasExog {
+            guard !state.exogCoefficients.isEmpty else {
+                throw ForecastError.invalidParameter("ARIMAModel persisted exogenous state is missing coefficients.")
+            }
+            if let exog = state.fittedExog {
+                guard exog.count == state.series.count,
+                      exog.allSatisfy({ $0.count == state.exogCoefficients.count }) else {
+                    throw ForecastError.invalidParameter("ARIMAModel persisted exogenous matrix dimensions are invalid.")
+                }
+                for row in exog {
+                    try ForecastValidation.ensureFinite(row)
+                }
+            }
+        }
+
+        self.order = (state.p, state.d, state.q)
+        self.estimationMethod = state.estimationMethod
+        self.arCoefficients = state.arCoefficients
+        self.maCoefficients = state.maCoefficients
+        self.intercept = state.intercept
+        self.exogCoefficients = state.exogCoefficients
+        self.regIntercept = state.regIntercept
+        self.fittedExog = state.fittedExog
+        self.hasExog = state.hasExog
+        self.series = state.series
+        self.diffSeries = state.diffSeries
+        self.fittedValues = state.fittedValues
+        self.residuals = state.residuals
+        self.isFitted = true
+    }
+
     /// Creates a new ARIMA model instance.
     /// - Parameters:
     ///   - p: Autoregressive order \(p \ge 0\).
@@ -78,7 +149,7 @@ public actor ARIMAModel {
     ///   - exog: Exogenous explanatory regressors array.
     /// - Throws: `ForecastError` if series length is insufficient, values contain NaNs/Infs,
     ///   estimated moving-average coefficients are non-invertible, or residuals/fitted values become non-finite.
-    public func fit(series: [Double], exog: [[Double]]? = nil) throws {
+    public func fit(series: [Double], exog: [[Double]]? = nil) async throws {
         resetFittedState()
         do {
             try performFit(series: series, exog: exog)
@@ -585,5 +656,53 @@ public actor ARIMAModel {
             combined[i] = regVal + arimaFitted[i]
         }
         return combined
+    }
+}
+
+extension ARIMAModel: Fittable, Persistable {
+    internal func persistedState() throws -> PersistedState {
+        guard isFitted else { throw ForecastError.notFitted }
+        return PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            p: order.p,
+            d: order.d,
+            q: order.q,
+            estimationMethod: estimationMethod,
+            arCoefficients: arCoefficients,
+            maCoefficients: maCoefficients,
+            intercept: intercept,
+            exogCoefficients: exogCoefficients,
+            regIntercept: regIntercept,
+            fittedExog: fittedExog,
+            hasExog: hasExog,
+            series: series,
+            diffSeries: diffSeries,
+            fittedValues: fittedValues,
+            residuals: residuals
+        )
+    }
+
+    /// Fits the ARIMA model on a 1D time series (`Fittable` conformance).
+    /// - Parameter input: 1D temporal time-series observations array.
+    /// - Throws: `ForecastError` if validation or fitting fails.
+    public func fit(_ input: [Double]) async throws {
+        try await fit(series: input)
+    }
+
+    /// Saves the full fitted `ARIMAModel` state to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model is not fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        let state = try persistedState()
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `ARIMAModel` from `url` without retraining.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `ARIMAModel` ready for forecasting.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> ARIMAModel {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try ARIMAModel(persistedState: state)
     }
 }

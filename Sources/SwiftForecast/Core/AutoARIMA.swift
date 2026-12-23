@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 
 /// Information criterion utilized for model selection in `AutoARIMA`.
 public struct AutoARIMACriterion: RawRepresentable, Sendable, Equatable, Hashable, Codable {
@@ -42,7 +43,7 @@ public struct AutoARIMACriterion: RawRepresentable, Sendable, Equatable, Hashabl
 }
 
 /// A structure identifying the selected ARIMA / SARIMA order.
-public struct AutoARIMAOrder: Sendable, Equatable, CustomStringConvertible {
+public struct AutoARIMAOrder: Sendable, Equatable, CustomStringConvertible, Codable {
     /// Non-seasonal autoregressive order \(p\).
     public let p: Int
     /// Non-seasonal degree of differencing \(d\).
@@ -158,6 +159,80 @@ public actor AutoARIMA {
 
     /// Cached series from the fit call.
     private var fittedSeries: [Double]?
+
+    private struct LeaderboardEntry: Codable, Sendable {
+        let order: String
+        let score: Double
+    }
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let maxP: Int
+        let maxD: Int
+        let maxQ: Int
+        let fixedD: Int?
+        let seasonal: Bool
+        let seasonalPeriod: Int
+        let maxSeasonalP: Int
+        let maxSeasonalD: Int
+        let maxSeasonalQ: Int
+        let maxCandidates: Int
+        let criterion: AutoARIMACriterion
+        let bestOrder: AutoARIMAOrder
+        let bestScore: Double
+        let leaderboard: [LeaderboardEntry]
+        let fittedSeries: [Double]
+        let arimaState: ARIMAModel.PersistedState?
+        let sarimaState: SARIMAModel.PersistedState?
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "AutoARIMA")
+        guard state.maxP >= 0 else { throw ForecastError.invalidAROrder(state.maxP) }
+        guard state.maxD >= 0 else { throw ForecastError.invalidDifferencing(state.maxD) }
+        guard state.maxQ >= 0 else { throw ForecastError.invalidMAOrder(state.maxQ) }
+        if let fixedD = state.fixedD {
+            guard fixedD >= 0 else { throw ForecastError.invalidDifferencing(fixedD) }
+        }
+        if state.seasonal {
+            guard state.seasonalPeriod >= 2 else { throw ForecastError.invalidSeasonalPeriod(state.seasonalPeriod) }
+            guard state.maxSeasonalP >= 0 else { throw ForecastError.invalidAROrder(state.maxSeasonalP) }
+            guard state.maxSeasonalD >= 0 else { throw ForecastError.invalidDifferencing(state.maxSeasonalD) }
+            guard state.maxSeasonalQ >= 0 else { throw ForecastError.invalidMAOrder(state.maxSeasonalQ) }
+        }
+        guard state.maxCandidates > 0 else {
+            throw ForecastError.insufficientLength(minimum: 1, got: state.maxCandidates)
+        }
+        try ForecastValidation.ensureFinite(state.bestScore)
+        try ForecastValidation.ensureFinite(state.fittedSeries)
+        for entry in state.leaderboard {
+            try ForecastValidation.ensureFinite(entry.score)
+        }
+        guard (state.arimaState != nil) != (state.sarimaState != nil) else {
+            throw ForecastError.invalidParameter("AutoARIMA persisted state must contain either an ARIMA or SARIMA winning model.")
+        }
+
+        let restoredARIMA: ARIMAModel? = try state.arimaState.map { try ARIMAModel(persistedState: $0) }
+        let restoredSARIMA: SARIMAModel? = try state.sarimaState.map { try SARIMAModel(persistedState: $0) }
+
+        self.maxP = state.maxP
+        self.maxD = state.maxD
+        self.maxQ = state.maxQ
+        self.fixedD = state.fixedD
+        self.seasonal = state.seasonal
+        self.seasonalPeriod = state.seasonalPeriod
+        self.maxSeasonalP = state.maxSeasonalP
+        self.maxSeasonalD = state.maxSeasonalD
+        self.maxSeasonalQ = state.maxSeasonalQ
+        self.maxCandidates = state.maxCandidates
+        self.criterion = state.criterion
+        self.bestOrder = state.bestOrder
+        self.bestScore = state.bestScore
+        self.leaderboard = state.leaderboard.map { ($0.order, $0.score) }
+        self.fittedSeries = state.fittedSeries
+        self.fittedModel = restoredARIMA
+        self.fittedSARIMAModel = restoredSARIMA
+    }
 
     // MARK: - Initialization
 
@@ -546,5 +621,58 @@ public actor AutoARIMA {
             exogCoefficients: [],
             forecast: forecastResult
         )
+    }
+}
+
+extension AutoARIMA: Fittable, Persistable {
+    /// Fits `AutoARIMA` on a 1D time series (`Fittable` conformance).
+    /// - Parameter input: Array of historical time-series observations.
+    /// - Throws: `ForecastError` if fitting fails.
+    public func fit(_ input: [Double]) async throws {
+        _ = try await fit(series: input)
+    }
+
+    /// Saves the fitted `AutoARIMA` configuration, winning model state, and diagnostics to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model has not been fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard let bestOrder, let bestScore, let fittedSeries else {
+            throw ForecastError.notFitted
+        }
+        let arimaState = try await fittedModel?.persistedState()
+        let sarimaState = try await fittedSARIMAModel?.persistedState()
+        guard arimaState != nil || sarimaState != nil else {
+            throw ForecastError.notFitted
+        }
+        let state = PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            maxP: maxP,
+            maxD: maxD,
+            maxQ: maxQ,
+            fixedD: fixedD,
+            seasonal: seasonal,
+            seasonalPeriod: seasonalPeriod,
+            maxSeasonalP: maxSeasonalP,
+            maxSeasonalD: maxSeasonalD,
+            maxSeasonalQ: maxSeasonalQ,
+            maxCandidates: maxCandidates,
+            criterion: criterion,
+            bestOrder: bestOrder,
+            bestScore: bestScore,
+            leaderboard: leaderboard.map { LeaderboardEntry(order: $0.order, score: $0.score) },
+            fittedSeries: fittedSeries,
+            arimaState: arimaState,
+            sarimaState: sarimaState
+        )
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `AutoARIMA` and its winning ARIMA/SARIMA sub-model from `url`.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `AutoARIMA` ready for forecasting without re-running grid search.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> AutoARIMA {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try AutoARIMA(persistedState: state)
     }
 }

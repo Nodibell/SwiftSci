@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 import SwiftPreprocessing
 
 /// DBSCAN (Density-Based Spatial Clustering of Applications with Noise) clustering on CPU.
@@ -15,6 +16,34 @@ public actor DBSCAN {
     /// The labels.
     public private(set) var labels: [Int]?
     
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let eps: Double
+        let minSamples: Int
+        let requestedDevice: ExecutionDevice
+        let resolvedDevice: ExecutionDevice?
+        let labels: [Int]
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ClusterPersistence.validateFormatVersion(state.formatVersion, modelName: "DBSCAN")
+        guard state.eps.isFinite, state.eps > 0 else {
+            throw ClusterError.invalidParameter("DBSCAN persisted eps must be positive and finite.")
+        }
+        guard state.minSamples >= 1 else {
+            throw ClusterError.invalidParameter("DBSCAN persisted minSamples must be >= 1.")
+        }
+        guard !state.labels.isEmpty else {
+            throw ClusterError.invalidParameter("DBSCAN persisted labels must not be empty.")
+        }
+
+        self.eps = state.eps
+        self.minSamples = state.minSamples
+        self.requestedDevice = state.requestedDevice
+        self.resolvedDevice = state.resolvedDevice
+        self.labels = state.labels
+    }
+
     /// Creates a new instance.
     /// - Parameters:
     ///   - eps: The eps.
@@ -108,5 +137,41 @@ public actor DBSCAN {
     public func fitTransform(features: [[Double]]) async throws -> [Int] {
         try await fit(features: features)
         return labels ?? []
+    }
+}
+
+extension DBSCAN: Fittable, Persistable {
+    /// Fits DBSCAN on a 2D feature matrix (`Fittable` conformance).
+    /// - Parameter input: 2D array of input feature vectors of shape `[N, P]`.
+    /// - Throws: `ClusterError` if validation or clustering fails.
+    public func fit(_ input: [[Double]]) async throws {
+        try await fit(features: input)
+    }
+
+    /// Saves the DBSCAN configuration and fitted cluster `labels` to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ClusterError.fittingRequired` if unfitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard let labels else {
+            throw ClusterError.fittingRequired
+        }
+        let state = PersistedState(
+            formatVersion: ClusterPersistence.currentFormatVersion,
+            eps: eps,
+            minSamples: minSamples,
+            requestedDevice: requestedDevice,
+            resolvedDevice: resolvedDevice,
+            labels: labels
+        )
+        try ClusterPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `DBSCAN` instance and its fitted cluster labels from `url`.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `DBSCAN` instance with preserved `labels`.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> DBSCAN {
+        let state = try ClusterPersistence.load(PersistedState.self, from: url)
+        return try DBSCAN(persistedState: state)
     }
 }

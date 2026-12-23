@@ -142,7 +142,7 @@ All public `URL`-based file and directory readers and writers across `SwiftDataF
 
 Callers passing URLs from SwiftUI `.fileImporter` / `.fileExporter`, `UIDocumentPickerViewController`, `NSOpenPanel`, or security-scoped bookmarks no longer need manual `startAccessingSecurityScopedResource()` boilerplate around SwiftSci I/O calls. For file writes (including creating new files inside a security-scoped folder), SwiftSci requests access on the target URL first and falls back to its parent directory when needed. Non-security-scoped and temporary file URLs behave identically to 3.x.
 
-## One model lifecycle (`A-040`, Phase 3.4, Sub-PR 1/2)
+## One model lifecycle (`A-040`, Phase 3.4)
 
 `SwiftDataFrame` defines two shared lifecycle protocols (re-exported by `SwiftPreprocessing`, `SwiftML`, `SwiftForecast`, and `SwiftCluster`):
 
@@ -155,11 +155,22 @@ Conforming types in Sub-PR 1/2:
 - `SwiftNLP`: `NaiveBayesClassifier` and `ComplementNaiveBayesClassifier`.
 - `SwiftWorkflow`: `ClassificationPipeline`, `RegressionPipeline`, and `PCAClassificationWorkflow`.
 - `SwiftOptimize`: `AutoMLFittedModel` gains `save(to:)` and `load(from:)` using `EstimatorModelState` JSON.
-- `SwiftYOLO` (`#if canImport(MLX)`): `YOLODetector` and `YOLOClassifier` conform to `Persistable` (`save(to:)` delegates to `saveWeights(to:)`; `load(from:)` delegates to `load(contentsOf:)`, while keeping the existing methods working).
+- `SwiftYOLO` (`#if canImport(MLX)`): `YOLODetector` and `YOLOClassifier` conform to `Persistable` (`save(to:)` delegates to `saveWeights(to:)`; `load(from:)` delegates to `load(contentsOf:)` while keeping the existing methods working).
 - `SwiftVision` (`#if canImport(MLX)`): `YOLOXDetector` conforms to `Persistable`, embedding detector configuration metadata in SafeTensors files written by `save(to:)` so `load(from:)` restores configuration and weights without breaking official weight compatibility.
 
-See [4.0-ModelLifecycle.md](Design/4.0-ModelLifecycle.md) for the full design note. Sub-PR 2/2 will adopt `Fittable` and `Persistable` across `SwiftForecast` and `SwiftCluster`.
+Conforming types & breaking changes in Sub-PR 2/2:
+- `SwiftForecast`:
+  - `ARIMAModel.fit(series:exog:)`, `SARIMAModel.fit(series:)`, and `GARCHModel.fit(series:)` are now explicitly `async throws` (matching `AutoARIMA`, `ETSModel`, `ExponentialSmoothing`, `KoopmanOperator`, and `PiecewiseTrendDecomposition`). Callers outside each actor already used `await`.
+  - `ARIMAModel`, `SARIMAModel`, `AutoARIMA`, `ETSModel`, `ExponentialSmoothing`, `GARCHModel`, `KoopmanOperator`, and `PiecewiseTrendDecomposition` conform to `Fittable` (`FitInput == [Double]`).
+  - All nine `SwiftForecast` models (`ARIMAModel`, `SARIMAModel`, `AutoARIMA`, `ETSModel`, `ExponentialSmoothing`, `GARCHModel`, `KalmanFilter`, `KoopmanOperator`, and `PiecewiseTrendDecomposition`) conform to `Persistable` with full running-state serialization (`SecurityScopedFileAccess` + versioned JSON).
+  - `KalmanState` conforms to `Codable` and `Equatable`, and `KalmanFilter.filter(observations:)` continues from the filter's current running state (`x`, `P`) across calls and `save(to:)` / `load(from:)` restarts (call `setInitialState(mean:covariance:)` to reset to initial conditions; `smooth(observations:)` still runs from `x0`, `P0`).
+  - Supporting configuration types (`ARIMAEstimationMethod`, `AutoARIMAOrder`, `ETSModel.ErrorType` / `TrendType` / `SeasonalType`, `SmoothingMethod`, `DecompositionModel`, `ObservableDictionary`, `GrowthType`) now conform to `Codable`.
+- `SwiftCluster`:
+  - `PCA.Parameters` conforms to `Codable` and `Equatable`, and `SVDSolver` conforms to `Codable`.
+  - `KMeans`, `DBSCAN`, `PCA`, and `TSNE` conform to `Fittable` (`FitInput == [[Double]]`) and `Persistable`; `IsolationForest` conforms to `Persistable`. `KMeans.save(to:)` extracts portable CPU `[[Double]]` centroids even when fitted on MLX GPU.
+
+See [4.0-ModelLifecycle.md](Design/4.0-ModelLifecycle.md) for the full design note.
 
 ## Still to come
 
-Later 4.0 pull requests add their entries here: one model lifecycle for `SwiftForecast` and `SwiftCluster` (Sub-PR 2/2). [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.
+Later 4.0 pull requests add their entries here. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 import SwiftPreprocessing
 import SwiftStats
 
@@ -213,6 +214,130 @@ public final class IsolationForest: Sendable {
         if n == 2 { return 1.0 }
         let eulerConstant = 0.5772156649
         return 2.0 * (log(Double(n - 1)) + eulerConstant) - (2.0 * Double(n - 1) / Double(n))
+    }
+}
+
+extension IsolationForest: Persistable {
+    private struct FlatNode: Codable, Sendable {
+        let featureIndex: Int
+        let splitValue: Double
+        let size: Int
+        let leftIndex: Int?
+        let rightIndex: Int?
+    }
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let nEstimators: Int
+        let maxSamples: Int?
+        let contamination: Double
+        let thresholdScore: Double
+        let trees: [[FlatNode]]
+    }
+
+    private static func serializeTree(_ root: Node) -> [FlatNode] {
+        var result: [FlatNode] = []
+        @discardableResult
+        func emit(_ node: Node) -> Int {
+            let idx = result.count
+            result.append(FlatNode(featureIndex: node.featureIndex, splitValue: node.splitValue, size: node.size, leftIndex: nil, rightIndex: nil))
+            let leftIdx = node.left.map { emit($0) }
+            let rightIdx = node.right.map { emit($0) }
+            result[idx] = FlatNode(
+                featureIndex: node.featureIndex,
+                splitValue: node.splitValue,
+                size: node.size,
+                leftIndex: leftIdx,
+                rightIndex: rightIdx
+            )
+            return idx
+        }
+        emit(root)
+        return result
+    }
+
+    private static func deserializeTree(_ flatNodes: [FlatNode]) throws -> IsolationTree {
+        guard !flatNodes.isEmpty else {
+            throw ClusterError.invalidParameter("IsolationForest persisted tree cannot be empty.")
+        }
+        var built = [Node?](repeating: nil, count: flatNodes.count)
+        for idx in flatNodes.indices.reversed() {
+            let flat = flatNodes[idx]
+            guard flat.featureIndex >= 0,
+                  flat.splitValue.isFinite,
+                  flat.size >= 0 else {
+                throw ClusterError.invalidParameter("IsolationForest persisted node contains invalid fields.")
+            }
+            if let leftIdx = flat.leftIndex, let rightIdx = flat.rightIndex {
+                guard leftIdx > idx, leftIdx < flatNodes.count,
+                      rightIdx > idx, rightIdx < flatNodes.count,
+                      let leftNode = built[leftIdx],
+                      let rightNode = built[rightIdx] else {
+                    throw ClusterError.invalidParameter("IsolationForest persisted tree has invalid child indices.")
+                }
+                let node = Node()
+                node.featureIndex = flat.featureIndex
+                node.splitValue = flat.splitValue
+                node.size = flat.size
+                node.left = leftNode
+                node.right = rightNode
+                built[idx] = node
+            } else if flat.leftIndex == nil && flat.rightIndex == nil {
+                let node = Node()
+                node.featureIndex = flat.featureIndex
+                node.splitValue = flat.splitValue
+                node.size = flat.size
+                built[idx] = node
+            } else {
+                throw ClusterError.invalidParameter("IsolationForest persisted node must have either zero or two children.")
+            }
+        }
+        guard let root = built[0] else {
+            throw ClusterError.invalidParameter("IsolationForest persisted tree is missing a root node.")
+        }
+        return IsolationTree(root: root)
+    }
+
+    /// Saves the fitted `IsolationForest` configuration, serialized trees, and `thresholdScore` to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `SwiftMLError.modelNotFitted` if unfitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard !trees.isEmpty else { throw SwiftMLError.modelNotFitted }
+        let state = PersistedState(
+            formatVersion: ClusterPersistence.currentFormatVersion,
+            nEstimators: nEstimators,
+            maxSamples: maxSamples,
+            contamination: contamination,
+            thresholdScore: thresholdScore,
+            trees: trees.map { Self.serializeTree($0.root) }
+        )
+        try ClusterPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `IsolationForest` from `url` without refitting.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `IsolationForest` ready for anomaly scoring.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> IsolationForest {
+        let state = try ClusterPersistence.load(PersistedState.self, from: url)
+        try ClusterPersistence.validateFormatVersion(state.formatVersion, modelName: "IsolationForest")
+        guard state.nEstimators > 0,
+              state.trees.count == state.nEstimators,
+              state.contamination >= 0.0, state.contamination <= 0.5,
+              state.thresholdScore.isFinite else {
+            throw ClusterError.invalidParameter("IsolationForest persisted state has invalid parameters.")
+        }
+        if let maxSamples = state.maxSamples, maxSamples <= 0 {
+            throw ClusterError.invalidParameter("IsolationForest persisted maxSamples must be positive.")
+        }
+        let restoredTrees = try state.trees.map { try Self.deserializeTree($0) }
+        return IsolationForest(
+            trees: restoredTrees,
+            thresholdScore: state.thresholdScore,
+            nEstimators: state.nEstimators,
+            maxSamples: state.maxSamples,
+            contamination: state.contamination
+        )
     }
 }
 

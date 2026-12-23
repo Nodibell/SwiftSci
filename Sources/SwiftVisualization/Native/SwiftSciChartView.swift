@@ -468,8 +468,17 @@ public struct SwiftSciChartView: View {
         size: CGSize = CGSize(width: 800, height: 480),
         scale: CGFloat = 2.0
     ) -> Data? {
+        // Force SwiftUI Canvas rendering offscreen because SpriteView does not rasterize inside ImageRenderer.
+        var pngOptions = options
+        pngOptions.renderer = .canvas
+        let canvasView = SwiftSciChartView(
+            title: title,
+            type: type,
+            series: series,
+            options: pngOptions
+        )
         let renderer = ImageRenderer(
-            content: self
+            content: canvasView
                 .frame(width: max(1, size.width), height: max(1, size.height))
         )
         renderer.scale = max(1.0, scale)

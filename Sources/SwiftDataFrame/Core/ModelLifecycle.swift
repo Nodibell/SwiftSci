@@ -9,7 +9,7 @@ import Foundation
 /// `Fittable` with `FitInput == PreparedSupervisedBatch`.
 public protocol Fittable: Sendable {
     /// The training input type accepted by ``fit(_:)``.
-    associatedtype FitInput
+    associatedtype FitInput: Sendable
 
     /// Fits or trains the model on the supplied input.
     ///

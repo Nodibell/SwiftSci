@@ -46,6 +46,12 @@ Integration branch `release/4.0.0`. Every 4.0 change lands here through its own 
 
 ### Added
 
+- **AutoML `AM1`: `ParameterSpace`, `SearchBudget`, `HyperparameterSearch`, and `AutoML` grid/random search (`SwiftOptimize`)**:
+  - Added design note `Documentation/Design/AutoML-Search.md` outlining the four-PR AutoML plan (`AM1`–`AM4`).
+  - Added `Sources/SwiftOptimize/Search/ParameterSpace.swift` with `ParameterValue`, `ParameterDimension` (`.int`, `.double`, `.logDouble`, `.categorical`), `ParameterPoint`, and ordered deterministic `ParameterSpace` (`validate()`, lexicographic `gridPoints(limit:)`, and SplitMix64 `samplePoints(count:seed:)`).
+  - Added `Sources/SwiftOptimize/Search/SearchBudget.swift` with `SearchBudget` (`maxTrials`, `maxDuration`, `maxConcurrency`, `respectComputeConditions` querying `ProcessInfo` thermal state and Low Power Mode) and extensible `SearchTerminationReason` (`.completed`, `.trialLimitReached`, `.timeLimitReached`, `.cancelled`).
+  - Added `Sources/SwiftOptimize/Search/HyperparameterSearch.swift` with `HyperparameterTrialResult`, `HyperparameterSearchResult`, and bounded-concurrency `HyperparameterSearch.gridSearch` / `randomSearch` with deterministic `trialIndex` tie-breaking and cooperative cancellation.
+  - Added `.gridSearch` and `.randomSearch` to `AutoMLStrategy` and wired `budget`, `searchIterations`, and `seed` into `AutoML` across `LogisticRegression`, `DecisionTreeClassifier`, `RandomForestClassifier`, `HistGradientBoostingClassifier`, `LinearRegression`, `DecisionTreeRegressor`, `RandomForestRegressor`, and `GradientBoostedTreesRegressor`, with `Tests/SwiftOptimizeTests/AutoMLSearchAM1Tests.swift`.
 - **`FoundationModelsLLM` on-device Apple Foundation Models backend (`SwiftLLM`, `SwiftAgent`, Phase 4 #5)**:
   - Added `FoundationModelsLLM` (`#if canImport(FoundationModels)`) conforming to `LLMModel` and the new `ContextWindowReportingLLMModel` protocol, backed by `SystemLanguageModel` and per-call `LanguageModelSession` instances with no model downloads or MLX dependency.
   - Added runtime availability inspection (`FoundationModelsLLM.isAvailable`, `FoundationModelsLLM.checkAvailability(useCase:)`, `FoundationModelsLLM.Availability`, `FoundationModelsLLMError`), `contextSize` reporting (defaulting to `8_192` tokens), `LLMOptions` mapping (`.greedy`, `.random(top:seed:)`, `.random(probabilityThreshold:seed:)`, `temperature`, `maximumResponseTokens`), stop-sequence holdback (`StopSequenceBuffer`), and pure-Swift cumulative-snapshot delta extraction (`SnapshotDeltaExtractor`).

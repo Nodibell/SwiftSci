@@ -1176,22 +1176,24 @@ public enum CoreMLExporter {
                 let modelURL = dataDir.appendingPathComponent("model.mlmodel")
                 try modelData.write(to: modelURL)
 
-                let manifestJSON = """
-                {
+                let manifestObject: [String: Any] = [
                     "fileFormatVersion": "1.0.0",
-                    "itemInfoEntries": {
-                        "com.apple.CoreML/model.mlmodel": {
-                            "author": "\(author)",
-                            "description": "\(description)",
+                    "itemInfoEntries": [
+                        "com.apple.CoreML/model.mlmodel": [
+                            "author": author,
+                            "description": description,
                             "name": "model.mlmodel",
                             "path": "com.apple.CoreML/model.mlmodel"
-                        }
-                    },
+                        ]
+                    ],
                     "rootModelIdentifier": "com.apple.CoreML/model.mlmodel"
-                }
-                """
+                ]
+                let manifestData = try JSONSerialization.data(
+                    withJSONObject: manifestObject,
+                    options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+                )
                 let manifestURL = packageURL.appendingPathComponent("Manifest.json")
-                try manifestJSON.write(to: manifestURL, atomically: true, encoding: .utf8)
+                try manifestData.write(to: manifestURL, options: .atomic)
             }
         } catch {
             throw SwiftMLError.exportFailed("Failed to generate .mlpackage at \(packageURL.path): \(error.localizedDescription)")

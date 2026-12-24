@@ -235,7 +235,7 @@ struct SARIMATests {
         #expect(rmse50k < 2.5)
     }
 
-    @Test("SARIMA preserves stable AirPassengers controls and clears isFitted on failed refit")
+    @Test("SARIMA preserves stable AirPassengers controls and prior fit on failed refit")
     func testSARIMAAirPassengersControlAndRefitReset() async throws {
         let airPassengers: [Double] = [
             112, 118, 132, 129, 121, 135, 148, 148, 136, 119, 104, 118,
@@ -274,15 +274,14 @@ struct SARIMATests {
         #expect(abs(fc2[1] - 321.4323556998727) < 1e-8)
         #expect(abs(fc2[2] - 366.15239606803044) < 1e-8)
 
-        // Failed refit must reset previously fitted model back to isFitted == false
+        // Failed refit must preserve previously fitted model state and forecasts (FC-09)
         let syn500: [Double] = makeSyntheticSeasonalUniformSeries(count: 500, seed: 42)
         await #expect(throws: ForecastError.self) {
             try await apModel1.fit(series: Array(syn500.prefix(476)))
         }
-        #expect(await !apModel1.isFitted)
-        await #expect(throws: ForecastError.notFitted) {
-            _ = try await apModel1.forecast(steps: 1)
-        }
+        #expect(await apModel1.isFitted)
+        let fc1After = try await apModel1.forecast(steps: 24)
+        #expect(fc1After == fc1)
     }
 }
 

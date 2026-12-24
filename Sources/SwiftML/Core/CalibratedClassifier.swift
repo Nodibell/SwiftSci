@@ -54,6 +54,9 @@ public actor CalibratedClassifier: ClassifierEstimator {
         guard features.count == targets.count else {
             throw SwiftMLError.dimensionMismatch(expected: features.count, got: targets.count)
         }
+        guard targets.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("CalibratedClassifier targets must be finite")
+        }
         let uniqueClasses = Array(Set(targets.map { Int($0) })).sorted()
         guard uniqueClasses.count == 2 else {
             throw SwiftMLError.invalidParameter("CalibratedClassifier requires binary targets (2 distinct classes), got \(uniqueClasses.count)")

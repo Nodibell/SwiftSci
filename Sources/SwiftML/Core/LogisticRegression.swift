@@ -105,6 +105,7 @@ public actor LogisticRegression: ClassifierEstimator {
     }
 
     /// Fits finite rectangular rows and aligned finite targets, including soft targets.
+    /// Zero-feature rows (`[[], []]`) are supported as an intercept-only classifier.
     /// Targets must lie in `[0, 1]` (binary 0/1 labels or probabilities); other values, such as multiclass labels,
     /// throw ``SwiftMLError/invalidInput(_:)`` — use ``OneVsRestClassifier`` for more than two classes.
     /// Zero epochs initializes zero parameters. Every fit starts from zero.
@@ -129,8 +130,10 @@ public actor LogisticRegression: ClassifierEstimator {
     }
 
     /// Fits compact columns with explicit full-batch controls. Targets follow the row API.
-    /// Prepared features must be finite, nonmissing and uniquely named. Later prepared
-    /// predictions require the same names in the same order. Input snapshots are preserved.
+    /// Prepared features must be finite, nonmissing and uniquely named, with at least one column
+    /// (unlike the row-array interface which supports 0-feature intercept-only rows `[[], []]`,
+    /// prepared batches throw ``SwiftMLError/emptyInput`` when `columnCount == 0`).
+    /// Later prepared predictions require the same names in the same order. Input snapshots are preserved.
     public func fit(features: PreparedNumericBatch, targets: [Double],
                     learningRate: Float = 0.1, epochs: Int = 1000) async throws {
         guard features.rowCount > 0, features.columnCount > 0 else { throw SwiftMLError.emptyInput }

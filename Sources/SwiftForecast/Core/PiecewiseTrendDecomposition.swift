@@ -83,20 +83,23 @@ public actor PiecewiseTrendDecomposition {
         guard series.count >= 4 else {
             throw ForecastError.insufficientLength(minimum: 4, got: series.count)
         }
+        try ForecastValidation.ensureFinite(series)
+        if growth == .logistic {
+            guard capacity.isFinite && capacity > 0 else {
+                throw ForecastError.invalidParameter("Logistic growth capacity must be finite and > 0, got \(capacity)")
+            }
+        }
         
-        self.seriesLength = series.count
         let n = series.count
-
         // Uniformly distribute candidate changepoints across 80% of series length
         let maxIndex = Int(Double(n) * 0.8)
         let step = max(1, maxIndex / (nChangepoints + 1))
-        self.changepointIndices = (1...nChangepoints).map { i in min(maxIndex, i * step) }
+        let localChangepoints = (1...nChangepoints).map { i in min(maxIndex, i * step) }
 
         // Initial linear fit for baseline slope and intercept in index units
         let tValues = (0..<n).map { Double($0) }
         let meanT = Double(n - 1) / 2.0
-        let meanY = try Stats.mean(series)
-
+        let meanY = series.reduce(0.0, +) / Double(n)
 
         var num = 0.0
         var den = 0.0
@@ -105,14 +108,14 @@ public actor PiecewiseTrendDecomposition {
             den += (tValues[i] - meanT) * (tValues[i] - meanT)
         }
 
-        self.baseGrowth = den != 0 ? num / den : 0.0
-        self.baseOffset = meanY - baseGrowth * meanT
+        let localBaseGrowth = den != 0 ? num / den : 0.0
+        let localBaseOffset = meanY - localBaseGrowth * meanT
 
         // Compute slope adjustments (deltas) at each changepoint
-        var deltas = [Double](repeating: 0.0, count: changepointIndices.count)
-        var currentSlope = baseGrowth
+        var deltas = [Double](repeating: 0.0, count: localChangepoints.count)
+        var currentSlope = localBaseGrowth
 
-        for (idx, cp) in changepointIndices.enumerated() {
+        for (idx, cp) in localChangepoints.enumerated() {
             let leftStart = max(0, cp - step)
             let rightEnd = min(n - 1, cp + step)
             if rightEnd > leftStart {
@@ -122,6 +125,10 @@ public actor PiecewiseTrendDecomposition {
             }
         }
 
+        self.seriesLength = n
+        self.changepointIndices = localChangepoints
+        self.baseGrowth = localBaseGrowth
+        self.baseOffset = localBaseOffset
         self.deltaSlopes = deltas
         self.isFitted = true
     }
@@ -133,29 +140,34 @@ public actor PiecewiseTrendDecomposition {
     /// - Returns: Array of predicted continuous targets for input observations.
     public func predict(steps: Int) async throws -> [Double] {
         guard isFitted else {
-            throw ForecastError.emptyTimeSeries
+            throw ForecastError.notFitted
         }
         guard steps > 0 else { return [] }
 
         var predictions: [Double] = []
+        predictions.reserveCapacity(steps)
 
         for h in 1...steps {
             let t = Double(seriesLength - 1 + h)
             var currentGrowth = baseGrowth
+            var currentOffset = baseOffset
 
             for (idx, cp) in changepointIndices.enumerated() {
                 if t >= Double(cp) {
                     currentGrowth += deltaSlopes[idx]
+                    // Prophet continuity offset adjustment: gamma_j = -cp * delta_j
+                    currentOffset += -Double(cp) * deltaSlopes[idx]
                 }
             }
 
             let trendVal: Double
             if growth == .linear {
-                trendVal = baseOffset + currentGrowth * t
+                trendVal = currentOffset + currentGrowth * t
             } else {
-                // Logistic growth bounded by capacity
-                let expVal = exp(-currentGrowth * (t - baseOffset / max(1e-6, baseGrowth)))
-                trendVal = capacity / (1.0 + expVal)
+                // Logistic growth bounded by capacity; guard non-positive baseGrowth against blow-up.
+                let midpoint = baseGrowth > 1e-6 ? (-baseOffset / baseGrowth) : Double(seriesLength - 1) / 2.0
+                let exponent = max(-500.0, min(500.0, -currentGrowth * (t - midpoint)))
+                trendVal = capacity / (1.0 + exp(exponent))
             }
 
             predictions.append(trendVal)

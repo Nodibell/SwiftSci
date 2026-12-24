@@ -28,8 +28,14 @@ public actor LinearSVCOneVsRest: Sendable {
         epochs: Int = 500,
         onProgress: (@Sendable (Int, Int) -> Void)? = nil
     ) async throws {
+        guard numClasses >= 1 else {
+            throw SwiftMLError.invalidParameter("numClasses must be >= 1, got \(numClasses)")
+        }
         guard !features.isEmpty, features.count == targets.count else {
             throw SwiftMLError.emptyInput
+        }
+        guard targets.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("LinearSVCOneVsRest targets must be finite")
         }
         
         var newEstimators: [LinearSVC] = []

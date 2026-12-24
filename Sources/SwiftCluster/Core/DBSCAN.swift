@@ -60,12 +60,29 @@ public actor DBSCAN {
     ///   - features: 2D array of input feature vectors of shape `[N, P]`.
     /// - Throws: `SwiftMLError` or `ClusterError` if sample count is insufficient or cluster parameters are invalid.
     public func fit(features: [[Double]]) async throws {
+        guard eps.isFinite, eps > 0 else {
+            throw ClusterError.invalidParameter("DBSCAN eps must be positive and finite, got \(eps)")
+        }
+        guard minSamples >= 1 else {
+            throw ClusterError.invalidParameter("DBSCAN minSamples must be >= 1, got \(minSamples)")
+        }
         guard !features.isEmpty else {
             throw ClusterError.emptyInput
         }
         
         let numSamples = features.count
         let numFeatures = features[0].count
+        guard numFeatures > 0 else {
+            throw ClusterError.emptyInput
+        }
+        for row in features {
+            guard row.count == numFeatures else {
+                throw ClusterError.dimensionMismatch(expected: numFeatures, got: row.count)
+            }
+            guard row.allSatisfy(\.isFinite) else {
+                throw ClusterError.invalidParameter("DBSCAN features must be finite")
+            }
+        }
         
         if requestedDevice == .gpu {
             print("Warning: DBSCAN does not support GPU. Falling back to CPU execution.")
@@ -81,10 +98,6 @@ public actor DBSCAN {
         var currentClusterId = 0
         
         for i in 0..<numSamples {
-            guard features[i].count == numFeatures else {
-                throw ClusterError.dimensionMismatch(expected: numFeatures, got: features[i].count)
-            }
-            
             if visited[i] { continue }
             visited[i] = true
             

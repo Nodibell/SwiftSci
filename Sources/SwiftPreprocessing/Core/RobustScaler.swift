@@ -77,6 +77,12 @@ public struct RobustScaler: PreprocessingTransformer, @unchecked Sendable {
     /// - Parameter data: A 2-D matrix `[rows, cols]`.
     /// - Throws: `PreprocessingError.emptyInput` or `dimensionMismatch`.
     public mutating func fit(_ data: [[Double]]) throws {
+        guard quantileRange.0.isFinite, quantileRange.1.isFinite,
+              quantileRange.0 >= 0.0, quantileRange.0 < quantileRange.1, quantileRange.1 <= 100.0 else {
+            throw PreprocessingError.invalidParameter(
+                "RobustScaler quantileRange must satisfy 0 <= low < high <= 100, got (\(quantileRange.0), \(quantileRange.1))"
+            )
+        }
         guard !data.isEmpty, !data[0].isEmpty else {
             throw PreprocessingError.emptyInput
         }
@@ -90,8 +96,17 @@ public struct RobustScaler: PreprocessingTransformer, @unchecked Sendable {
         var computedScale  = [Double](repeating: 1.0, count: cols)
 
         for c in 0..<cols {
-            var colValues = [Double](repeating: 0.0, count: rows)
-            for r in 0..<rows { colValues[r] = data[r][c] }
+            var colValues = [Double]()
+            colValues.reserveCapacity(rows)
+            for r in 0..<rows {
+                let v = data[r][c]
+                if v.isFinite { colValues.append(v) }
+            }
+            guard !colValues.isEmpty else {
+                computedCenter[c] = 0.0
+                computedScale[c] = 1.0
+                continue
+            }
             colValues.sort()
 
             computedCenter[c] = percentile(colValues, 50.0)

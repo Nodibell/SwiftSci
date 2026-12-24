@@ -128,6 +128,53 @@ public actor ARIMAModel {
         self.estimationMethod = method
     }
     
+    private struct FittedSnapshot {
+        let isFitted: Bool
+        let arCoefficients: [Double]
+        let maCoefficients: [Double]
+        let intercept: Double
+        let exogCoefficients: [Double]
+        let regIntercept: Double
+        let fittedExog: [[Double]]?
+        let hasExog: Bool
+        let series: [Double]
+        let diffSeries: [Double]
+        let fittedValues: [Double]
+        let residuals: [Double]
+    }
+
+    private func captureFittedSnapshot() -> FittedSnapshot {
+        FittedSnapshot(
+            isFitted: isFitted,
+            arCoefficients: arCoefficients,
+            maCoefficients: maCoefficients,
+            intercept: intercept,
+            exogCoefficients: exogCoefficients,
+            regIntercept: regIntercept,
+            fittedExog: fittedExog,
+            hasExog: hasExog,
+            series: series,
+            diffSeries: diffSeries,
+            fittedValues: fittedValues,
+            residuals: residuals
+        )
+    }
+
+    private func restoreFittedSnapshot(_ snapshot: FittedSnapshot) {
+        self.isFitted = snapshot.isFitted
+        self.arCoefficients = snapshot.arCoefficients
+        self.maCoefficients = snapshot.maCoefficients
+        self.intercept = snapshot.intercept
+        self.exogCoefficients = snapshot.exogCoefficients
+        self.regIntercept = snapshot.regIntercept
+        self.fittedExog = snapshot.fittedExog
+        self.hasExog = snapshot.hasExog
+        self.series = snapshot.series
+        self.diffSeries = snapshot.diffSeries
+        self.fittedValues = snapshot.fittedValues
+        self.residuals = snapshot.residuals
+    }
+
     private func resetFittedState() {
         self.isFitted = false
         self.arCoefficients = []
@@ -144,17 +191,20 @@ public actor ARIMAModel {
     }
 
     /// Fits the ARIMA model on the series using Hannan-Rissanen conditional OLS.
+    ///
+    /// Fitting is transactional: if refitting fails, the previously fitted state and forecasts are preserved unchanged.
     /// - Parameters:
     ///   - series: 1D temporal time-series observations array.
     ///   - exog: Exogenous explanatory regressors array.
     /// - Throws: `ForecastError` if series length is insufficient, values contain NaNs/Infs,
     ///   estimated moving-average coefficients are non-invertible, or residuals/fitted values become non-finite.
     public func fit(series: [Double], exog: [[Double]]? = nil) async throws {
+        let previousState = captureFittedSnapshot()
         resetFittedState()
         do {
             try performFit(series: series, exog: exog)
         } catch {
-            resetFittedState()
+            restoreFittedSnapshot(previousState)
             throw error
         }
     }
@@ -188,7 +238,14 @@ public actor ARIMAModel {
             
             // Fit OLS regression: series = exog * beta + intercept
             let numCoeffsReg = numExog + 1
-            var XMatReg = [Double](repeating: 0.0, count: n * numCoeffsReg)
+            let (regMatrixSize, regOverflow) = n.multipliedReportingOverflow(by: numCoeffsReg)
+            guard !regOverflow else {
+                throw ForecastError.resourceLimitExceeded(
+                    resource: .backendWorkspace,
+                    detail: "ARIMA exogenous design matrix dimensions \(n)x\(numCoeffsReg) overflow allocation size."
+                )
+            }
+            var XMatReg = [Double](repeating: 0.0, count: regMatrixSize)
             for i in 0..<n {
                 XMatReg[i * numCoeffsReg + 0] = 1.0 // intercept
                 for j in 0..<numExog {
@@ -259,11 +316,12 @@ public actor ARIMAModel {
         }
         
         // 2. High-order AR model to estimate initial residuals (Hannan-Rissanen Step 1)
-        // High-order k = max(p + q, 4)
-        let k = Swift.max(order.p + order.q, 4)
-        guard nDiff > k + 2 else {
-            throw ForecastError.insufficientLength(minimum: k + order.d + 3, got: n)
+        // Cap k so Step-1 AR fit remains overdetermined (nDiff - k >= 1 + k + 1 => k <= (nDiff - 2) / 2).
+        let minRequiredDiff = Swift.max(order.p + order.q + 2, 4)
+        guard nDiff >= minRequiredDiff else {
+            throw ForecastError.insufficientLength(minimum: minRequiredDiff + order.d, got: n)
         }
+        let k = Swift.min(Swift.max(order.p + order.q, 4), Swift.max((nDiff - 2) / 2, 1))
         
         let highArCoeffs = try fitAR(series: diffSeries, order: k)
         
@@ -284,7 +342,14 @@ public actor ARIMAModel {
         let numCoeffs = 1 + order.p + order.q
         
         var yVec = [Double](repeating: 0.0, count: numSamples)
-        var XMat = [Double](repeating: 0.0, count: numSamples * numCoeffs)
+        let (designSize, designOverflow) = numSamples.multipliedReportingOverflow(by: numCoeffs)
+        guard !designOverflow else {
+            throw ForecastError.resourceLimitExceeded(
+                resource: .backendWorkspace,
+                detail: "ARIMA design matrix dimensions \(numSamples)x\(numCoeffs) overflow allocation size."
+            )
+        }
+        var XMat = [Double](repeating: 0.0, count: designSize)
         
         for i in 0..<numSamples {
             let t = i + startIdx
@@ -437,16 +502,13 @@ public actor ARIMAModel {
         vDSP.subtract(series, origFitted, result: &originalResiduals)
         
         let startIdx = Swift.max(order.p, order.q)
-        let validResiduals = Array(residuals[startIdx...])
+        let validResiduals = startIdx < residuals.count ? Array(residuals[startIdx...]) : residuals
         let validCount = Double(validResiduals.count)
         
         let mse = validCount > 0 ? (vDSP.sumOfSquares(validResiduals) / validCount) : 0.0
         let mae = validCount > 0 ? (validResiduals.reduce(0.0) { $0 + abs($1) } / validCount) : 0.0
         
-        // Compute AIC = 2k - 2ln(L)
-        // Log-likelihood approximation: -N/2 * (1 + ln(2*pi*MSE))
-        let k = Double(1 + order.p + order.q + (hasExog ? exogCoefficients.count : 0))
-        let aic = validCount > 0 ? (2.0 * k + validCount * log(mse > 0 ? mse : 1e-15) + validCount * (1.0 + log(2.0 * Double.pi))) : 0.0
+        let aic = validCount > 0 ? (try self.aic()) : 0.0
         try ForecastValidation.ensureFinite(mse)
         try ForecastValidation.ensureFinite(mae)
         try ForecastValidation.ensureFinite(aic)
@@ -512,8 +574,10 @@ public actor ARIMAModel {
         guard isFitted else { throw ForecastError.notFitted }
         try ForecastValidation.ensureFinite(residuals)
         guard !residuals.isEmpty else { throw ForecastError.insufficientLength(minimum: 1, got: 0) }
-        let n = Double(residuals.count)
-        let mse = vDSP.sumOfSquares(residuals) / n
+        let startIdx = Swift.max(order.p, order.q)
+        let validResiduals = startIdx < residuals.count ? Array(residuals[startIdx...]) : residuals
+        let n = Double(validResiduals.count)
+        let mse = vDSP.sumOfSquares(validResiduals) / n
         try ForecastValidation.ensureFinite(mse)
         // H-07: Include exogenous coefficients in degrees of freedom penalty
         let k = Double(1 + order.p + order.q + (hasExog ? exogCoefficients.count : 0))
@@ -528,7 +592,14 @@ public actor ARIMAModel {
         let numCoeffs = 1 + k
         
         var yVec = [Double](repeating: 0.0, count: numSamples)
-        var XMat = [Double](repeating: 0.0, count: numSamples * numCoeffs)
+        let (designSize, designOverflow) = numSamples.multipliedReportingOverflow(by: numCoeffs)
+        guard !designOverflow else {
+            throw ForecastError.resourceLimitExceeded(
+                resource: .backendWorkspace,
+                detail: "ARIMA design matrix dimensions \(numSamples)x\(numCoeffs) overflow allocation size."
+            )
+        }
+        var XMat = [Double](repeating: 0.0, count: designSize)
         
         for i in 0..<numSamples {
             let t = i + k
@@ -551,7 +622,14 @@ public actor ARIMAModel {
         var info = LAPACKInteger(0)
         
         // Transpose to column-major
-        var AColMajor = [Double](repeating: 0.0, count: rows * cols)
+        let (colMajorSize, colMajorOverflow) = rows.multipliedReportingOverflow(by: cols)
+        guard !colMajorOverflow else {
+            throw ForecastError.resourceLimitExceeded(
+                resource: .backendWorkspace,
+                detail: "ARIMA least-squares matrix dimensions \(rows)x\(cols) overflow allocation size."
+            )
+        }
+        var AColMajor = [Double](repeating: 0.0, count: colMajorSize)
         for row in 0..<rows {
             for col in 0..<cols {
                 AColMajor[col * rows + row] = X[row * cols + col]

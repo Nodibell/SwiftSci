@@ -31,6 +31,11 @@ public actor SARIMAModel {
     /// aligned so that `residuals[t - warmUp] == series[t] - fittedValues[t]` for `t >= warmUp`.
     public private(set) var residuals: [Double] = []
     public private(set) var isFitted: Bool = false
+    /// Whether multiplicative cross-term OLS refinement succeeded during the last fit.
+    public private(set) var refinementApplied: Bool = false
+    /// Diagnostic reason when multiplicative cross-term OLS refinement was skipped or fell back,
+    /// or `nil` when refinement succeeded or no multiplicative cross-terms were present.
+    public private(set) var refinementSkippedReason: String? = nil
 
     internal struct PersistedState: Codable, Sendable {
         let formatVersion: Int
@@ -119,6 +124,53 @@ public actor SARIMAModel {
         self.seasonalOrder = (P, D, Q, s)
     }
 
+    private struct FittedSnapshot {
+        let isFitted: Bool
+        let arCoefficients: [Double]
+        let maCoefficients: [Double]
+        let seasonalArCoefficients: [Double]
+        let seasonalMaCoefficients: [Double]
+        let intercept: Double
+        let series: [Double]
+        let diffSeries: [Double]
+        let fittedValues: [Double]
+        let residuals: [Double]
+        let refinementApplied: Bool
+        let refinementSkippedReason: String?
+    }
+
+    private func captureFittedSnapshot() -> FittedSnapshot {
+        FittedSnapshot(
+            isFitted: isFitted,
+            arCoefficients: arCoefficients,
+            maCoefficients: maCoefficients,
+            seasonalArCoefficients: seasonalArCoefficients,
+            seasonalMaCoefficients: seasonalMaCoefficients,
+            intercept: intercept,
+            series: series,
+            diffSeries: diffSeries,
+            fittedValues: fittedValues,
+            residuals: residuals,
+            refinementApplied: refinementApplied,
+            refinementSkippedReason: refinementSkippedReason
+        )
+    }
+
+    private func restoreFittedSnapshot(_ snapshot: FittedSnapshot) {
+        self.isFitted = snapshot.isFitted
+        self.arCoefficients = snapshot.arCoefficients
+        self.maCoefficients = snapshot.maCoefficients
+        self.seasonalArCoefficients = snapshot.seasonalArCoefficients
+        self.seasonalMaCoefficients = snapshot.seasonalMaCoefficients
+        self.intercept = snapshot.intercept
+        self.series = snapshot.series
+        self.diffSeries = snapshot.diffSeries
+        self.fittedValues = snapshot.fittedValues
+        self.residuals = snapshot.residuals
+        self.refinementApplied = snapshot.refinementApplied
+        self.refinementSkippedReason = snapshot.refinementSkippedReason
+    }
+
     private func resetFittedState() {
         self.isFitted = false
         self.arCoefficients = []
@@ -130,20 +182,25 @@ public actor SARIMAModel {
         self.diffSeries = []
         self.fittedValues = []
         self.residuals = []
+        self.refinementApplied = false
+        self.refinementSkippedReason = nil
     }
 
     /// Fits the SARIMA model to the given time series using two-stage conditional least squares
     /// with multiplicative polynomial cross-term refinement.
     ///
+    /// Fitting is transactional: if refitting fails, the previously fitted state and forecasts are preserved unchanged.
+    ///
     /// - Parameter series: Array of historical numerical observations.
     /// - Throws: `ForecastError` if series contains NaNs/Infs, is empty, has insufficient length,
     ///   yields non-invertible moving-average polynomials, or produces non-finite residuals/fitted values.
     public func fit(series: [Double]) async throws {
+        let previousState = captureFittedSnapshot()
         resetFittedState()
         do {
             try performFit(series: series)
         } catch {
-            resetFittedState()
+            restoreFittedSnapshot(previousState)
             throw error
         }
     }
@@ -288,6 +345,8 @@ public actor SARIMAModel {
 
         // Refine with multiplicative polynomial cross-terms if both non-seasonal and seasonal orders exist
         let hasCrossTerms = (order.p > 0 && seasonalOrder.P > 0) || (order.q > 0 && seasonalOrder.Q > 0)
+        var appliedRefinement = false
+        var skippedReason: String? = nil
         if hasCrossTerms {
             let refineIterations = 2
             for _ in 0..<refineIterations {
@@ -318,10 +377,18 @@ public actor SARIMAModel {
                     yAdjusted[i] = diffSeries[t] + crossAR - crossMA
                 }
 
-                if yAdjusted.allSatisfy(\.isFinite),
-                   let refined = try? solveLeastSquares(X: XMat, y: yAdjusted, rows: numSamples, cols: numCoeffs) {
-                    coeffs = refined
-                    (curIntercept, curAR, curSAR, curMA, curSMA) = extractCoefficients(coeffs)
+                if !yAdjusted.allSatisfy(\.isFinite) {
+                    skippedReason = "Adjusted cross-term targets contained non-finite values; kept prior OLS estimate."
+                } else {
+                    do {
+                        let refined = try solveLeastSquares(X: XMat, y: yAdjusted, rows: numSamples, cols: numCoeffs)
+                        coeffs = refined
+                        (curIntercept, curAR, curSAR, curMA, curSMA) = extractCoefficients(coeffs)
+                        appliedRefinement = true
+                        skippedReason = nil
+                    } catch {
+                        skippedReason = "Cross-term OLS refinement failed (\(error)); kept prior OLS estimate."
+                    }
                 }
             }
         }
@@ -332,6 +399,8 @@ public actor SARIMAModel {
         try ForecastValidation.ensureFinite(curMA)
         try ForecastValidation.ensureFinite(curSMA)
         try ForecastValidation.ensureMAInvertible(ma: curMA, seasonalMA: curSMA)
+        self.refinementApplied = appliedRefinement
+        self.refinementSkippedReason = skippedReason
 
         // 4. In-sample multi-lag multiplicative recursion to produce fitted values and residuals
         var diffFitted = [Double](repeating: 0.0, count: nDiff)
@@ -449,8 +518,13 @@ public actor SARIMAModel {
         guard isFitted else { throw ForecastError.notFitted }
         try ForecastValidation.ensureFinite(residuals)
         guard !residuals.isEmpty else { throw ForecastError.insufficientLength(minimum: 1, got: 0) }
-        let n = Double(residuals.count)
-        let mse = vDSP.sumOfSquares(residuals) / n
+        let startIdx = Swift.max(
+            order.p + seasonalOrder.P * seasonalOrder.s,
+            order.q + seasonalOrder.Q * seasonalOrder.s
+        )
+        let validResiduals = startIdx < residuals.count ? Array(residuals[startIdx...]) : residuals
+        let n = Double(validResiduals.count)
+        let mse = vDSP.sumOfSquares(validResiduals) / n
         try ForecastValidation.ensureFinite(mse)
         let k = Double(1 + order.p + order.q + seasonalOrder.P + seasonalOrder.Q)
         return (mse, k, n)

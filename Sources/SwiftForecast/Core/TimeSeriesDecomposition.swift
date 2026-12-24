@@ -166,6 +166,7 @@ public enum TimeSeriesDecomposition {
         guard n > 0 else {
             throw ForecastError.emptyTimeSeries
         }
+        try ForecastValidation.ensureFinite(series)
         guard maxLag >= 0 else {
             throw ForecastError.invalidAROrder(maxLag)
         }
@@ -210,6 +211,7 @@ public enum TimeSeriesDecomposition {
         guard n > 0 else {
             throw ForecastError.emptyTimeSeries
         }
+        try ForecastValidation.ensureFinite(series)
         guard maxLag >= 0 else {
             throw ForecastError.invalidAROrder(maxLag)
         }
@@ -401,10 +403,17 @@ public enum TimeSeriesDecomposition {
         }
         
         dpotri_wrapper(&uplo, &nInt, &XtX, &ldaMat, &infoInv)
+        guard infoInv == 0 else {
+            throw ForecastError.singularMatrix
+        }
+
+        let beta1Var = residualVariance * XtX[1 * numCoeffs + 1]
+        guard beta1Var.isFinite && beta1Var > 0 else {
+            throw ForecastError.singularMatrix
+        }
+        let seBeta1 = sqrt(beta1Var)
         
-        let seBeta1 = sqrt(residualVariance * XtX[1 * numCoeffs + 1])
-        
-        guard seBeta1 > 0 else {
+        guard seBeta1.isFinite && seBeta1 > 0 else {
             throw ForecastError.singularMatrix
         }
         

@@ -10,7 +10,7 @@ struct MatrixScalerRowBorrowTests {
         try scaler.fit(preprocessingRows(19, width: width))
         let means = scaler.mean, deviations = scaler.std
         for count in [1, 2, 3, 31, 33, 257] {
-            let rows = preprocessingRows(count, width: width, offset: 71, missing: true)
+            let rows = preprocessingRows(count, width: width, offset: 71, missing: false)
             let expected = try scaler.transform(rows)
             for order in [NumericMatrixOrder.rowMajor, .columnMajor] {
                 let source = try preprocessingMatrix(rows, width: width, order: order)

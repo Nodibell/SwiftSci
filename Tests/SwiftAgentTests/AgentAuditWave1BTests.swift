@@ -107,21 +107,25 @@ struct AgentAuditWave1BTests {
     }
 
     #if canImport(Observation)
-    @Test("AI-SYS-01: AgentDialogueController.respondToApproval resumes pending approval continuation")
+    @Test("AI-SYS-01: AgentDialogueController.respondToApproval resumes pending approval continuation", .timeLimit(.minutes(1)))
     @MainActor
     func testDialogueControllerApprovalContinuation() async {
         let controller = AgentDialogueController()
+        defer { controller.clear() }
         let handler = controller.makeApprovalHandler()
         let req = ApprovalRequest(id: "req-1", toolName: "SensitiveAction", arguments: [:], explanation: "Confirm")
 
         let approvalTask = Task {
             await handler(req)
         }
-        // Yield until pendingApproval is set
-        for _ in 0..<20 where controller.pendingApproval == nil {
-            await Task.yield()
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(5))
+        while controller.pendingApproval?.id != "req-1" && clock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(5))
         }
-        #expect(controller.pendingApproval?.id == "req-1")
+        let appeared = controller.pendingApproval?.id == "req-1"
+        #expect(appeared, "pendingApproval did not appear before timeout")
+        guard appeared else { return }
         controller.respondToApproval(approved: true)
         let approved = await approvalTask.value
         #expect(approved == true)

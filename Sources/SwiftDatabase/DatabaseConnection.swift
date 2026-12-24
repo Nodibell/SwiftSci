@@ -50,14 +50,19 @@ public enum SSLMode: String, Sendable, Codable {
     case disable
     /// Prefers an encrypted TLS connection with fallback to plaintext TCP.
     ///
-    /// > Note: Native TLS wire negotiation is not yet implemented in `PostgreSQLConnection` or `MySQLConnection`.
-    /// > In v3.12.0, `.prefer` does not perform TLS negotiation and connects over unencrypted TCP; use `.require` to enforce fail-closed rejection of unencrypted connections.
+    /// > Warning: Native TLS wire negotiation is not implemented in `PostgreSQLConnection` or `MySQLConnection` in 4.0.0.
+    /// > `.prefer` connects over **unencrypted plaintext TCP** with no TLS guarantee. Use `.require` to enforce fail-closed rejection of unencrypted connections.
     case prefer
     /// Requires an encrypted TLS connection.
     ///
     /// > Important: Native TLS wire negotiation is not yet implemented in `PostgreSQLConnection` or `MySQLConnection`.
     /// > Setting `.require` fails closed by throwing ``DatabaseError/notImplemented(_:)`` rather than downgrading to plaintext.
     case require
+
+    /// Whether the current SwiftSci socket driver provides a verified TLS transport guarantee for this mode.
+    public var providesTLSGuarantee: Bool {
+        false
+    }
 }
 
 /// Protocol for relational database drivers.
@@ -382,14 +387,20 @@ public actor PostgreSQLConnection: DatabaseConnection {
     nonisolated public let password: String
     /// The database name.
     nonisolated public let database: String
+    /// Default upper bound for a single PostgreSQL wire response (64 MiB).
+    public static let defaultMaxResponseBytes: Int = 64 * 1024 * 1024
+
     /// The SSL/TLS connection mode.
     nonisolated public let sslMode: SSLMode
+    /// Maximum number of bytes accepted from a single PostgreSQL wire response before aborting.
+    nonisolated public let maxResponseBytes: Int
 
     /// Creates a new PostgreSQL connection instance.
     /// - Parameters:
     ///   - connectionURL: Connection URL (e.g. `postgres://user:pass@host:5432/dbname?sslmode=require`).
     ///   - sslMode: Explicit SSL mode override (if `nil`, parsed from URL or defaults to `.disable`).
-    public init(connectionURL: String, sslMode: SSLMode? = nil) {
+    ///   - maxResponseBytes: Maximum bytes accepted from a single server response (defaults to 64 MiB).
+    public init(connectionURL: String, sslMode: SSLMode? = nil, maxResponseBytes: Int = PostgreSQLConnection.defaultMaxResponseBytes) {
         self.connectionURL = connectionURL
         let parsed = Self.parseURL(connectionURL)
         self.host = parsed.host
@@ -398,6 +409,7 @@ public actor PostgreSQLConnection: DatabaseConnection {
         self.password = parsed.password
         self.database = parsed.database
         self.sslMode = sslMode ?? parsed.sslMode
+        self.maxResponseBytes = max(1, maxResponseBytes)
     }
 
     /// Creates a new PostgreSQL connection instance with explicit endpoint parameters.
@@ -408,13 +420,15 @@ public actor PostgreSQLConnection: DatabaseConnection {
     ///   - password: Password string.
     ///   - database: Database name (defaults to "postgres").
     ///   - sslMode: SSL/TLS mode (defaults to `.disable`).
+    ///   - maxResponseBytes: Maximum bytes accepted from a single server response (defaults to 64 MiB).
     public init(
         host: String = "127.0.0.1",
         port: Int = 5432,
         user: String = "postgres",
         password: String = "",
         database: String = "postgres",
-        sslMode: SSLMode = .disable
+        sslMode: SSLMode = .disable,
+        maxResponseBytes: Int = PostgreSQLConnection.defaultMaxResponseBytes
     ) {
         self.host = host
         self.port = port
@@ -422,11 +436,21 @@ public actor PostgreSQLConnection: DatabaseConnection {
         self.password = password
         self.database = database
         self.sslMode = sslMode
+        self.maxResponseBytes = max(1, maxResponseBytes)
         var url = "postgres://\(user):\(password)@\(host):\(port)/\(database)"
         if sslMode != .disable {
             url += "?sslmode=\(sslMode.rawValue)"
         }
         self.connectionURL = url
+    }
+
+    internal static func validateResponseSize(currentBytes: Int, incomingBytes: Int, limit: Int) throws {
+        let (next, overflow) = currentBytes.addingReportingOverflow(incomingBytes)
+        if overflow || next > limit {
+            throw DatabaseError.queryFailed(
+                "PostgreSQL response exceeded maxResponseBytes limit of \(limit) bytes"
+            )
+        }
     }
 
 
@@ -581,6 +605,7 @@ public actor PostgreSQLConnection: DatabaseConnection {
             while true {
                 let n = recv(sockfd, &chunk, chunk.count, 0)
                 guard n > 0 else { break }
+                try Self.validateResponseSize(currentBytes: allData.count, incomingBytes: n, limit: maxResponseBytes)
                 allData.append(contentsOf: chunk.prefix(n))
                 if Self.hasCompleteServerResponse(allData) {
                     break
@@ -1486,6 +1511,7 @@ extension DataFrame {
                 }
             }
 
+            try Task.checkCancellation()
             _ = try await connection.executeQuery("COMMIT;")
         } catch {
             _ = try? await connection.executeQuery("ROLLBACK;")

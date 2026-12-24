@@ -110,6 +110,7 @@ jobs:
   build-cpu-only:
     name: Build & Test (macOS, MLX trait off)
     runs-on: macos-26
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -124,7 +125,39 @@ jobs:
         run: swift build --build-tests --disable-default-traits
 
       - name: Run CPU-only unit tests
-        run: swift test --skip-build --disable-default-traits
+        run: |
+          set -euo pipefail
+          for target in \
+            SwiftSafeTensorsTests \
+            SwiftDataFrameTests \
+            SwiftStatsTests \
+            SwiftPreprocessingTests \
+            SwiftMLTests \
+            SwiftClusterTests \
+            SwiftNLPTests \
+            SwiftOptimizeTests \
+            SwiftForecastTests \
+            SwiftLLMTests \
+            SwiftExplainTests \
+            SwiftVisualizationTests \
+            SwiftVisionTests.LetterboxAndNMSTests \
+            SwiftVisionTests.YOLOXAugmentationTests \
+            SwiftVisionTests.DetectorFilteringTests \
+            SwiftVisionTests.YOLODatasetSamplingTests \
+            SwiftDatabaseTests \
+            SwiftAgentTests \
+            SwiftWorkflowTests \
+            SwiftSciBenchmarkSupportTests; do
+            # Apple Vision XPC suites (TrainedVisionClassifier3140Tests, VisionImageClassifierTests,
+            # VisionDatasets3140Tests) hang on headless macOS VMs without GPU/ANE and run on the local
+            # Apple Silicon release gate instead.
+            echo "=== Running $target ==="
+            EXTRA=""
+            if [ "$target" = "SwiftMLTests" ]; then
+              EXTRA="--no-parallel"
+            fi
+            perl -e 'alarm 300; exec @ARGV' swift test --skip-build --disable-default-traits $EXTRA --filter "$target"
+          done
 
 
   # ─────────────────────────────────────────────────────────────

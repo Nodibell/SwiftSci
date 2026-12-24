@@ -110,6 +110,7 @@ jobs:
   build-cpu-only:
     name: Build & Test (macOS, MLX trait off)
     runs-on: macos-26
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -124,7 +125,29 @@ jobs:
         run: swift build --build-tests --disable-default-traits
 
       - name: Run CPU-only unit tests
-        run: swift test --skip-build --disable-default-traits
+        run: |
+          set -euo pipefail
+          for target in \
+            SwiftSafeTensorsTests \
+            SwiftDataFrameTests \
+            SwiftStatsTests \
+            SwiftPreprocessingTests \
+            SwiftMLTests \
+            SwiftClusterTests \
+            SwiftNLPTests \
+            SwiftOptimizeTests \
+            SwiftForecastTests \
+            SwiftLLMTests \
+            SwiftExplainTests \
+            SwiftVisualizationTests \
+            SwiftVisionTests \
+            SwiftDatabaseTests \
+            SwiftAgentTests \
+            SwiftWorkflowTests \
+            SwiftSciBenchmarkSupportTests; do
+            echo "=== Running $target ==="
+            perl -e 'alarm 300; exec @ARGV' swift test --skip-build --disable-default-traits --filter "$target"
+          done
 
 
   # ─────────────────────────────────────────────────────────────

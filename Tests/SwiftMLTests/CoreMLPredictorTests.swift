@@ -1,5 +1,8 @@
 import CoreML
 import Foundation
+#if canImport(Metal)
+import Metal
+#endif
 import Testing
 import SwiftDataFrame
 import SwiftML
@@ -55,7 +58,13 @@ struct CoreMLPredictorTests {
         let input = try PreparedNumericBatch(columnNames: ["y", "x"], columns: [[4, 5, 6], [1, 2, 3]])
         let budget = try MemoryBudget(limit: 1_048_576)
         try await withCompiledCoreML(data) { compiled in
-            for units in [MLComputeUnits.cpuOnly, .cpuAndGPU, .cpuAndNeuralEngine] {
+            var computeUnitsToTest: [MLComputeUnits] = [.cpuOnly]
+            #if canImport(Metal)
+            if MTLCreateSystemDefaultDevice() != nil {
+                computeUnitsToTest.append(contentsOf: [.cpuAndGPU, .cpuAndNeuralEngine])
+            }
+            #endif
+            for units in computeUnitsToTest {
                 let predictor = try CoreMLPredictor(compiledModelURL: compiled, inputColumns: ["x", "y"],
                                                     outputName: "result", computeUnits: units)
                 let result = try await predictor.predict(input, budget: budget, workspaceBytes: 65_536, maximumBatchSize: 2)

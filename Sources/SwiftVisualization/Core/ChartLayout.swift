@@ -556,15 +556,25 @@ public enum ChartLayoutEngine {
         guard step.isFinite, step > 0 else { return [] }
 
         let epsilon = step * 1e-9
-        let startIndex = Int(ceil((lo - epsilon) / step))
-        let endIndex = Int(floor((hi + epsilon) / step))
+        let rawStart = ceil((lo - epsilon) / step)
+        let rawEnd = floor((hi + epsilon) / step)
+        let maxTickCount = 10_000
+        let maxIndexMagnitude = 1e12
 
-        guard endIndex >= startIndex else {
+        guard rawStart.isFinite,
+              rawEnd.isFinite,
+              abs(rawStart) <= maxIndexMagnitude,
+              abs(rawEnd) <= maxIndexMagnitude,
+              rawEnd >= rawStart,
+              (rawEnd - rawStart) <= Double(maxTickCount) else {
             return [
                 ChartTick(value: lo, label: formatTickValue(lo, step: range), normalizedPosition: 0.0),
                 ChartTick(value: hi, label: formatTickValue(hi, step: range), normalizedPosition: 1.0),
             ]
         }
+
+        let startIndex = Int(rawStart)
+        let endIndex = Int(rawEnd)
 
         var ticks: [ChartTick] = []
         ticks.reserveCapacity(endIndex - startIndex + 1)

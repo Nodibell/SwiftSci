@@ -53,6 +53,20 @@ public final class PagedKVCache: @unchecked Sendable {
         guard numLayers > 0 else {
             throw SwiftMLError.invalidParameter("PagedKVCache numLayers must be positive, got \(numLayers)")
         }
+        let (slotElements, slotOverflow) = numHeads.multipliedReportingOverflow(by: headDim)
+        guard !slotOverflow else {
+            throw SwiftMLError.resourceLimitExceeded(
+                resource: .backendWorkspace,
+                detail: "PagedKVCache numHeads (\(numHeads)) * headDim (\(headDim)) overflows Int"
+            )
+        }
+        let (_, pageOverflow) = slotElements.multipliedReportingOverflow(by: pageSize)
+        guard !pageOverflow else {
+            throw SwiftMLError.resourceLimitExceeded(
+                resource: .backendWorkspace,
+                detail: "PagedKVCache page element count (pageSize=\(pageSize), numHeads=\(numHeads), headDim=\(headDim)) overflows Int"
+            )
+        }
 
         self.pageSize = pageSize
         self.numHeads = numHeads
@@ -80,7 +94,13 @@ public final class PagedKVCache: @unchecked Sendable {
         guard layer >= 0, layer < numLayers else {
             throw SwiftMLError.invalidParameter("PagedKVCache layer index \(layer) out of bounds for 0..<\(numLayers)")
         }
-        let expectedElements = numHeads * headDim
+        let (expectedElements, overflow) = numHeads.multipliedReportingOverflow(by: headDim)
+        guard !overflow else {
+            throw SwiftMLError.resourceLimitExceeded(
+                resource: .backendWorkspace,
+                detail: "PagedKVCache numHeads (\(numHeads)) * headDim (\(headDim)) overflows Int"
+            )
+        }
         guard key.size == expectedElements else {
             throw SwiftMLError.invalidParameter(
                 "PagedKVCache key tensor element count \(key.size) does not match expected \(expectedElements) (numHeads=\(numHeads), headDim=\(headDim))"

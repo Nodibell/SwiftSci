@@ -81,19 +81,22 @@ public final class AgentDialogueController {
     public var errorMessage: String? = nil
 
     private var approvalContinuation: CheckedContinuation<Bool, Never>?
+    private var activeSendTask: Task<Void, Never>?
+    private var sessionGeneration: UInt64 = 0
 
     /// Initializes an empty dialogue controller.
     public init() {}
 
     /// Creates an approval handler closure suitable for `ReActAgent` that surfaces requests via
-    /// ``pendingApproval`` and suspends until ``respondToApproval(approved:)`` is called.
+    /// ``pendingApproval`` and suspends until ``respondToApproval(requestID:approved:)`` or
+    /// ``respondToApproval(approved:)`` is called.
+    ///
+    /// Both `pendingApproval` and its continuation are registered atomically on the main actor so
+    /// immediate responses never race ahead of continuation registration (`AG-01`).
     ///
     /// - Returns: A `@Sendable` async approval handler bound to this controller.
     public func makeApprovalHandler() -> (@Sendable (ApprovalRequest) async -> Bool) {
         return { [weak self] request in
-            await MainActor.run {
-                self?.pendingApproval = request
-            }
             return await withCheckedContinuation { continuation in
                 Task { @MainActor [weak self] in
                     guard let self else {
@@ -105,22 +108,44 @@ public final class AgentDialogueController {
                         self.approvalContinuation = nil
                         existing.resume(returning: false)
                     }
-                    self.pendingApproval = request
+                    // Atomically register continuation before/with publishing pendingApproval.
                     self.approvalContinuation = continuation
+                    self.pendingApproval = request
                 }
             }
         }
     }
 
-    /// Resolves the currently pending human-in-the-loop approval request.
+    /// Resolves the pending human-in-the-loop approval request only if its ID matches `requestID`.
     ///
-    /// - Parameter approved: `true` to allow the pending tool call, or `false` to deny it.
-    public func respondToApproval(approved: Bool) {
+    /// Stale responses targeting an older or already-resolved request ID are ignored (`AG-02`).
+    ///
+    /// - Parameters:
+    ///   - requestID: Identifier of the ``ApprovalRequest`` being answered.
+    ///   - approved: `true` to allow the pending tool call, or `false` to deny it.
+    public func respondToApproval(requestID: String, approved: Bool) {
+        guard pendingApproval?.id == requestID else { return }
         pendingApproval = nil
         if let continuation = approvalContinuation {
             approvalContinuation = nil
             continuation.resume(returning: approved)
         }
+    }
+
+    /// Resolves the currently pending human-in-the-loop approval request.
+    ///
+    /// Prefer ``respondToApproval(requestID:approved:)`` to guard against stale UI responses.
+    ///
+    /// - Parameter approved: `true` to allow the pending tool call, or `false` to deny it.
+    public func respondToApproval(approved: Bool) {
+        guard let currentID = pendingApproval?.id else {
+            if let continuation = approvalContinuation {
+                approvalContinuation = nil
+                continuation.resume(returning: false)
+            }
+            return
+        }
+        respondToApproval(requestID: currentID, approved: approved)
     }
 
     /// Appends a new user message and processes it through the autonomous agent streaming pipeline.
@@ -137,74 +162,90 @@ public final class AgentDialogueController {
         let trimmed = userQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
 
+        let generation = sessionGeneration
         errorMessage = nil
         messages.append(AgentDialogueMessage(role: .user, content: trimmed))
         isThinking = true
         activeToolName = nil
 
-        let stream = await agent.stream(query: trimmed, llm: llm)
+        let task = Task { @MainActor [weak self] in
+            let stream = await agent.stream(query: trimmed, llm: llm)
 
-        for await event in stream {
-            switch event {
-            case .thoughtDelta(let delta):
-                if let lastIdx = messages.indices.last, messages[lastIdx].role == .thought {
-                    messages[lastIdx].content += delta
-                } else {
-                    messages.append(AgentDialogueMessage(role: .thought, content: delta))
+            for await event in stream {
+                guard let self, self.sessionGeneration == generation, !Task.isCancelled else {
+                    return
                 }
+                switch event {
+                case .thoughtDelta(let delta):
+                    if let lastIdx = self.messages.indices.last, self.messages[lastIdx].role == .thought {
+                        self.messages[lastIdx].content += delta
+                    } else {
+                        self.messages.append(AgentDialogueMessage(role: .thought, content: delta))
+                    }
 
-            case .toolCallScheduled(_, let tool, _):
-                activeToolName = tool
+                case .toolCallScheduled(_, let tool, _):
+                    self.activeToolName = tool
 
-            case .toolExecutionStarted(_, let tool):
-                activeToolName = tool
+                case .toolExecutionStarted(_, let tool):
+                    self.activeToolName = tool
 
-            case .toolExecutionCompleted(_, let tool, let output, let durationMs):
-                activeToolName = nil
-                messages.append(
-                    AgentDialogueMessage(
-                        role: .tool,
-                        content: output.text,
-                        toolName: tool,
-                        toolDurationMs: durationMs
+                case .toolExecutionCompleted(_, let tool, let output, let durationMs):
+                    self.activeToolName = nil
+                    self.messages.append(
+                        AgentDialogueMessage(
+                            role: .tool,
+                            content: output.text,
+                            toolName: tool,
+                            toolDurationMs: durationMs
+                        )
                     )
-                )
 
-            case .answerDelta(let delta):
-                activeToolName = nil
-                if let lastIdx = messages.indices.last, messages[lastIdx].role == .assistant {
-                    messages[lastIdx].content += delta
-                } else {
-                    messages.append(AgentDialogueMessage(role: .assistant, content: delta))
+                case .answerDelta(let delta):
+                    self.activeToolName = nil
+                    if let lastIdx = self.messages.indices.last, self.messages[lastIdx].role == .assistant {
+                        self.messages[lastIdx].content += delta
+                    } else {
+                        self.messages.append(AgentDialogueMessage(role: .assistant, content: delta))
+                    }
+
+                case .approvalRequested(let req):
+                    self.pendingApproval = req
+
+                case .completed(let finalAnswer, _):
+                    self.isThinking = false
+                    self.activeToolName = nil
+                    if !self.messages.contains(where: { $0.role == .assistant && $0.content == finalAnswer }) {
+                        self.messages.append(AgentDialogueMessage(role: .assistant, content: finalAnswer))
+                    }
+
+                case .warning(let message):
+                    self.messages.append(AgentDialogueMessage(role: .system, content: "Warning: \(message)"))
+
+                case .error(let err):
+                    self.isThinking = false
+                    self.activeToolName = nil
+                    self.errorMessage = err.localizedDescription
+                    self.messages.append(AgentDialogueMessage(role: .system, content: "Error: \(err.localizedDescription)"))
                 }
+            }
 
-            case .approvalRequested(let req):
-                pendingApproval = req
-
-            case .completed(let finalAnswer, _):
-                isThinking = false
-                activeToolName = nil
-                if !messages.contains(where: { $0.role == .assistant && $0.content == finalAnswer }) {
-                    messages.append(AgentDialogueMessage(role: .assistant, content: finalAnswer))
-                }
-
-            case .warning(let message):
-                messages.append(AgentDialogueMessage(role: .system, content: "Warning: \(message)"))
-
-            case .error(let err):
-                isThinking = false
-                activeToolName = nil
-                errorMessage = err.localizedDescription
-                messages.append(AgentDialogueMessage(role: .system, content: "Error: \(err.localizedDescription)"))
+            if let self, self.sessionGeneration == generation {
+                self.isThinking = false
+                self.activeToolName = nil
             }
         }
-
-        isThinking = false
-        activeToolName = nil
+        activeSendTask = task
+        await task.value
+        if sessionGeneration == generation {
+            activeSendTask = nil
+        }
     }
 
-    /// Clears all messages and resets dialogue state.
+    /// Cancels any active streaming send task, clears all messages, and resets dialogue state.
     public func clear() {
+        sessionGeneration &+= 1
+        activeSendTask?.cancel()
+        activeSendTask = nil
         messages.removeAll()
         isThinking = false
         activeToolName = nil

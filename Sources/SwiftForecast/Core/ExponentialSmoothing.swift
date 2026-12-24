@@ -48,18 +48,52 @@ public actor ExponentialSmoothing {
               state.fitted.count == state.series.count else {
             throw ForecastError.invalidParameter("ExponentialSmoothing persisted state has inconsistent dimensions.")
         }
-        if case let .holtWinters(_, _, period, _) = state.method {
+        let requiredLen: Int
+        switch state.method {
+        case .simple:
+            requiredLen = 2
+        case .double(let fixedBeta):
+            guard fixedBeta.isFinite, fixedBeta > 0, fixedBeta < 1 else {
+                throw ForecastError.invalidBeta(fixedBeta)
+            }
+            requiredLen = 3
+        case let .holtWinters(fixedBeta, fixedGamma, period, _):
+            guard fixedBeta.isFinite, fixedBeta > 0, fixedBeta < 1 else {
+                throw ForecastError.invalidBeta(fixedBeta)
+            }
+            guard fixedGamma.isFinite, fixedGamma > 0, fixedGamma < 1 else {
+                throw ForecastError.invalidGamma(fixedGamma)
+            }
             guard period >= 2 else { throw ForecastError.invalidSeasonalPeriod(period) }
+            let (twoPeriods, overflow) = period.multipliedReportingOverflow(by: 2)
+            guard !overflow else { throw ForecastError.invalidSeasonalPeriod(period) }
+            requiredLen = twoPeriods
             guard state.seasonal.count == state.series.count else {
                 throw ForecastError.invalidParameter("ExponentialSmoothing persisted seasonal components do not match series length.")
             }
         }
+        guard state.series.count >= requiredLen else {
+            throw ForecastError.insufficientLength(minimum: requiredLen, got: state.series.count)
+        }
         if let alphaInput = state.alphaInput {
             try ForecastValidation.ensureFinite(alphaInput)
+            guard alphaInput > 0 && alphaInput < 1 else {
+                throw ForecastError.invalidAlpha(alphaInput)
+            }
         }
         try ForecastValidation.ensureFinite(state.alpha)
+        guard state.alpha > 0 && state.alpha < 1 else {
+            throw ForecastError.invalidAlpha(state.alpha)
+        }
         try ForecastValidation.ensureFinite(state.beta)
         try ForecastValidation.ensureFinite(state.gamma)
+        if case .double = state.method {
+            guard state.beta > 0 && state.beta < 1 else { throw ForecastError.invalidBeta(state.beta) }
+        }
+        if case .holtWinters = state.method {
+            guard state.beta > 0 && state.beta < 1 else { throw ForecastError.invalidBeta(state.beta) }
+            guard state.gamma > 0 && state.gamma < 1 else { throw ForecastError.invalidGamma(state.gamma) }
+        }
         try ForecastValidation.ensureFinite(state.series)
         try ForecastValidation.ensureFinite(state.level)
         try ForecastValidation.ensureFinite(state.trend)
@@ -119,14 +153,36 @@ public actor ExponentialSmoothing {
             throw ForecastError.insufficientLength(minimum: minLen, got: series.count)
         }
         
-        self.series = series
-        
-        // Optimize hyperparameters if needed
-        try await optimizeParameters()
-        
-        // Final run with optimized parameters
-        try runSmoothing(alpha: self.alpha, beta: self.beta, gamma: self.gamma)
-        self.isFitted = true
+        let snapshot = (
+            alpha: self.alpha,
+            beta: self.beta,
+            gamma: self.gamma,
+            series: self.series,
+            level: self.level,
+            trend: self.trend,
+            seasonal: self.seasonal,
+            fitted: self.fitted,
+            isFitted: self.isFitted
+        )
+        do {
+            self.series = series
+            // Optimize hyperparameters if needed
+            try await optimizeParameters()
+            // Final run with optimized parameters
+            try runSmoothing(alpha: self.alpha, beta: self.beta, gamma: self.gamma)
+            self.isFitted = true
+        } catch {
+            self.alpha = snapshot.alpha
+            self.beta = snapshot.beta
+            self.gamma = snapshot.gamma
+            self.series = snapshot.series
+            self.level = snapshot.level
+            self.trend = snapshot.trend
+            self.seasonal = snapshot.seasonal
+            self.fitted = snapshot.fitted
+            self.isFitted = snapshot.isFitted
+            throw error
+        }
     }
     
     /// Forecast horizon steps ahead.

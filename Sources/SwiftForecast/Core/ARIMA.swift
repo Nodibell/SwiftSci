@@ -65,10 +65,14 @@ public actor ARIMAModel {
         guard state.p >= 0 else { throw ForecastError.invalidAROrder(state.p) }
         guard state.d >= 0 else { throw ForecastError.invalidDifferencing(state.d) }
         guard state.q >= 0 else { throw ForecastError.invalidMAOrder(state.q) }
-        guard state.arCoefficients.count == state.p,
+        let (expectedSeriesCount, seriesCountOverflow) = state.diffSeries.count.addingReportingOverflow(state.d)
+        guard !seriesCountOverflow,
+              state.arCoefficients.count == state.p,
               state.maCoefficients.count == state.q,
               !state.series.isEmpty,
               !state.diffSeries.isEmpty,
+              state.series.count == expectedSeriesCount,
+              state.diffSeries.count >= max(state.p, state.q),
               state.fittedValues.count == state.series.count,
               state.residuals.count == state.diffSeries.count else {
             throw ForecastError.invalidParameter("ARIMAModel persisted state has inconsistent dimensions.")

@@ -66,12 +66,17 @@ public actor SARIMAModel {
         guard state.D >= 0 else { throw ForecastError.invalidDifferencing(state.D) }
         guard state.Q >= 0 else { throw ForecastError.invalidMAOrder(state.Q) }
         guard state.s >= 1 else { throw ForecastError.invalidSeasonalPeriod(state.s) }
-        guard state.arCoefficients.count == state.p,
+        let (seasonalDiff, seasonalOverflow) = state.D.multipliedReportingOverflow(by: state.s)
+        let (totalDiff, diffOverflow) = state.d.addingReportingOverflow(seasonalDiff)
+        let (expectedSeriesCount, seriesOverflow) = state.diffSeries.count.addingReportingOverflow(totalDiff)
+        guard !seasonalOverflow, !diffOverflow, !seriesOverflow,
+              state.arCoefficients.count == state.p,
               state.maCoefficients.count == state.q,
               state.seasonalArCoefficients.count == state.P,
               state.seasonalMaCoefficients.count == state.Q,
               !state.series.isEmpty,
               !state.diffSeries.isEmpty,
+              state.series.count == expectedSeriesCount,
               state.fittedValues.count == state.series.count,
               state.residuals.count == state.diffSeries.count else {
             throw ForecastError.invalidParameter("SARIMAModel persisted state has inconsistent dimensions.")

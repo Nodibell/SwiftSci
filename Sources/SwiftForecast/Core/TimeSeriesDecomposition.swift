@@ -189,6 +189,10 @@ public enum TimeSeriesDecomposition {
         var result = [Double](repeating: 0.0, count: maxLag + 1)
         result[0] = 1.0
         
+        if maxLag == 0 {
+            return result
+        }
+        
         for lag in 1...maxLag {
             var sum = 0.0
             for i in 0..<(n - lag) {

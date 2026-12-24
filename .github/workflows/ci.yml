@@ -24,7 +24,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   build:
     name: Build (Debug)
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -35,13 +36,17 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swiftsci-spm-v3-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftsci-spm-v3-
+            ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-
 
       - name: Build
         run: swift build -v
@@ -52,7 +57,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   build-release:
     name: Build (Release)
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -63,13 +69,17 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swiftsci-spm-v3-rel-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-swiftsci-spm-v3-rel-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftsci-spm-v3-rel-
+            ${{ runner.os }}-swiftsci-spm-v3-rel-${{ steps.xcode.outputs.version }}-
 
       - name: Build Release
         run: swift build -c release
@@ -84,6 +94,7 @@ jobs:
   build-apple-platforms:
     name: Build (${{ matrix.platform }})
     runs-on: macos-26
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -98,11 +109,24 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache SwiftPM source packages
+        uses: actions/cache@v6
+        with:
+          path: .build/SourcePackages
+          key: ${{ runner.os }}-swiftsci-srcpkg-${{ matrix.platform }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftsci-srcpkg-${{ matrix.platform }}-${{ steps.xcode.outputs.version }}-
+
       - name: Build for ${{ matrix.platform }}
         run: |
           xcodebuild build-for-testing \
             -scheme SwiftSci-Package \
             -destination 'generic/platform=${{ matrix.platform }}' \
+            -clonedSourcePackagesDirPath .build/SourcePackages \
             -skipPackagePluginValidation \
             CODE_SIGNING_ALLOWED=NO
 
@@ -110,6 +134,7 @@ jobs:
   build-cpu-only:
     name: Build & Test (macOS, MLX trait off)
     runs-on: macos-26
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -120,11 +145,37 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache SwiftPM build (CPU-only)
+        uses: actions/cache@v6
+        with:
+          path: .build
+          key: ${{ runner.os }}-swiftsci-spm-v3-cpu-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftsci-spm-v3-cpu-${{ steps.xcode.outputs.version }}-
+
       - name: Build without MLX
-        run: swift build --build-tests --disable-default-traits
+        run: swift build --build-tests --enable-code-coverage --disable-default-traits
 
       - name: Run CPU-only unit tests
-        run: swift test --skip-build --disable-default-traits
+        run: swift test --skip-build --enable-code-coverage --disable-default-traits
+
+      - name: Export CPU-only coverage
+        run: |
+          BUILD_DIR=$(swift build --show-bin-path -c debug --disable-default-traits)
+          python3 scripts/export_coverage.py \
+            "$BUILD_DIR" ".build/debug/codecov/default.profdata" > coverage-cpu.lcov
+
+      - name: Upload CPU-only coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: coverage-cpu.lcov
+          flags: cpu-only
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
 
 
   # ─────────────────────────────────────────────────────────────
@@ -133,7 +184,8 @@ jobs:
   test:
     name: Unit Tests (Safe Mode)
     needs: build
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -144,13 +196,17 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swiftsci-spm-v3-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftsci-spm-v3-
+            ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-
 
       - name: Run safe unit tests
         run: |
@@ -199,7 +255,8 @@ jobs:
   docc-check:
     name: DocC Documentation Coverage Check
     needs: build
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -210,13 +267,17 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swiftsci-spm-v3-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftsci-spm-v3-
+            ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-
 
       - name: Build DocC documentation
         run: |
@@ -264,7 +325,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   performance-check:
     name: Performance Regression Check (Disabled in CI)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Skip due to GPU requirements
@@ -284,6 +346,7 @@ jobs:
       contents: read
       pages: write
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -307,6 +370,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Wait for artifact metadata indexing
         run: sleep 5

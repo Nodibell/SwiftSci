@@ -146,7 +146,11 @@ jobs:
             SwiftWorkflowTests \
             SwiftSciBenchmarkSupportTests; do
             echo "=== Running $target ==="
-            perl -e 'alarm 300; exec @ARGV' swift test --skip-build --disable-default-traits --filter "$target"
+            EXTRA=""
+            if [ "$target" = "SwiftMLTests" ]; then
+              EXTRA="--no-parallel"
+            fi
+            perl -e 'alarm 300; exec @ARGV' swift test --skip-build --disable-default-traits $EXTRA --filter "$target"
           done
 
 

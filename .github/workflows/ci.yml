@@ -164,7 +164,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .build/debug/codecov
-          rm -f .build/debug/codecov/*.profraw .build/debug/codecov/default.profdata
+          rm -f .build/debug/codecov/part-*.profdata .build/debug/codecov/default.profdata
           for target in \
             SwiftSafeTensorsTests \
             SwiftDataFrameTests \
@@ -196,16 +196,18 @@ jobs:
             if [ "$target" = "SwiftMLTests" ]; then
               EXTRA="--no-parallel"
             fi
-            LLVM_PROFILE_FILE=".build/debug/codecov/${target}-%p.profraw" \
-              perl -e 'alarm 300; exec @ARGV' swift test --skip-build --enable-code-coverage --disable-default-traits $EXTRA --filter "$target"
+            perl -e 'alarm 300; exec @ARGV' swift test --skip-build --enable-code-coverage --disable-default-traits $EXTRA --filter "$target"
+            cp .build/debug/codecov/default.profdata ".build/debug/codecov/part-${target}.profdata"
           done
-          xcrun llvm-profdata merge -sparse .build/debug/codecov/*.profraw -o .build/debug/codecov/default.profdata
+          xcrun llvm-profdata merge -sparse .build/debug/codecov/part-*.profdata -o .build/debug/codecov/default.profdata
 
       - name: Export CPU-only coverage
         run: |
           BUILD_DIR=$(swift build --show-bin-path -c debug --disable-default-traits)
           python3 scripts/export_coverage.py \
             "$BUILD_DIR" ".build/debug/codecov/default.profdata" > coverage-cpu.lcov
+          echo "=== Covered modules in coverage-cpu.lcov ==="
+          grep '^SF:' coverage-cpu.lcov | sed -E 's|.*Sources/([^/]+)/.*|\1|' | sort -u
 
       - name: Upload CPU-only coverage to Codecov
         uses: codecov/codecov-action@v7

@@ -469,6 +469,9 @@ extension DataFrame {
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func withRollingMean(column name: String, window: Int) throws -> DataFrame {
+        guard window > 0 else {
+            throw SwiftMLError.invalidParameter("window must be > 0, got \(window)")
+        }
         guard let col = self[column: name, as: Double.self] else {
             throw SwiftMLError.columnNotFound(name)
         }
@@ -494,6 +497,9 @@ extension DataFrame {
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func withRollingStd(column name: String, window: Int) throws -> DataFrame {
+        guard window > 0 else {
+            throw SwiftMLError.invalidParameter("window must be > 0, got \(window)")
+        }
         guard let col = self[column: name, as: Double.self] else {
             throw SwiftMLError.columnNotFound(name)
         }

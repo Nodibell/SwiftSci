@@ -183,6 +183,38 @@ public actor ETSModel {
             }
         }
 
+        // Validate smoothing parameters prior to fitting / state mutation.
+        try ForecastValidation.ensureFinite(self.alpha)
+        if trendType != .none {
+            try ForecastValidation.ensureFinite(self.beta)
+        }
+        if seasonalType != .none {
+            try ForecastValidation.ensureFinite(self.gamma)
+        }
+        if trendType == .damped {
+            try ForecastValidation.ensureFinite(self.phi)
+        }
+        if !optimizeParameters {
+            guard self.alpha > 0.0 && self.alpha < 1.0 else {
+                throw ForecastError.invalidParameter("ETS alpha must be in (0, 1), got \(self.alpha)")
+            }
+            if trendType != .none {
+                guard self.beta > 0.0 && self.beta < 1.0 else {
+                    throw ForecastError.invalidParameter("ETS beta must be in (0, 1), got \(self.beta)")
+                }
+            }
+            if seasonalType != .none {
+                guard self.gamma > 0.0 && self.gamma < 1.0 else {
+                    throw ForecastError.invalidParameter("ETS gamma must be in (0, 1), got \(self.gamma)")
+                }
+            }
+            if trendType == .damped {
+                guard self.phi > 0.0 && self.phi <= 1.0 else {
+                    throw ForecastError.invalidParameter("ETS phi must be in (0, 1], got \(self.phi)")
+                }
+            }
+        }
+
         self.fittedSeries = series
 
         // Optimize smoothing parameters if enabled
@@ -463,7 +495,9 @@ public actor ETSModel {
 
             let trendFactor: Double
             if trendType == .damped {
-                let phiSum = phi * (1.0 - pow(phi, Double(h))) / (1.0 - phi)
+                let phiSum = abs(1.0 - phi) < 1e-12
+                    ? Double(h)
+                    : phi * (1.0 - pow(phi, Double(h))) / (1.0 - phi)
                 trendFactor = phiSum * curB
             } else if trendType == .additive {
                 trendFactor = Double(h) * curB

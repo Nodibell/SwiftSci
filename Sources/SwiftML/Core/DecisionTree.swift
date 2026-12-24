@@ -739,13 +739,15 @@ public actor DecisionTreeRegressor: RegressorEstimator {
         let mean = values.mean()
         let cover = Double(indices.count)
 
-        if depth >= maxDepth || indices.count < minSamplesSplit {
+        let isConstantTarget = values.first.map { firstVal in values.allSatisfy { $0 == firstVal } } ?? true
+        if depth >= maxDepth || indices.count < minSamplesSplit || isConstantTarget {
             let leaf = FlatTreeNode(featureIndex: -1, threshold: 0, leftChild: -1, rightChild: -1, value: mean, isLeaf: true, impurityGain: 0.0, cover: cover)
             nodes.append(leaf)
             return nodes.count - 1
         }
 
-        guard let split = bestSplit(X: X, y: y, indices: indices, presortedIndices: presortedIndices, criterion: .mse, maxFeatures: nil) else {
+        guard let split = bestSplit(X: X, y: y, indices: indices, presortedIndices: presortedIndices, criterion: .mse, maxFeatures: nil),
+              split.gain > 1e-12 else {
             let leaf = FlatTreeNode(featureIndex: -1, threshold: 0, leftChild: -1, rightChild: -1, value: mean, isLeaf: true, impurityGain: 0.0, cover: cover)
             nodes.append(leaf)
             return nodes.count - 1

@@ -223,7 +223,7 @@ public actor TSNE: Sendable {
         // 4. Initialize low-dimensional embedding Y ~ N(0, 1e-4)
         var rng: any RandomNumberGenerator
         if let s = seed {
-            rng = SeedableRandomNumberGenerator(seed: Int(s))
+            rng = SeedableRandomNumberGenerator(seed: Int(truncatingIfNeeded: s))
         } else {
             rng = SystemRandomNumberGenerator()
         }

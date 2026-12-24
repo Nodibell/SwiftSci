@@ -40,6 +40,8 @@ public final class IsolationForest: Sendable {
     
     private let trees: [IsolationTree]
     private let thresholdScore: Double
+    private let fittedSubsampleSize: Int
+    private let fittedFeatureCount: Int?
     
     /// Creates an unfitted configuration holding hyperparameters only; it contains no trees.
     ///
@@ -56,14 +58,26 @@ public final class IsolationForest: Sendable {
         self.contamination = max(0.0, min(0.5, contamination))
         self.trees = []
         self.thresholdScore = 0.5
+        self.fittedSubsampleSize = maxSamples ?? 256
+        self.fittedFeatureCount = nil
     }
     
-    private init(trees: [IsolationTree], thresholdScore: Double, nEstimators: Int, maxSamples: Int?, contamination: Double) {
+    private init(
+        trees: [IsolationTree],
+        thresholdScore: Double,
+        nEstimators: Int,
+        maxSamples: Int?,
+        contamination: Double,
+        fittedSubsampleSize: Int,
+        fittedFeatureCount: Int?
+    ) {
         self.trees = trees
         self.thresholdScore = thresholdScore
         self.nEstimators = nEstimators
         self.maxSamples = maxSamples
         self.contamination = contamination
+        self.fittedSubsampleSize = fittedSubsampleSize
+        self.fittedFeatureCount = fittedFeatureCount
     }
     
     /// Fits the Isolation Forest model on feature matrix.
@@ -76,15 +90,32 @@ public final class IsolationForest: Sendable {
     /// - Throws: `SwiftMLError` or `ClusterError` if sample count is insufficient or cluster parameters are invalid.
     /// - Returns: The computed IsolationForest result instance.
     public static func fit(data: [[Double]], nEstimators: Int = 100, maxSamples: Int? = nil, contamination: Double = 0.1, seed: UInt64 = 42) throws -> IsolationForest {
+        guard nEstimators > 0 else {
+            throw ClusterError.invalidParameter("IsolationForest nEstimators must be > 0, got \(nEstimators)")
+        }
+        if let maxS = maxSamples, maxS <= 0 {
+            throw ClusterError.invalidParameter("IsolationForest maxSamples must be > 0, got \(maxS)")
+        }
+        guard contamination.isFinite, contamination >= 0.0, contamination <= 0.5 else {
+            throw ClusterError.invalidParameter("IsolationForest contamination must be in [0, 0.5], got \(contamination)")
+        }
         guard !data.isEmpty, !data[0].isEmpty else {
             throw PreprocessingError.emptyInput
         }
         let numSamples = data.count
         let numFeatures = data[0].count
+        for row in data {
+            guard row.count == numFeatures else {
+                throw ClusterError.dimensionMismatch(expected: numFeatures, got: row.count)
+            }
+            guard row.allSatisfy(\.isFinite) else {
+                throw ClusterError.invalidParameter("IsolationForest training data must be finite")
+            }
+        }
         let subsampleSize = min(maxSamples ?? min(256, numSamples), numSamples)
         let maxDepth = Int(ceil(log2(Double(max(2, subsampleSize)))))
         
-        var rng = SeededRandom(seed: Int(seed))
+        var rng = SeededRandom(seed: Int(truncatingIfNeeded: seed))
         var builtTrees: [IsolationTree] = []
         
         for _ in 0..<nEstimators {
@@ -100,7 +131,15 @@ public final class IsolationForest: Sendable {
         let cutoffIdx = Int(Double(numSamples) * contamination)
         let threshold = sortedScores[min(cutoffIdx, numSamples - 1)]
         
-        return IsolationForest(trees: builtTrees, thresholdScore: threshold, nEstimators: nEstimators, maxSamples: maxSamples, contamination: contamination)
+        return IsolationForest(
+            trees: builtTrees,
+            thresholdScore: threshold,
+            nEstimators: nEstimators,
+            maxSamples: maxSamples,
+            contamination: contamination,
+            fittedSubsampleSize: subsampleSize,
+            fittedFeatureCount: numFeatures
+        )
     }
 
     /// Alias for fit and predict in one step.
@@ -127,8 +166,17 @@ public final class IsolationForest: Sendable {
         // and all-inlier labels. Fitted forests come from `IsolationForest.fit(data:...)` or `fitPredict(data:...)`.
         guard !trees.isEmpty else { throw SwiftMLError.modelNotFitted }
         guard !data.isEmpty else { throw PreprocessingError.emptyInput }
-        let subsampleSize = min(maxSamples ?? min(256, data.count), data.count)
-        let scores = Self.calculateScores(trees: trees, data: data, subsampleSize: subsampleSize)
+        let expectedWidth = fittedFeatureCount ?? data[0].count
+        guard expectedWidth > 0 else { throw PreprocessingError.emptyInput }
+        for row in data {
+            guard row.count == expectedWidth else {
+                throw ClusterError.dimensionMismatch(expected: expectedWidth, got: row.count)
+            }
+            guard row.allSatisfy(\.isFinite) else {
+                throw ClusterError.invalidParameter("IsolationForest prediction data must be finite")
+            }
+        }
+        let scores = Self.calculateScores(trees: trees, data: data, subsampleSize: fittedSubsampleSize)
         let labels = scores.map { $0 >= thresholdScore ? -1 : 1 }
         return AnomalyPrediction(labels: labels, scores: scores)
     }
@@ -232,6 +280,8 @@ extension IsolationForest: Persistable {
         let maxSamples: Int?
         let contamination: Double
         let thresholdScore: Double
+        let fittedSubsampleSize: Int?
+        let fittedFeatureCount: Int?
         let trees: [[FlatNode]]
     }
 
@@ -309,6 +359,8 @@ extension IsolationForest: Persistable {
             maxSamples: maxSamples,
             contamination: contamination,
             thresholdScore: thresholdScore,
+            fittedSubsampleSize: fittedSubsampleSize,
+            fittedFeatureCount: fittedFeatureCount,
             trees: trees.map { Self.serializeTree($0.root) }
         )
         try ClusterPersistence.save(state, to: url)
@@ -331,12 +383,18 @@ extension IsolationForest: Persistable {
             throw ClusterError.invalidParameter("IsolationForest persisted maxSamples must be positive.")
         }
         let restoredTrees = try state.trees.map { try Self.deserializeTree($0) }
+        let restoredSubsampleSize = state.fittedSubsampleSize ?? state.maxSamples ?? 256
+        guard restoredSubsampleSize > 0 else {
+            throw ClusterError.invalidParameter("IsolationForest persisted fittedSubsampleSize must be positive.")
+        }
         return IsolationForest(
             trees: restoredTrees,
             thresholdScore: state.thresholdScore,
             nEstimators: state.nEstimators,
             maxSamples: state.maxSamples,
-            contamination: state.contamination
+            contamination: state.contamination,
+            fittedSubsampleSize: restoredSubsampleSize,
+            fittedFeatureCount: state.fittedFeatureCount
         )
     }
 }

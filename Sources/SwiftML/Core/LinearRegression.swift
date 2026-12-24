@@ -124,6 +124,8 @@ public actor LinearRegression: RegressorEstimator {
     }
     
     /// Fits the linear regression model to the features X and target values y (Sendable interface).
+    ///
+    /// Zero-feature rows (`[[], []]`) are supported as an intercept-only model whose bias matches the target mean.
     /// - Parameters:
     ///   - features: 2D array of input feature vectors of shape `[N, P]`.
     ///   - targets: 1D array of ground-truth target values of length `N`.
@@ -164,6 +166,10 @@ public actor LinearRegression: RegressorEstimator {
 
     /// Fits compact columns without constructing nested rows. CPU refinement and fallback
     /// use the same numerical implementation as the row-array interface.
+    ///
+    /// Unlike the row-array interface (which allows 0-feature intercept-only rows `[[], []]`),
+    /// prepared batches require at least one named feature column and throw ``SwiftMLError/emptyInput``
+    /// when `columnCount == 0`.
     public func fit(features: PreparedNumericBatch, targets: [Double]) async throws {
         guard features.rowCount > 0, features.columnCount > 0 else { throw SwiftMLError.emptyInput }
         try features.requireFinite()

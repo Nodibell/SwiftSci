@@ -190,6 +190,9 @@ extension LinearRegression: Persistable {
     public static func load(from url: URL, device: ExecutionDevice = .auto) throws -> LinearRegression {
         let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(LinearRegressionModelState.self, from: data)
+        guard !state.weights.isEmpty, state.weights.allSatisfy(\.isFinite), state.bias.isFinite else {
+            throw SwiftMLError.invalidParameter("Loaded LinearRegression state must have non-empty finite weights and a finite bias")
+        }
         return LinearRegression(weights: state.weights, bias: state.bias, device: device)
     }
 
@@ -225,6 +228,9 @@ extension LogisticRegression: Persistable {
     public static func load(from url: URL, device: ExecutionDevice = .auto) throws -> LogisticRegression {
         let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(LogisticRegressionModelState.self, from: data)
+        guard !state.weights.isEmpty, state.weights.allSatisfy(\.isFinite), state.bias.isFinite else {
+            throw SwiftMLError.invalidParameter("Loaded LogisticRegression state must have non-empty finite weights and a finite bias")
+        }
         return LogisticRegression(weights: state.weights, bias: state.bias, device: device)
     }
 

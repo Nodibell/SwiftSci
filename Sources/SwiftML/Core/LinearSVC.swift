@@ -75,11 +75,17 @@ public actor LinearSVC: ClassifierEstimator {
         learningRate lr: Float = 0.1,
         epochs: Int = 800
     ) async throws {
+        guard lr.isFinite && lr > 0 else {
+            throw SwiftMLError.invalidParameter("LinearSVC learningRate must be finite and > 0, got \(lr)")
+        }
         guard !features.isEmpty else {
             throw SwiftMLError.emptyInput
         }
         guard features.count == targets.count else {
             throw SwiftMLError.invalidInput("Features count (\(features.count)) != targets count (\(targets.count))")
+        }
+        guard targets.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("LinearSVC targets must be finite")
         }
         let classCount = Set(targets).count
         guard classCount <= 2 else {
@@ -96,7 +102,11 @@ public actor LinearSVC: ClassifierEstimator {
             guard row.count == numFeatures else {
                 throw SwiftMLError.dimensionMismatch(expected: numFeatures, got: row.count)
             }
+            guard row.allSatisfy(\.isFinite) else {
+                throw SwiftMLError.invalidInput("LinearSVC features must be finite")
+            }
         }
+        try Task.checkCancellation()
         
         let router = HardwareRouter.shared
         let deviceToUse = await router.resolveDevice(
@@ -155,6 +165,7 @@ public actor LinearSVC: ClassifierEstimator {
         let gradFn = valueAndGrad(lossFn, argumentNumbers: [0, 1])
         
         for _ in 0..<max(0, epochs) {
+            try Task.checkCancellation()
             let (_, grads) = gradFn([w, b])
             w = w - lr * grads[0]
             b = b - lr * grads[1]
@@ -231,9 +242,10 @@ public actor LinearSVC: ClassifierEstimator {
         let curvature = 2 * Self.largestGramEigenvalue(flatX, rows: numSamples, columns: numFeatures) + reg
         let baseLr = lr * curvature >= 2 ? 1 / curvature : lr
 
-        flatX.withUnsafeBufferPointer { xBuf in
+        try flatX.withUnsafeBufferPointer { xBuf in
             let xPtr = xBuf.baseAddress!
             for epoch in 0..<max(0, epochs) {
+                try Task.checkCancellation()
                 let currentLr = baseLr / (1.0 + 0.001 * Double(epoch + 1))
                 var gradW = [Double](repeating: 0.0, count: numFeatures)
                 var gradB = 0.0

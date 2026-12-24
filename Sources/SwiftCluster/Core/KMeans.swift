@@ -109,6 +109,9 @@ public actor KMeans {
         guard maxIterations > 0 else {
             throw ClusterError.invalidParameter("maxIterations must be greater than 0.")
         }
+        guard tolerance.isFinite, tolerance >= 0, Float(tolerance).isFinite else {
+            throw ClusterError.invalidParameter("tolerance must be finite, non-negative, and representable as Float.")
+        }
         self.nClusters = nClusters
         self.maxIterations = maxIterations
         self.tolerance = Float(tolerance)
@@ -169,7 +172,18 @@ public actor KMeans {
             try fitCPU(features: features)
             self.centroids = nil
         case .gpu, .ane, .auto:
-            let X = MLXArray(features.flatMap { $0.map { Float($0) } })
+            var flatFloats = [Float]()
+            flatFloats.reserveCapacity(numSamples * numFeatures)
+            for row in features {
+                for v in row {
+                    let fv = Float(v)
+                    guard fv.isFinite else {
+                        throw ClusterError.invalidParameter("K-Means GPU input exceeds Float32 finite range.")
+                    }
+                    flatFloats.append(fv)
+                }
+            }
+            let X = MLXArray(flatFloats)
                 .reshaped([numSamples, numFeatures])
             let initCents = kmeansPlusPlusInitCPU(features: features, nClusters: nClusters, seed: seed)
             let initCentsArray = MLXArray(initCents.flatMap { $0.map { Float($0) } })

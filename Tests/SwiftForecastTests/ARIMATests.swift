@@ -165,7 +165,7 @@ extension ARIMATests {
         }
     }
 
-    @Test("ARIMA rejects non-invertible MA fits, resets state on failed refit, and rejects non-finite forecast overflow")
+    @Test("ARIMA rejects non-invertible MA fits, preserves prior fit on failed refit, and rejects non-finite forecast overflow")
     func testARIMANumericalSafetyAndMAInvertibility() async throws {
         // Alternating exponentially weighted sequence induces |theta_1| >= 1 under Hannan-Rissanen MA(1)
         let nonInvertibleSeries = (0..<40).map { t in
@@ -183,7 +183,7 @@ extension ARIMATests {
             _ = try await maModel.aic()
         }
 
-        // Valid fit followed by failed refit must leave isFitted == false
+        // Valid fit followed by failed refit must preserve prior fitted state and forecasts (FC-08)
         var rng = SimpleRNG(seed: 42)
         let innovations = (0..<80).map { _ in rng.nextGaussian() }
         let validInvertible = (0..<80).map { t -> Double in
@@ -191,10 +191,13 @@ extension ARIMATests {
         }
         try await maModel.fit(series: validInvertible)
         #expect(await maModel.isFitted)
+        let beforeForecast = try await maModel.forecast(horizon: 3).forecast.predictions
         await #expect(throws: ForecastError.self) {
             try await maModel.fit(series: nonInvertibleSeries)
         }
-        #expect(await !maModel.isFitted)
+        #expect(await maModel.isFitted)
+        let afterForecast = try await maModel.forecast(horizon: 3).forecast.predictions
+        #expect(afterForecast == beforeForecast)
 
         // Explosive extrapolation that overflows Double throws ForecastError instead of returning Infinity
         let expSeries = (0..<20).map { pow(2.0, Double($0)) }

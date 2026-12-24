@@ -27,6 +27,13 @@ public struct SeedableRandomNumberGenerator: RandomNumberGenerator {
 }
 
 /// Splits features and targets into training and testing subsets, optionally preserving class proportions.
+///
+/// Edge-case semantics:
+/// - **Single-row dataset (`features.count == 1`)**: splitting is all-or-nothing — the sole row is placed in
+///   `test` when `testSize >= 0.5`, otherwise in `train`.
+/// - **Single-sample stratified classes**: when `stratify` contains a class with only one observation, that
+///   observation is routed to `test` when `testSize >= 0.5`, otherwise to `train`. For datasets with at least
+///   two total rows, a final balance check guarantees both `train` and `test` contain at least one sample.
 /// - Parameters:
 ///   - features: 2D array of input feature vectors of shape `[N, P]`.
 ///   - targets: 1D array of ground-truth target values of length `N`.
@@ -171,6 +178,13 @@ public func trainTestSplit(
 
 extension DataFrame {
     /// Splits the DataFrame rows into training and testing DataFrames, optionally stratified by a column.
+    ///
+    /// Edge-case semantics:
+    /// - **Single-row DataFrame (`rowCount == 1`)**: splitting is all-or-nothing — the sole row is placed in
+    ///   `test` when `testSize >= 0.5`, otherwise in `train`.
+    /// - **Single-sample stratified classes**: when `stratifyColumn` contains a class with only one row, that
+    ///   row is routed to `test` when `testSize >= 0.5`, otherwise to `train`. For DataFrames with at least
+    ///   two total rows, a final balance check guarantees both `train` and `test` contain at least one row.
     /// - Parameters:
     ///   - testSize: Proportion or absolute count of dataset allocated to test split.
     ///   - stratifyColumn: Optional column name to preserve class distribution across train and test splits.
@@ -217,8 +231,8 @@ extension DataFrame {
                 classIndices[key, default: []].append(i)
             }
             
-            for (_, indices) in classIndices {
-                var clsIdxs = indices
+            for key in classIndices.keys.sorted() {
+                var clsIdxs = classIndices[key] ?? []
                 if shuffle {
                     if rng != nil {
                         clsIdxs.shuffle(using: &rng!)

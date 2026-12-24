@@ -8,7 +8,11 @@ struct ForecastAuditWave2Tests {
     @Test("FC-1 & FC-5: ARIMA short series avoid spurious singularMatrix and aic() matches forecast.aic")
     func testFC1AndFC5ARIMA() async throws {
         for n in [7, 8, 9, 10] {
-            let series = (0..<n).map { i in sin(Double(i) * 0.7) * 5.0 + Double(i) * 0.4 + 10.0 }
+            let series: [Double] = (0..<n).map { i in
+                let x = Double(i)
+                let wave = sin(x * 0.7) * 5.0
+                return wave + x * 0.4 + 10.0
+            }
             let model = try ARIMAModel(p: 1, d: 0, q: 1)
             do {
                 try await model.fit(series: series)

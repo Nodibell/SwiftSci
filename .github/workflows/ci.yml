@@ -163,8 +163,8 @@ jobs:
       - name: Run CPU-only unit tests
         run: |
           set -euo pipefail
-          mkdir -p .build/debug/codecov
-          rm -f .build/debug/codecov/part-*.profdata .build/debug/codecov/default.profdata
+          mkdir -p .build/debug/codecov/parts
+          rm -rf .build/debug/codecov/parts/* .build/debug/codecov/*.profraw .build/debug/codecov/default.profdata
           for target in \
             SwiftSafeTensorsTests \
             SwiftDataFrameTests \
@@ -196,16 +196,31 @@ jobs:
             if [ "$target" = "SwiftMLTests" ]; then
               EXTRA="--no-parallel"
             fi
+            rm -f .build/debug/codecov/*.profraw .build/debug/codecov/default.profdata
             perl -e 'alarm 300; exec @ARGV' swift test --skip-build --enable-code-coverage --disable-default-traits $EXTRA --filter "$target"
-            cp .build/debug/codecov/default.profdata ".build/debug/codecov/part-${target}.profdata"
+            if [ -f .build/debug/codecov/default.profdata ]; then
+              cp .build/debug/codecov/default.profdata ".build/debug/codecov/parts/${target}.profdata"
+            fi
+            for f in .build/debug/codecov/*.profraw; do
+              [ -e "$f" ] && cp "$f" ".build/debug/codecov/parts/${target}-$(basename "$f")"
+            done
           done
-          xcrun llvm-profdata merge -sparse .build/debug/codecov/part-*.profdata -o .build/debug/codecov/default.profdata
+          echo "=== Merging coverage profiles ==="
+          ls -lh .build/debug/codecov/parts/ | head -n 40
+          xcrun llvm-profdata merge -sparse .build/debug/codecov/parts/* -o .build/debug/codecov/default.profdata
+          ls -lh .build/debug/codecov/default.profdata
 
       - name: Export CPU-only coverage
         run: |
           BUILD_DIR=$(swift build --show-bin-path -c debug --disable-default-traits)
-          python3 scripts/export_coverage.py \
-            "$BUILD_DIR" ".build/debug/codecov/default.profdata" > coverage-cpu.lcov
+          echo "BUILD_DIR=$BUILD_DIR"
+          if ! python3 scripts/export_coverage.py \
+            "$BUILD_DIR" ".build/debug/codecov/default.profdata" > coverage-cpu.lcov; then
+            echo "=== Diagnostic: profdata summary ==="
+            xcrun llvm-profdata show .build/debug/codecov/default.profdata | head -n 20 || true
+            ls -lh "$BUILD_DIR"/*.xctest || true
+            exit 1
+          fi
           echo "=== Covered modules in coverage-cpu.lcov ==="
           grep '^SF:' coverage-cpu.lcov | sed -E 's|.*Sources/([^/]+)/.*|\1|' | sort -u
 

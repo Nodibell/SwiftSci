@@ -110,10 +110,10 @@ public enum PipelineCrossValidation {
         progress: (@Sendable (CrossValidationProgress) -> Void)? = nil
     ) async throws -> [CandidateReport] {
         let labels = try data.targets.map { value -> Int in
-            guard value.isFinite, value == value.rounded() else {
-                throw SwiftMLError.invalidParameter("Classification targets must be integer-valued, got \(value)")
+            guard value.isFinite, let intValue = Int(exactly: value) else {
+                throw SwiftMLError.invalidParameter("Classification targets must be integer-valued and fit in Int, got \(value)")
             }
-            return Int(value)
+            return intValue
         }
         let assignment = try FoldAssignment.stratified(labels: labels, folds: folds, seed: seed)
         try validate(candidates.map(\.name))
@@ -127,7 +127,12 @@ public enum PipelineCrossValidation {
                 let model = try candidate.make()
                 try await model.fit(train)
                 let predicted = try await model.predict(features: test.features)
-                let truth = test.targets.map { Int($0) }
+                let truth = try test.targets.map { value -> Int in
+                    guard value.isFinite, let intValue = Int(exactly: value) else {
+                        throw SwiftMLError.invalidParameter("Classification targets must be integer-valued and fit in Int, got \(value)")
+                    }
+                    return intValue
+                }
                 scores.append(score(scoring, truth: truth, predicted: predicted))
                 completed += 1
                 progress?(CrossValidationProgress(candidate: candidate.name, completed: completed,

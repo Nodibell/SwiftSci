@@ -621,9 +621,8 @@ public actor RandomForestRegressor: RegressorEstimator {
             guard maxS > 0 else { throw SwiftMLError.invalidParameter("maxSamples must be > 0, got \(maxS)") }
         }
 
-        numFeatures = featureWidth
         let maxDepth = self.maxDepth
-        let maxFeatures = self.maxFeatures ?? max(1, Int(sqrt(Double(numFeatures))))
+        let maxFeatures = self.maxFeatures ?? max(1, Int(sqrt(Double(featureWidth))))
         let maxSamples = self.maxSamples ?? (features.count > 10_000 ? 10_000 : features.count)
         let minSamplesSplit = self.minSamplesSplit
         let nEstimators = self.nEstimators
@@ -663,6 +662,8 @@ public actor RandomForestRegressor: RegressorEstimator {
             return indexedTrees.map { $0.1 }
         }
 
+        // Commit all fitted state atomically only after training completes successfully.
+        self.numFeatures = featureWidth
         self.trees = trainedTrees
     }
 

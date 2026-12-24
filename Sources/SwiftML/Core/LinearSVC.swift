@@ -115,24 +115,35 @@ public actor LinearSVC: ClassifierEstimator {
             featureCount: numFeatures,
             requestedDevice: requestedDevice
         )
-        self.resolvedDevice = deviceToUse
+        var effectiveDevice = deviceToUse
         
         #if canImport(MLX)
-        if deviceToUse == .gpu {
-            let flatX = features.flatMap { $0.map { Float($0) } }
+        // Float32 cannot represent features above ~3.4e38: such inputs train on the CPU in Double precision (R5-ML-9).
+        let fitsFloat32 = features.allSatisfy { row in row.allSatisfy { abs($0) <= Double(Float.greatestFiniteMagnitude) } }
+        if deviceToUse == .gpu && fitsFloat32 {
+            let flatDouble = features.flatMap { $0 }
+            let reg = 1.0 / (C * Double(features.count))
+            // Same curvature-bounded step as the CPU path so unscaled features do not diverge on the GPU either.
+            let curvature = 2 * Self.largestGramEigenvalue(flatDouble, rows: features.count, columns: numFeatures) + reg
+            let baseLr = Double(lr) * curvature >= 2 ? 1 / curvature : Double(lr)
+            let flatX = flatDouble.map { Float($0) }
             let X = MLXArray(flatX).reshaped([features.count, numFeatures])
             
             // Map 0/1 targets to -1/+1 for SVM Hinge loss
             let svmTargets = targets.map { $0 > 0.5 ? Float(1.0) : Float(-1.0) }
             let y = MLXArray(svmTargets).reshaped([targets.count, 1])
             
-            try fitGPU(X: X, y: y, learningRate: lr, epochs: epochs)
+            try fitGPU(X: X, y: y, learningRate: Float(baseLr), epochs: epochs)
         } else {
+            effectiveDevice = .cpu
             try fitCPU(features: features, targets: targets, learningRate: Double(lr), epochs: epochs)
         }
         #else
+        effectiveDevice = .cpu
         try fitCPU(features: features, targets: targets, learningRate: Double(lr), epochs: epochs)
         #endif
+        // Commit the resolved device only after training succeeded (R5-ML-5).
+        self.resolvedDevice = effectiveDevice
     }
     
     // MARK: - GPU Backend (MLX Metal)
@@ -164,11 +175,14 @@ public actor LinearSVC: ClassifierEstimator {
         
         let gradFn = valueAndGrad(lossFn, argumentNumbers: [0, 1])
         
-        for _ in 0..<max(0, epochs) {
+        for epoch in 0..<max(0, epochs) {
             try Task.checkCancellation()
+            let currentLr = lr / (1 + 0.001 * Float(epoch + 1))
             let (_, grads) = gradFn([w, b])
-            w = w - lr * grads[0]
-            b = b - lr * grads[1]
+            w = w - currentLr * grads[0]
+            b = b - currentLr * grads[1]
+            // Evaluate periodically so the lazy graph does not grow across all epochs.
+            if epoch % 50 == 49 { eval(w, b) }
         }
         
         eval(w, b)

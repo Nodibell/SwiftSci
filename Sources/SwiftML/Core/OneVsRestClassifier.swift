@@ -24,7 +24,7 @@ public actor OneVsRestClassifier: ClassifierEstimator {
     /// - Throws: `SwiftMLError.invalidInput` if the classes or weights are inconsistent.
     public init(modelState state: OneVsRestModelState) throws {
         guard state.numClasses >= 1, state.numFeatures > 0, state.classes.count == state.numClasses,
-              state.estimators.count == state.numClasses, state.classes.allSatisfy(\.isFinite),
+              state.estimators.count == state.numClasses, state.classes.allSatisfy(isIntRepresentableLabel),
               Set(state.classes).count == state.classes.count else {
             throw SwiftMLError.invalidInput("One-vs-rest state needs numClasses unique classes and estimators")
         }
@@ -103,6 +103,7 @@ public actor OneVsRestClassifier: ClassifierEstimator {
         guard targets.allSatisfy(\.isFinite) else {
             throw SwiftMLError.invalidParameter("Training targets must be finite")
         }
+        try requireIntRepresentableLabels(targets, context: "OneVsRestClassifier")
 
         let uniqueClasses = Array(Set(targets)).sorted()
         let resolvedClasses: [Double]

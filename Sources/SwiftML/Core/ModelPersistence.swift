@@ -259,13 +259,15 @@ extension DecisionTreeClassifier: Persistable {
         let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(DecisionTreeModelState.self, from: data)
         let crit: SplitCriterion = state.criterion == "entropy" ? .entropy : .gini
+        let resolvedClasses = try validatedPersistedClasses(classes: state.classes, numClasses: nil, context: "DecisionTreeClassifier")
+        try validateFlatTree(state.nodes, numFeatures: state.numFeatures, integerLeaves: true, context: "DecisionTreeClassifier")
         return DecisionTreeClassifier(
             maxDepth: state.maxDepth,
             minSamplesSplit: state.minSamplesSplit,
             criterion: crit,
             nodes: state.nodes,
             numFeatures: state.numFeatures,
-            classes: state.classes ?? []
+            classes: resolvedClasses
         )
     }
 }
@@ -285,6 +287,7 @@ extension DecisionTreeRegressor: Persistable {
     public static func load(from url: URL) throws -> DecisionTreeRegressor {
         let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(DecisionTreeModelState.self, from: data)
+        try validateFlatTree(state.nodes, numFeatures: state.numFeatures, context: "DecisionTreeRegressor")
         return DecisionTreeRegressor(
             maxDepth: state.maxDepth,
             minSamplesSplit: state.minSamplesSplit,
@@ -310,7 +313,9 @@ extension RandomForestClassifier: Persistable {
         let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(RandomForestModelState.self, from: data)
         let crit: SplitCriterion = state.criterion == "entropy" ? .entropy : .gini
-        let resolvedClasses = state.classes ?? (state.numClasses != nil ? (0..<state.numClasses!).map { Double($0) } : [])
+        let resolvedClasses = try validatedPersistedClasses(
+            classes: state.classes, numClasses: state.numClasses, context: "RandomForestClassifier")
+        try validateFlatForest(state.trees, numFeatures: state.numFeatures, integerLeaves: true, context: "RandomForestClassifier")
         return RandomForestClassifier(
             nEstimators: state.nEstimators,
             maxDepth: state.maxDepth,
@@ -342,6 +347,7 @@ extension RandomForestRegressor: Persistable {
     public static func load(from url: URL) throws -> RandomForestRegressor {
         let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(RandomForestModelState.self, from: data)
+        try validateFlatForest(state.trees, numFeatures: state.numFeatures, context: "RandomForestRegressor")
         return RandomForestRegressor(
             nEstimators: state.nEstimators,
             maxDepth: state.maxDepth,
@@ -373,6 +379,7 @@ extension GradientBoostedTreesRegressor: Persistable {
     public static func load(from url: URL) throws -> GradientBoostedTreesRegressor {
         let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(GradientBoostedTreesModelState.self, from: data)
+        try validateFlatForest(state.trees, numFeatures: state.numFeatures, context: "GradientBoostedTreesRegressor")
         return try GradientBoostedTreesRegressor(
             nEstimators: state.nEstimators,
             learningRate: state.learningRate,

@@ -163,8 +163,9 @@ jobs:
       - name: Run CPU-only unit tests
         run: |
           set -euo pipefail
-          mkdir -p .build/debug/codecov/parts
-          rm -rf .build/debug/codecov/parts/* .build/debug/codecov/*.profraw .build/debug/codecov/default.profdata
+          COV_PARTS="/tmp/swiftsci-codecov-parts"
+          rm -rf "$COV_PARTS" && mkdir -p "$COV_PARTS"
+          rm -f .build/debug/codecov/*.profraw .build/debug/codecov/default.profdata
           for target in \
             SwiftSafeTensorsTests \
             SwiftDataFrameTests \
@@ -196,18 +197,15 @@ jobs:
             if [ "$target" = "SwiftMLTests" ]; then
               EXTRA="--no-parallel"
             fi
-            rm -f .build/debug/codecov/*.profraw .build/debug/codecov/default.profdata
             perl -e 'alarm 300; exec @ARGV' swift test --skip-build --enable-code-coverage --disable-default-traits $EXTRA --filter "$target"
             if [ -f .build/debug/codecov/default.profdata ]; then
-              cp .build/debug/codecov/default.profdata ".build/debug/codecov/parts/${target}.profdata"
+              cp .build/debug/codecov/default.profdata "$COV_PARTS/${target}.profdata"
             fi
-            for f in .build/debug/codecov/*.profraw; do
-              [ -e "$f" ] && cp "$f" ".build/debug/codecov/parts/${target}-$(basename "$f")"
-            done
           done
           echo "=== Merging coverage profiles ==="
-          ls -lh .build/debug/codecov/parts/ | head -n 40
-          xcrun llvm-profdata merge -sparse .build/debug/codecov/parts/* -o .build/debug/codecov/default.profdata
+          mkdir -p .build/debug/codecov
+          ls -lh "$COV_PARTS/"
+          xcrun llvm-profdata merge -sparse "$COV_PARTS"/*.profdata -o .build/debug/codecov/default.profdata
           ls -lh .build/debug/codecov/default.profdata
 
       - name: Export CPU-only coverage

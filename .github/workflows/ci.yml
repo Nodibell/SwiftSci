@@ -161,7 +161,43 @@ jobs:
         run: swift build --build-tests --enable-code-coverage --disable-default-traits
 
       - name: Run CPU-only unit tests
-        run: swift test --skip-build --enable-code-coverage --disable-default-traits
+        run: |
+          set -euo pipefail
+          mkdir -p .build/debug/codecov
+          rm -f .build/debug/codecov/*.profraw .build/debug/codecov/default.profdata
+          for target in \
+            SwiftSafeTensorsTests \
+            SwiftDataFrameTests \
+            SwiftStatsTests \
+            SwiftPreprocessingTests \
+            SwiftMLTests \
+            SwiftClusterTests \
+            SwiftNLPTests \
+            SwiftOptimizeTests \
+            SwiftForecastTests \
+            SwiftLLMTests \
+            SwiftExplainTests \
+            SwiftVisualizationTests \
+            SwiftVisionTests.LetterboxAndNMSTests \
+            SwiftVisionTests.YOLOXAugmentationTests \
+            SwiftVisionTests.DetectorFilteringTests \
+            SwiftVisionTests.YOLODatasetSamplingTests \
+            SwiftDatabaseTests \
+            SwiftAgentTests \
+            SwiftWorkflowTests \
+            SwiftSciBenchmarkSupportTests; do
+            # Apple Vision XPC suites (TrainedVisionClassifier3140Tests, VisionImageClassifierTests,
+            # VisionDatasets3140Tests) hang on headless macOS VMs without GPU/ANE and run on the local
+            # Apple Silicon release gate instead.
+            echo "=== Running $target ==="
+            EXTRA=""
+            if [ "$target" = "SwiftMLTests" ]; then
+              EXTRA="--no-parallel"
+            fi
+            LLVM_PROFILE_FILE=".build/debug/codecov/${target}-%p.profraw" \
+              perl -e 'alarm 300; exec @ARGV' swift test --skip-build --enable-code-coverage --disable-default-traits $EXTRA --filter "$target"
+          done
+          xcrun llvm-profdata merge -sparse .build/debug/codecov/*.profraw -o .build/debug/codecov/default.profdata
 
       - name: Export CPU-only coverage
         run: |

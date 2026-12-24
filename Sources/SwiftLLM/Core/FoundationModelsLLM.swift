@@ -336,11 +336,19 @@ public final class FoundationModelsLLM: ContextWindowReportingLLMModel, Sendable
             samplingMode = nil
         }
 
+        #if compiler(>=6.4)
         return FoundationModels.GenerationOptions(
             samplingMode: samplingMode,
             temperature: validTemperature,
             maximumResponseTokens: options.maxTokens
         )
+        #else
+        return FoundationModels.GenerationOptions(
+            sampling: samplingMode,
+            temperature: validTemperature,
+            maximumResponseTokens: options.maxTokens
+        )
+        #endif
     }
 
     private static func availability(for model: SystemLanguageModel) -> Availability {

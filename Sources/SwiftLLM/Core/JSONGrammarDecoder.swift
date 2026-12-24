@@ -37,16 +37,29 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
         case array
     }
 
+    private enum EscapeState: Sendable, Equatable {
+        case none
+        case backslash
+        case unicode(remainingHex: Int)
+    }
+
     private enum LexicalPhase: Sendable, Equatable {
         case expectRootOpen
         case expectKeyOrClose
         case expectKey
-        case inKey(current: String, escaped: Bool)
+        case inKey(current: String, escape: EscapeState)
         case expectColon
         case expectValue
         case expectValueOrArrayClose
-        case inStringValue(escaped: Bool)
-        case inNumberValue(afterMinus: Bool, hasDot: Bool, hasExp: Bool, afterExp: Bool)
+        case inStringValue(escape: EscapeState)
+        case inNumberValue(
+            afterMinus: Bool,
+            leadingZero: Bool,
+            hasDot: Bool,
+            afterDot: Bool,
+            hasExp: Bool,
+            afterExp: Bool
+        )
         case inLiteral(expected: String, matchedCount: Int)
         case expectCommaOrClose
         case completed
@@ -98,9 +111,22 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
             return true
         }
 
+        private static func isHexDigit(_ char: Character) -> Bool {
+            (char >= "0" && char <= "9") || (char >= "a" && char <= "f") || (char >= "A" && char <= "F")
+        }
+
+        private static func isSimpleEscape(_ char: Character) -> Bool {
+            switch char {
+            case "\"", "\\", "/", "b", "f", "n", "r", "t":
+                return true
+            default:
+                return false
+            }
+        }
+
         private mutating func startValue(_ char: Character) -> Bool {
             if char == "\"" {
-                phase = .inStringValue(escaped: false)
+                phase = .inStringValue(escape: .none)
                 return true
             }
             if char == "{" {
@@ -114,11 +140,15 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
                 return true
             }
             if char == "-" {
-                phase = .inNumberValue(afterMinus: true, hasDot: false, hasExp: false, afterExp: false)
+                phase = .inNumberValue(afterMinus: true, leadingZero: false, hasDot: false, afterDot: false, hasExp: false, afterExp: false)
                 return true
             }
-            if char >= "0" && char <= "9" {
-                phase = .inNumberValue(afterMinus: false, hasDot: false, hasExp: false, afterExp: false)
+            if char == "0" {
+                phase = .inNumberValue(afterMinus: false, leadingZero: true, hasDot: false, afterDot: false, hasExp: false, afterExp: false)
+                return true
+            }
+            if char >= "1" && char <= "9" {
+                phase = .inNumberValue(afterMinus: false, leadingZero: false, hasDot: false, afterDot: false, hasExp: false, afterExp: false)
                 return true
             }
             if char == "t" {
@@ -150,7 +180,7 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
             case .expectKeyOrClose:
                 if Self.isJSONWhitespace(char) { return true }
                 if char == "\"" {
-                    phase = .inKey(current: "", escaped: false)
+                    phase = .inKey(current: "", escape: .none)
                     return true
                 }
                 if char == "}" {
@@ -161,27 +191,39 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
             case .expectKey:
                 if Self.isJSONWhitespace(char) { return true }
                 if char == "\"" {
-                    phase = .inKey(current: "", escaped: false)
+                    phase = .inKey(current: "", escape: .none)
                     return true
                 }
                 return false
 
-            case .inKey(let current, let escaped):
+            case .inKey(let current, let escape):
                 guard Self.isValidStringChar(char) else { return false }
-                if escaped {
-                    phase = .inKey(current: current + String(char), escaped: false)
+                switch escape {
+                case .backslash:
+                    if char == "u" {
+                        phase = .inKey(current: current + "u", escape: .unicode(remainingHex: 4))
+                        return true
+                    }
+                    guard Self.isSimpleEscape(char) else { return false }
+                    phase = .inKey(current: current + String(char), escape: .none)
+                    return true
+                case .unicode(let remaining):
+                    guard Self.isHexDigit(char) else { return false }
+                    let next = remaining - 1
+                    phase = .inKey(current: current + String(char), escape: next == 0 ? .none : .unicode(remainingHex: next))
+                    return true
+                case .none:
+                    if char == "\\" {
+                        phase = .inKey(current: current + "\\", escape: .backslash)
+                        return true
+                    }
+                    if char == "\"" {
+                        phase = .expectColon
+                        return true
+                    }
+                    phase = .inKey(current: current + String(char), escape: .none)
                     return true
                 }
-                if char == "\\" {
-                    phase = .inKey(current: current + "\\", escaped: true)
-                    return true
-                }
-                if char == "\"" {
-                    phase = .expectColon
-                    return true
-                }
-                phase = .inKey(current: current + String(char), escaped: false)
-                return true
 
             case .expectColon:
                 if Self.isJSONWhitespace(char) { return true }
@@ -202,41 +244,75 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
                 }
                 return startValue(char)
 
-            case .inStringValue(let escaped):
+            case .inStringValue(let escape):
                 guard Self.isValidStringChar(char) else { return false }
-                if escaped {
-                    phase = .inStringValue(escaped: false)
+                switch escape {
+                case .backslash:
+                    if char == "u" {
+                        phase = .inStringValue(escape: .unicode(remainingHex: 4))
+                        return true
+                    }
+                    guard Self.isSimpleEscape(char) else { return false }
+                    phase = .inStringValue(escape: .none)
+                    return true
+                case .unicode(let remaining):
+                    guard Self.isHexDigit(char) else { return false }
+                    let next = remaining - 1
+                    phase = .inStringValue(escape: next == 0 ? .none : .unicode(remainingHex: next))
+                    return true
+                case .none:
+                    if char == "\\" {
+                        phase = .inStringValue(escape: .backslash)
+                        return true
+                    }
+                    if char == "\"" {
+                        phase = stack.isEmpty ? .completed : .expectCommaOrClose
+                        return true
+                    }
                     return true
                 }
-                if char == "\\" {
-                    phase = .inStringValue(escaped: true)
-                    return true
-                }
-                if char == "\"" {
-                    phase = stack.isEmpty ? .completed : .expectCommaOrClose
-                    return true
-                }
-                return true
 
-            case .inNumberValue(let afterMinus, let hasDot, let hasExp, let afterExp):
+            case .inNumberValue(let afterMinus, let leadingZero, let hasDot, let afterDot, let hasExp, let afterExp):
                 if char >= "0" && char <= "9" {
-                    phase = .inNumberValue(afterMinus: false, hasDot: hasDot, hasExp: hasExp, afterExp: false)
+                    // Reject leading zeros before another integer digit (e.g. "01", "-01").
+                    if leadingZero && !hasDot && !hasExp {
+                        return false
+                    }
+                    if afterMinus && !hasExp {
+                        phase = .inNumberValue(
+                            afterMinus: false,
+                            leadingZero: char == "0",
+                            hasDot: hasDot,
+                            afterDot: afterDot,
+                            hasExp: hasExp,
+                            afterExp: false
+                        )
+                        return true
+                    }
+                    phase = .inNumberValue(
+                        afterMinus: false,
+                        leadingZero: false,
+                        hasDot: hasDot,
+                        afterDot: false,
+                        hasExp: hasExp,
+                        afterExp: false
+                    )
                     return true
                 }
                 if char == "." && !afterMinus && !hasDot && !hasExp {
-                    phase = .inNumberValue(afterMinus: false, hasDot: true, hasExp: false, afterExp: false)
+                    phase = .inNumberValue(afterMinus: false, leadingZero: false, hasDot: true, afterDot: true, hasExp: false, afterExp: false)
                     return true
                 }
-                if (char == "e" || char == "E") && !afterMinus && !hasExp {
-                    phase = .inNumberValue(afterMinus: false, hasDot: hasDot, hasExp: true, afterExp: true)
+                if (char == "e" || char == "E") && !afterMinus && !afterDot && !hasExp {
+                    phase = .inNumberValue(afterMinus: false, leadingZero: false, hasDot: hasDot, afterDot: false, hasExp: true, afterExp: true)
                     return true
                 }
                 if (char == "+" || char == "-") && afterExp {
-                    phase = .inNumberValue(afterMinus: true, hasDot: hasDot, hasExp: true, afterExp: false)
+                    phase = .inNumberValue(afterMinus: true, leadingZero: false, hasDot: hasDot, afterDot: false, hasExp: true, afterExp: false)
                     return true
                 }
-                // Terminating a number requires at least one digit after minus/exponent.
-                guard !afterMinus && !afterExp else { return false }
+                // Terminating a number requires at least one digit after minus, decimal point, or exponent.
+                guard !afterMinus && !afterDot && !afterExp else { return false }
                 if Self.isJSONWhitespace(char) {
                     phase = stack.isEmpty ? .completed : .expectCommaOrClose
                     return true

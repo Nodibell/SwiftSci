@@ -108,7 +108,11 @@ struct FoundationModelsLLMTests {
         let mappedGreedy = FoundationModelsLLM.makeGenerationOptions(from: greedyOpts)
         #expect(mappedGreedy.temperature == 0.0)
         #expect(mappedGreedy.maximumResponseTokens == 42)
+        #if compiler(>=6.4)
         #expect(mappedGreedy.samplingMode == .greedy)
+        #else
+        #expect(mappedGreedy.sampling == .greedy)
+        #endif
 
         let topKOpts = LLMOptions(
             sampling: SamplingConfiguration(temperature: 0.5, topK: 25, topP: 0.9, seed: 7),
@@ -116,7 +120,11 @@ struct FoundationModelsLLMTests {
         )
         let mappedTopK = FoundationModelsLLM.makeGenerationOptions(from: topKOpts)
         #expect(mappedTopK.maximumResponseTokens == 128)
+        #if compiler(>=6.4)
         #expect(mappedTopK.samplingMode == .random(top: 25, seed: 7))
+        #else
+        #expect(mappedTopK.sampling == .random(top: 25, seed: 7))
+        #endif
 
         let topPOpts = LLMOptions(
             sampling: SamplingConfiguration(temperature: 0.8, topK: 0, topP: 0.85, seed: 11),
@@ -124,7 +132,11 @@ struct FoundationModelsLLMTests {
         )
         let mappedTopP = FoundationModelsLLM.makeGenerationOptions(from: topPOpts)
         #expect(mappedTopP.maximumResponseTokens == 64)
+        #if compiler(>=6.4)
         #expect(mappedTopP.samplingMode == .random(probabilityThreshold: Double(Float(0.85)), seed: 11))
+        #else
+        #expect(mappedTopP.sampling == .random(probabilityThreshold: Double(Float(0.85)), seed: 11))
+        #endif
     }
 
     @Test("Invalid maxTokens and pre-cancelled requests fail cleanly before inference")

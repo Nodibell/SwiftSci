@@ -97,7 +97,8 @@ public actor SlidingWindowMemory: AgentMemory {
 
 /// A long-term semantic memory store backed by a Hierarchical Navigable Small World (`HNSWIndex`) graph.
 public actor SemanticVectorMemory: AgentMemory {
-    private let index: HNSWIndex
+    private let metric: VectorMetric
+    private var index: HNSWIndex
     private var records: [String: AgentMemoryRecord] = [:]
     private let embedder: @Sendable (String) async throws -> [Double]
 
@@ -110,6 +111,7 @@ public actor SemanticVectorMemory: AgentMemory {
         metric: VectorMetric = .cosineSimilarity,
         embedder: @escaping @Sendable (String) async throws -> [Double]
     ) {
+        self.metric = metric
         // These constants satisfy every HNSWIndex parameter check, so the initializer cannot throw here.
         self.index = try! HNSWIndex(metric: metric, M: 16, efConstruction: 200, efSearch: 50)
         self.embedder = embedder
@@ -117,12 +119,12 @@ public actor SemanticVectorMemory: AgentMemory {
 
     /// Embeds the content and indexes it into the HNSW graph for sub-millisecond similarity recall.
     public func record(content: String, role: String, metadata: [String: String] = [:]) async throws {
+        // Compute embedding before mutating records so a failing embedder leaves no unindexed orphan.
+        let vector = try await embedder(content)
         let id = UUID().uuidString
         let rec = AgentMemoryRecord(id: id, content: content, role: role, metadata: metadata)
-        records[id] = rec
-
-        let vector = try await embedder(content)
         await index.add(id: id, vector: vector, metadata: metadata)
+        records[id] = rec
     }
 
     /// Retrieves the top-K semantically most relevant historical memories using HNSW vector search.
@@ -143,5 +145,6 @@ public actor SemanticVectorMemory: AgentMemory {
     /// Clears all indexed vectors and records.
     public func clear() async throws {
         records.removeAll()
+        index = try! HNSWIndex(metric: metric, M: 16, efConstruction: 200, efSearch: 50)
     }
 }

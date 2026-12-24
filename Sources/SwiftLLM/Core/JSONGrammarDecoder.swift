@@ -30,30 +30,290 @@ public enum JSONGrammarState: Sendable, Equatable {
 /// `JSONGrammarDecoder` tracks the JSON lexical state at each autoregressive generation step
 /// and masks out invalid token logits, guaranteeing that generated text is syntactically valid JSON.
 /// It does not enforce a schema: decode the completed text with `JSONDecoder` to check field names and types.
-// SAFETY: All mutable grammar state (_state, _accumulatedText, openBracesCount) is synchronized by lock (NSLock).
+// SAFETY: All mutable grammar state (_lexical, _accumulatedText) is synchronized by lock (NSLock).
 public final class JSONGrammarDecoder: @unchecked Sendable {
+    private enum Container: Sendable, Equatable {
+        case object
+        case array
+    }
+
+    private enum LexicalPhase: Sendable, Equatable {
+        case expectRootOpen
+        case expectKeyOrClose
+        case expectKey
+        case inKey(current: String, escaped: Bool)
+        case expectColon
+        case expectValue
+        case expectValueOrArrayClose
+        case inStringValue(escaped: Bool)
+        case inNumberValue(afterMinus: Bool, hasDot: Bool, hasExp: Bool, afterExp: Bool)
+        case inLiteral(expected: String, matchedCount: Int)
+        case expectCommaOrClose
+        case completed
+    }
+
+    private struct LexicalState: Sendable {
+        var phase: LexicalPhase = .expectRootOpen
+        var stack: [Container] = []
+
+        var publicState: JSONGrammarState {
+            switch phase {
+            case .expectRootOpen:
+                return .expectRootOpen
+            case .expectKeyOrClose, .expectKey:
+                return .expectKeyOrClose
+            case .inKey(let current, _):
+                return .inKey(current: current)
+            case .expectColon:
+                return .expectColon
+            case .expectValue, .expectValueOrArrayClose, .inLiteral:
+                return .expectValue
+            case .inStringValue:
+                return .inStringValue
+            case .inNumberValue:
+                return .inNumberValue
+            case .expectCommaOrClose:
+                return .expectCommaOrClose
+            case .completed:
+                return .completed
+            }
+        }
+
+        private static func isJSONWhitespace(_ char: Character) -> Bool {
+            char == " " || char == "\t" || char == "\n" || char == "\r"
+        }
+
+        private static func isValidStringChar(_ char: Character) -> Bool {
+            // Reject unescaped ASCII control characters (< 0x20) per RFC 8259.
+            for scalar in char.unicodeScalars {
+                if scalar.value < 0x20 { return false }
+            }
+            return true
+        }
+
+        private mutating func closeContainer(_ expected: Container) -> Bool {
+            guard stack.last == expected else { return false }
+            _ = stack.popLast()
+            phase = stack.isEmpty ? .completed : .expectCommaOrClose
+            return true
+        }
+
+        private mutating func startValue(_ char: Character) -> Bool {
+            if char == "\"" {
+                phase = .inStringValue(escaped: false)
+                return true
+            }
+            if char == "{" {
+                stack.append(.object)
+                phase = .expectKeyOrClose
+                return true
+            }
+            if char == "[" {
+                stack.append(.array)
+                phase = .expectValueOrArrayClose
+                return true
+            }
+            if char == "-" {
+                phase = .inNumberValue(afterMinus: true, hasDot: false, hasExp: false, afterExp: false)
+                return true
+            }
+            if char >= "0" && char <= "9" {
+                phase = .inNumberValue(afterMinus: false, hasDot: false, hasExp: false, afterExp: false)
+                return true
+            }
+            if char == "t" {
+                phase = .inLiteral(expected: "true", matchedCount: 1)
+                return true
+            }
+            if char == "f" {
+                phase = .inLiteral(expected: "false", matchedCount: 1)
+                return true
+            }
+            if char == "n" {
+                phase = .inLiteral(expected: "null", matchedCount: 1)
+                return true
+            }
+            return false
+        }
+
+        mutating func step(_ char: Character) -> Bool {
+            switch phase {
+            case .expectRootOpen:
+                if Self.isJSONWhitespace(char) { return true }
+                if char == "{" {
+                    stack.append(.object)
+                    phase = .expectKeyOrClose
+                    return true
+                }
+                return false
+
+            case .expectKeyOrClose:
+                if Self.isJSONWhitespace(char) { return true }
+                if char == "\"" {
+                    phase = .inKey(current: "", escaped: false)
+                    return true
+                }
+                if char == "}" {
+                    return closeContainer(.object)
+                }
+                return false
+
+            case .expectKey:
+                if Self.isJSONWhitespace(char) { return true }
+                if char == "\"" {
+                    phase = .inKey(current: "", escaped: false)
+                    return true
+                }
+                return false
+
+            case .inKey(let current, let escaped):
+                guard Self.isValidStringChar(char) else { return false }
+                if escaped {
+                    phase = .inKey(current: current + String(char), escaped: false)
+                    return true
+                }
+                if char == "\\" {
+                    phase = .inKey(current: current + "\\", escaped: true)
+                    return true
+                }
+                if char == "\"" {
+                    phase = .expectColon
+                    return true
+                }
+                phase = .inKey(current: current + String(char), escaped: false)
+                return true
+
+            case .expectColon:
+                if Self.isJSONWhitespace(char) { return true }
+                if char == ":" {
+                    phase = .expectValue
+                    return true
+                }
+                return false
+
+            case .expectValue:
+                if Self.isJSONWhitespace(char) { return true }
+                return startValue(char)
+
+            case .expectValueOrArrayClose:
+                if Self.isJSONWhitespace(char) { return true }
+                if char == "]" {
+                    return closeContainer(.array)
+                }
+                return startValue(char)
+
+            case .inStringValue(let escaped):
+                guard Self.isValidStringChar(char) else { return false }
+                if escaped {
+                    phase = .inStringValue(escaped: false)
+                    return true
+                }
+                if char == "\\" {
+                    phase = .inStringValue(escaped: true)
+                    return true
+                }
+                if char == "\"" {
+                    phase = stack.isEmpty ? .completed : .expectCommaOrClose
+                    return true
+                }
+                return true
+
+            case .inNumberValue(let afterMinus, let hasDot, let hasExp, let afterExp):
+                if char >= "0" && char <= "9" {
+                    phase = .inNumberValue(afterMinus: false, hasDot: hasDot, hasExp: hasExp, afterExp: false)
+                    return true
+                }
+                if char == "." && !afterMinus && !hasDot && !hasExp {
+                    phase = .inNumberValue(afterMinus: false, hasDot: true, hasExp: false, afterExp: false)
+                    return true
+                }
+                if (char == "e" || char == "E") && !afterMinus && !hasExp {
+                    phase = .inNumberValue(afterMinus: false, hasDot: hasDot, hasExp: true, afterExp: true)
+                    return true
+                }
+                if (char == "+" || char == "-") && afterExp {
+                    phase = .inNumberValue(afterMinus: true, hasDot: hasDot, hasExp: true, afterExp: false)
+                    return true
+                }
+                // Terminating a number requires at least one digit after minus/exponent.
+                guard !afterMinus && !afterExp else { return false }
+                if Self.isJSONWhitespace(char) {
+                    phase = stack.isEmpty ? .completed : .expectCommaOrClose
+                    return true
+                }
+                if char == "," {
+                    guard let top = stack.last else { return false }
+                    phase = top == .object ? .expectKey : .expectValue
+                    return true
+                }
+                if char == "}" {
+                    return closeContainer(.object)
+                }
+                if char == "]" {
+                    return closeContainer(.array)
+                }
+                return false
+
+            case .inLiteral(let expected, let matchedCount):
+                let idx = expected.index(expected.startIndex, offsetBy: matchedCount)
+                guard char == expected[idx] else { return false }
+                let nextCount = matchedCount + 1
+                if nextCount == expected.count {
+                    phase = stack.isEmpty ? .completed : .expectCommaOrClose
+                } else {
+                    phase = .inLiteral(expected: expected, matchedCount: nextCount)
+                }
+                return true
+
+            case .expectCommaOrClose:
+                if Self.isJSONWhitespace(char) { return true }
+                if char == "," {
+                    guard let top = stack.last else { return false }
+                    phase = top == .object ? .expectKey : .expectValue
+                    return true
+                }
+                if char == "}" {
+                    return closeContainer(.object)
+                }
+                if char == "]" {
+                    return closeContainer(.array)
+                }
+                return false
+
+            case .completed:
+                return Self.isJSONWhitespace(char)
+            }
+        }
+
+        func canAccept(_ tokenText: String) -> Bool {
+            guard !tokenText.isEmpty else { return false }
+            var copy = self
+            for char in tokenText {
+                if !copy.step(char) {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
     private let lock = NSLock()
-    private var _state: JSONGrammarState
-    private var _accumulatedText: String
-    private var openBracesCount: Int = 0
+    private var _lexical = LexicalState()
+    private var _accumulatedText: String = ""
 
     /// Current state in the grammar state machine.
-    public var state: JSONGrammarState { lock.withLock { _state } }
+    public var state: JSONGrammarState { lock.withLock { _lexical.publicState } }
     /// Accumulated JSON text generated so far.
     public var accumulatedText: String { lock.withLock { _accumulatedText } }
 
     /// Initializes a new JSON grammar decoder starting at root object state.
-    public init() {
-        self._state = .expectRootOpen
-        self._accumulatedText = ""
-    }
+    public init() {}
 
     /// Resets the grammar decoder state for a new generation sequence.
     public func reset() {
         lock.withLock {
-            self._state = .expectRootOpen
+            self._lexical = LexicalState()
             self._accumulatedText = ""
-            self.openBracesCount = 0
         }
     }
 
@@ -62,47 +322,8 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
     /// - Parameter tokenText: The candidate token text.
     /// - Returns: `true` if the token is valid in the current state, otherwise `false`.
     public func isValidToken(_ tokenText: String) -> Bool {
-        let currentState = lock.withLock { _state }
-        return Self.isValidToken(tokenText, in: currentState)
-    }
-
-    private static func isValidToken(_ tokenText: String, in state: JSONGrammarState) -> Bool {
-        if tokenText.isEmpty { return false }
-
-        // Disallow tokens with invalid JSON characters in root states
-        switch state {
-        case .expectRootOpen:
-            let trimmed = tokenText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.contains("{") || trimmed.isEmpty
-
-        case .expectKeyOrClose:
-            let trimmed = tokenText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.contains("\"") || trimmed.contains("}") || trimmed.isEmpty
-
-        case .inKey:
-            return true
-
-        case .expectColon:
-            let trimmed = tokenText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.contains(":") || trimmed.isEmpty
-
-        case .expectValue:
-            return true
-
-        case .inStringValue:
-            return true
-
-        case .inNumberValue:
-            let trimmed = tokenText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.allSatisfy { $0.isNumber || $0 == "." || $0 == "-" || $0 == "," || $0 == "}" }
-
-        case .expectCommaOrClose:
-            let trimmed = tokenText.trimmingCharacters(in: .whitespacesAndNewlines)
-            return trimmed.contains(",") || trimmed.contains("}") || trimmed.isEmpty
-
-        case .completed:
-            return tokenText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
+        let snapshot = lock.withLock { _lexical }
+        return snapshot.canAccept(tokenText)
     }
 
     /// Advances the grammar state with the chosen token text.
@@ -111,73 +332,8 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
     public func advance(with tokenText: String) {
         lock.withLock {
             _accumulatedText += tokenText
-
             for char in tokenText {
-                switch _state {
-                case .expectRootOpen:
-                    if char == "{" {
-                        openBracesCount += 1
-                        _state = .expectKeyOrClose
-                    }
-
-                case .expectKeyOrClose:
-                    if char == "\"" {
-                        _state = .inKey(current: "")
-                    } else if char == "}" {
-                        openBracesCount -= 1
-                        _state = openBracesCount == 0 ? .completed : .expectCommaOrClose
-                    }
-
-                case .inKey(let current):
-                    if char == "\"" {
-                        _state = .expectColon
-                    } else {
-                        _state = .inKey(current: current + String(char))
-                    }
-
-                case .expectColon:
-                    if char == ":" {
-                        _state = .expectValue
-                    }
-
-                case .expectValue:
-                    if char == "\"" {
-                        _state = .inStringValue
-                    } else if char == "{" {
-                        openBracesCount += 1
-                        _state = .expectKeyOrClose
-                    } else if char.isNumber || char == "-" {
-                        _state = .inNumberValue
-                    } else if char == "t" || char == "f" || char == "n" { // true, false, null
-                        _state = .expectCommaOrClose
-                    }
-
-                case .inStringValue:
-                    if char == "\"" {
-                        _state = .expectCommaOrClose
-                    }
-
-                case .inNumberValue:
-                    if char.isWhitespace {
-                        _state = .expectCommaOrClose
-                    } else if char == "," {
-                        _state = .expectKeyOrClose
-                    } else if char == "}" {
-                        openBracesCount -= 1
-                        _state = openBracesCount == 0 ? .completed : .expectCommaOrClose
-                    }
-
-                case .expectCommaOrClose:
-                    if char == "," {
-                        _state = .expectKeyOrClose
-                    } else if char == "}" {
-                        openBracesCount -= 1
-                        _state = openBracesCount == 0 ? .completed : .expectCommaOrClose
-                    }
-
-                case .completed:
-                    break
-                }
+                _ = _lexical.step(char)
             }
         }
     }
@@ -189,9 +345,9 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
     ///   - vocab: Mapping from token ID to token string.
     /// - Returns: The logits with invalid token positions set to `-1e9`.
     public func maskLogits(_ logits: [Float], vocab: [Int: String]) -> [Float] {
-        let currentState = lock.withLock { _state }
+        let snapshot = lock.withLock { _lexical }
         var masked = logits
-        for (tokenId, text) in vocab where tokenId >= 0 && tokenId < masked.count && !Self.isValidToken(text, in: currentState) {
+        for (tokenId, text) in vocab where tokenId >= 0 && tokenId < masked.count && !snapshot.canAccept(text) {
             masked[tokenId] = -1e9
         }
         return masked
@@ -205,10 +361,10 @@ public final class JSONGrammarDecoder: @unchecked Sendable {
     ///   - vocab: Mapping from token ID to token string.
     /// - Returns: Filtered logits tensor with invalid token positions set to `-1e9`.
     public func maskLogits(_ logits: MLXArray, vocab: [Int: String]) -> MLXArray {
-        let currentState = lock.withLock { _state }
+        let snapshot = lock.withLock { _lexical }
         var mask = [Float](repeating: 1.0, count: logits.shape[0])
         for (tokenId, text) in vocab {
-            if tokenId >= 0 && tokenId < mask.count && !Self.isValidToken(text, in: currentState) {
+            if tokenId >= 0 && tokenId < mask.count && !snapshot.canAccept(text) {
                 mask[tokenId] = 0.0
             }
         }

@@ -86,8 +86,8 @@ extension DataFrame {
                     switch aggFunc {
                     case .mean: colVals.append(vals.reduce(0, +) / Double(vals.count))
                     case .sum:  colVals.append(vals.reduce(0, +))
-                    case .min:  colVals.append(vals.min())
-                    case .max:  colVals.append(vals.max())
+                    case .min:  colVals.append(vals.filter { !$0.isNaN }.min())
+                    case .max:  colVals.append(vals.filter { !$0.isNaN }.max())
                     case .count: colVals.append(Double(vals.count))
                     case .first: colVals.append(vals.first)
                     case .last:  colVals.append(vals.last)

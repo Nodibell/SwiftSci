@@ -37,13 +37,14 @@ public enum ParquetWriter: Sendable {
         // 2. Write Column Chunks
         for col in dataFrame.columns {
             let colStartOffset = Int64(fileBytes.count)
-            let (colType, repType) = parquetType(for: col.dtype)
+            let (colType, repType, convertedType) = parquetType(for: col.dtype)
 
             schemaElems.append(ParquetReader.SchemaElem(
                 name: col.name,
                 type: colType,
                 repetitionType: repType,
-                numChildren: nil
+                numChildren: nil,
+                convertedType: convertedType
             ))
 
             // Build Page Data
@@ -101,21 +102,23 @@ public enum ParquetWriter: Sendable {
 
     // MARK: – Page Encoding
 
-    private static func parquetType(for dtype: ColumnDType) -> (type: Int32, repType: Int32) {
+    private static func parquetType(for dtype: ColumnDType) -> (type: Int32, repType: Int32, convertedType: Int32?) {
         let repType: Int32 = 1 // OPTIONAL
         switch dtype {
         case .int32:
-            return (1, repType) // INT32
+            return (1, repType, nil) // INT32
         case .int64:
-            return (2, repType) // INT64
+            return (2, repType, nil) // INT64
         case .float32:
-            return (4, repType) // FLOAT
+            return (4, repType, nil) // FLOAT
         case .float64:
-            return (5, repType) // DOUBLE
+            return (5, repType, nil) // DOUBLE
         case .boolean:
-            return (0, repType) // BOOLEAN
-        case .utf8, .date32:
-            return (6, repType) // BYTE_ARRAY
+            return (0, repType, nil) // BOOLEAN
+        case .utf8:
+            return (6, repType, 0) // BYTE_ARRAY + UTF8
+        case .date32:
+            return (1, repType, 6) // INT32 + DATE
         }
     }
 
@@ -247,7 +250,7 @@ public enum ParquetWriter: Sendable {
         } else if let c = column as? TypedColumn<Date> {
             for vOpt in c.values {
                 if let val = vOpt {
-                    let days = Int32(val.timeIntervalSince1970 / 86400.0)
+                    let days = Int32(floor(val.timeIntervalSince1970 / 86400.0))
                     var v = days.littleEndian
                     withUnsafeBytes(of: &v) { pageBytes.append(contentsOf: $0) }
                 }
@@ -295,7 +298,7 @@ public enum ParquetWriter: Sendable {
                     pageBytes.append(contentsOf: utf8Bytes)
                 case .date32:
                     if let date = val as? Date {
-                        let days = Int32(date.timeIntervalSince1970 / 86400.0)
+                        let days = Int32(floor(date.timeIntervalSince1970 / 86400.0))
                         var v = days.littleEndian
                         withUnsafeBytes(of: &v) { pageBytes.append(contentsOf: $0) }
                     }
@@ -377,7 +380,10 @@ public enum ParquetWriter: Sendable {
                 writer.writeFieldBegin(fieldId: 5, type: .i32)
                 writer.writeZigZagI32(numCh)
             }
-            if elem.type == 6 {
+            if let ct = elem.convertedType {
+                writer.writeFieldBegin(fieldId: 6, type: .i32)
+                writer.writeZigZagI32(ct)
+            } else if elem.type == 6 {
                 writer.writeFieldBegin(fieldId: 6, type: .i32)
                 writer.writeZigZagI32(0) // UTF8 converted type
             }

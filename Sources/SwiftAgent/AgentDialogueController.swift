@@ -80,8 +80,48 @@ public final class AgentDialogueController {
     /// Current session error message, if any.
     public var errorMessage: String? = nil
 
+    private var approvalContinuation: CheckedContinuation<Bool, Never>?
+
     /// Initializes an empty dialogue controller.
     public init() {}
+
+    /// Creates an approval handler closure suitable for `ReActAgent` that surfaces requests via
+    /// ``pendingApproval`` and suspends until ``respondToApproval(approved:)`` is called.
+    ///
+    /// - Returns: A `@Sendable` async approval handler bound to this controller.
+    public func makeApprovalHandler() -> (@Sendable (ApprovalRequest) async -> Bool) {
+        return { [weak self] request in
+            await MainActor.run {
+                self?.pendingApproval = request
+            }
+            return await withCheckedContinuation { continuation in
+                Task { @MainActor [weak self] in
+                    guard let self else {
+                        continuation.resume(returning: false)
+                        return
+                    }
+                    // Fail closed any previously superseded request.
+                    if let existing = self.approvalContinuation {
+                        self.approvalContinuation = nil
+                        existing.resume(returning: false)
+                    }
+                    self.pendingApproval = request
+                    self.approvalContinuation = continuation
+                }
+            }
+        }
+    }
+
+    /// Resolves the currently pending human-in-the-loop approval request.
+    ///
+    /// - Parameter approved: `true` to allow the pending tool call, or `false` to deny it.
+    public func respondToApproval(approved: Bool) {
+        pendingApproval = nil
+        if let continuation = approvalContinuation {
+            approvalContinuation = nil
+            continuation.resume(returning: approved)
+        }
+    }
 
     /// Appends a new user message and processes it through the autonomous agent streaming pipeline.
     ///
@@ -168,7 +208,7 @@ public final class AgentDialogueController {
         messages.removeAll()
         isThinking = false
         activeToolName = nil
-        pendingApproval = nil
+        respondToApproval(approved: false)
         errorMessage = nil
     }
 }

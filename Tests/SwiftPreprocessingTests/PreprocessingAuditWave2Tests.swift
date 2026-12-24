@@ -6,21 +6,36 @@ import SwiftDataFrame
 @Suite("SwiftPreprocessing Wave 2 Audit Regression Tests (PP-1..PP-4)")
 struct PreprocessingAuditWave2Tests {
 
-    @Test("PP-1: StandardScaler handles NaN/Inf consistently across [[Double]] and PreparedNumericBatch")
+    @Test("PP-1: StandardScaler rejects NaN/Inf consistently across [[Double]] and PreparedNumericBatch")
     func testPP1StandardScalerNaNHandling() throws {
         var scaler = StandardScaler()
-        try scaler.fit([[1.0], [.nan], [.infinity], [-.infinity], [3.0]])
+        #expect(throws: SwiftMLError.self) {
+            try scaler.fit([[1.0], [.nan], [3.0]])
+        }
+        #expect(throws: SwiftMLError.self) {
+            try scaler.fit([[1.0], [.infinity], [3.0]])
+        }
+        #expect(throws: SwiftMLError.self) {
+            try scaler.fit([[1.0], [-.infinity], [3.0]])
+        }
+
+        let badBatch = try PreparedNumericBatch(columnNames: ["x"], columns: [[1.0, .nan, .infinity, -.infinity, 3.0]])
         var batchScaler = StandardScaler()
-        let batch = try PreparedNumericBatch(columnNames: ["x"], columns: [[1.0, .nan, .infinity, -.infinity, 3.0]])
-        try batchScaler.fit(batch)
+        #expect(throws: SwiftMLError.self) {
+            try batchScaler.fit(badBatch)
+        }
 
-        let rowMean = try #require(scaler.mean?[0])
-        let batchMean = try #require(batchScaler.mean?[0])
-        #expect(rowMean.isNaN && batchMean.isNaN)
-
-        let transformed = try scaler.transform([[2.0]])
-        let batchTransformed = try batchScaler.transform([[2.0]])
-        #expect(transformed[0][0].isNaN && batchTransformed[0][0].isNaN)
+        try scaler.fit([[1.0], [2.0], [3.0]])
+        try batchScaler.fit(try PreparedNumericBatch(columnNames: ["x"], columns: [[1.0, 2.0, 3.0]]))
+        #expect(throws: SwiftMLError.self) {
+            _ = try scaler.transform([[.nan]])
+        }
+        #expect(throws: SwiftMLError.self) {
+            _ = try batchScaler.transform(badBatch)
+        }
+        #expect(throws: SwiftMLError.self) {
+            _ = try batchScaler.transform(consuming: badBatch)
+        }
     }
 
     @Test("PP-2: RobustScaler validates quantileRange and handles NaN rows without crashing sort")

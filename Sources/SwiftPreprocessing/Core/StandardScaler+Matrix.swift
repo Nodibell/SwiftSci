@@ -12,8 +12,9 @@ extension StandardScaler {
     /// Reuses a uniquely owned matrix buffer and row-sized scratch for standardization.
     /// Pass `consume matrix` to surrender the input. Shared snapshots detach on mutation.
     /// Uses the same row-width vDSP operations as existing transforms. Statistics are
-    /// never refitted here. NaNs participate in arithmetic, matching the row interface.
-    /// Throws if fitting has not occurred or a nonempty matrix has the wrong width.
+    /// never refitted here.
+    /// Throws if fitting has not occurred, a nonempty matrix has the wrong width,
+    /// or any input value is `NaN` or `±Infinity`.
     public func transform(consuming matrix: consuming PreparedNumericMatrix) throws -> PreparedNumericMatrix {
         let (means, deviations) = try fittedParameters()
         guard matrix.rowCount > 0 else { return matrix }
@@ -21,6 +22,13 @@ extension StandardScaler {
             throw PreprocessingError.dimensionMismatch(expected: means.count, got: matrix.columnCount)
         }
         var output = consume matrix
+        var hasNonFinite = false
+        output.withMutableValues { values in
+            if !values.allSatisfy(\.isFinite) { hasNonFinite = true }
+        }
+        if hasNonFinite {
+            throw SwiftMLError.invalidInput("StandardScaler input must contain only finite values (NaN and Infinity are not allowed)")
+        }
         let width = output.columnCount, rows = output.rowCount, order = output.order
         let negativeMeans = means.map { -$0 }
         var shifted = [Double](repeating: 0, count: width)

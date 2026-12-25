@@ -171,6 +171,22 @@ Conforming types & breaking changes in Sub-PR 2/2:
 
 See [4.0-ModelLifecycle.md](Design/4.0-ModelLifecycle.md) for the full design note.
 
+## `StandardScaler` strict `NaN` / `±Infinity` rejection
+
+In 3.x, `StandardScaler` could silently propagate `NaN` values through scaling. In 4.0, `StandardScaler` strictly rejects `NaN` and `±Infinity` with `SwiftMLError.invalidInput` across all `fit` and `transform` overloads (`[[Double]]`, `PreparedNumericBatch`, `PreparedNumericMatrix`, `transform(consuming:)`, and `DataFrame`).
+
+If your inputs may contain missing or non-finite values, impute them before scaling (for example, by placing `SimpleImputer` ahead of `StandardScaler`):
+
+```swift
+var imputer = SimpleImputer(strategy: .mean)
+let imputed = try imputer.fitTransform(features)
+
+var scaler = StandardScaler()
+let scaled = try scaler.fitTransform(imputed)
+```
+
+In `ClassificationPipeline` / `RegressionPipeline`, list `SimpleImputer()` before `StandardScaler()` in `transformers`.
+
 ## Still to come
 
 Later 4.0 pull requests add their entries here. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.

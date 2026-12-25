@@ -86,5 +86,37 @@ struct ONNXAuditWave2cTests {
             try ONNXWeightReader.parseValidated(data: data)
         }
     }
+
+    @Test("Pre-Freeze: non-zero startIndex Data slices parse cleanly in parseValidated, parse, and metadata")
+    func nonZeroStartIndexSliceParsesCleanly() throws {
+        // Build a minimal valid ModelProto with 1 FLOAT tensor "w" = [1.5] and 1 metadata entry ("task": "detect")
+        var tensor: [UInt8] = []
+        tensor += Self.encodeLengthDelimited(fieldNumber: 8, payload: Array("w".utf8))
+        tensor += Self.encodeVarint((1 << 3) | 0) + Self.encodeVarint(1)
+        tensor += Self.encodeVarint((2 << 3) | 0) + Self.encodeVarint(1)
+        var val: Float = 1.5
+        let valBytes = withUnsafeBytes(of: &val) { Array($0) }
+        tensor += Self.encodeLengthDelimited(fieldNumber: 9, payload: valBytes)
+
+        var metaEntry: [UInt8] = []
+        metaEntry += Self.encodeLengthDelimited(fieldNumber: 1, payload: Array("task".utf8))
+        metaEntry += Self.encodeLengthDelimited(fieldNumber: 2, payload: Array("detect".utf8))
+
+        let graph = Self.encodeLengthDelimited(fieldNumber: 5, payload: tensor)
+        let model = Self.encodeLengthDelimited(fieldNumber: 7, payload: graph)
+            + Self.encodeLengthDelimited(fieldNumber: 14, payload: metaEntry)
+
+        var prefixed = Data([0xDE, 0xAD, 0xBE, 0xEF])
+        prefixed.append(contentsOf: model)
+        let slice = prefixed.dropFirst(4)
+        #expect(slice.startIndex == 4)
+
+        let validated = try ONNXWeightReader.parseValidated(data: slice)
+        #expect(validated["w"]?.asArray(Float.self) == [1.5])
+        let parsed = ONNXWeightReader.parse(data: slice)
+        #expect(parsed["w"]?.asArray(Float.self) == [1.5])
+        let meta = ONNXWeightReader.metadata(data: slice)
+        #expect(meta["task"] == "detect")
+    }
 }
 #endif // canImport(MLX)

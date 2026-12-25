@@ -1632,14 +1632,22 @@ extension SQLQueryResult {
 // MARK: - DatabaseConnection DataFrame Extension
 
 extension DatabaseConnection {
+    internal func selectAllSQL(table: String) -> String {
+        if self is MySQLConnection {
+            let escaped = table.replacingOccurrences(of: "`", with: "``")
+            return "SELECT * FROM `\(escaped)`;"
+        }
+        let escaped = table.replacingOccurrences(of: "\"", with: "\"\"")
+        return "SELECT * FROM \"\(escaped)\";"
+    }
+
     /// Reads a database table into a `DataFrame`.
     /// - Parameters:
     ///   - table: Target database table name.
     /// - Throws: `DatabaseError` if connection fails, query execution errors, or schemas are invalid.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func readDataFrame(table: String) async throws -> DataFrame {
-        let escaped = table.replacingOccurrences(of: "\"", with: "\"\"")
-        let queryResult = try await executeQuery("SELECT * FROM \"\(escaped)\";")
+        let queryResult = try await executeQuery(selectAllSQL(table: table))
         return try queryResult.toDataFrame()
     }
 }

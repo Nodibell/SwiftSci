@@ -83,4 +83,20 @@ struct DatabaseAuditWave2bTests {
         let queries = await conn.queries
         #expect(!queries.contains("COMMIT;"))
     }
+
+    @Test("Pre-Freeze: readDataFrame uses backticks for MySQLConnection and double quotes for PostgreSQL/SQLite")
+    func testReadDataFrameTableIdentifierQuoting() async throws {
+        let mysql = MySQLConnection(host: "127.0.0.1")
+        #expect(mysql.selectAllSQL(table: "orders") == "SELECT * FROM `orders`;")
+        #expect(mysql.selectAllSQL(table: "my`table") == "SELECT * FROM `my``table`;")
+
+        let pg = PostgreSQLConnection(host: "127.0.0.1")
+        #expect(pg.selectAllSQL(table: "orders") == #"SELECT * FROM "orders";"#)
+        #expect(pg.selectAllSQL(table: #"my"table"#) == #"SELECT * FROM "my""table";"#)
+
+        let recorder = RecordingDBConnection()
+        _ = try await recorder.readDataFrame(table: "metrics")
+        let recorded = await recorder.queries
+        #expect(recorded == [#"SELECT * FROM "metrics";"#])
+    }
 }

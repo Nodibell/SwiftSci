@@ -26,7 +26,8 @@ public struct ONNXWeightReader {
     /// - Returns: Dictionary of mapped tensor arrays keyed by parameter name.
     /// - Throws: `VisionError.invalidInput` when the payload contains malformed varints, out-of-bounds lengths,
     ///   unsupported wire types, or overflowing tensor dimensions.
-    public static func parseValidated(data: Data) throws -> [String: MLXArray] {
+    public static func parseValidated(data rawData: Data) throws -> [String: MLXArray] {
+        let data = rawData.startIndex == 0 ? rawData : Data(rawData)
         var results = [String: MLXArray]()
         var index = 0
         
@@ -46,7 +47,8 @@ public struct ONNXWeightReader {
     /// Reads the model's `metadata_props` (for example Ultralytics' `names`, `imgsz`, and `task`).
     /// - Parameter data: Raw `.onnx` binary Protobuf data.
     /// - Returns: Metadata key-value pairs; empty when the model has none.
-    public static func metadata(data: Data) -> [String: String] {
+    public static func metadata(data rawData: Data) -> [String: String] {
+        let data = rawData.startIndex == 0 ? rawData : Data(rawData)
         var result: [String: String] = [:]
         var index = 0
         while index < data.count {

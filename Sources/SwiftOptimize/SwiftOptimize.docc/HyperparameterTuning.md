@@ -50,7 +50,7 @@ for entry in await autoML.leaderboard {
 
 - **Task type:** `.auto` (default) classifies integer targets with ≤ 10 distinct values, treats non-integer or high-cardinality targets as regression, and throws ``AutoMLError/ambiguousTaskType(uniqueValues:sampleCount:)`` in between. Pass `taskType` explicitly in that case.
 - **Time budget:** soft. It is checked before each candidate and fold; a running fit is not interrupted, and the first candidate always completes.
-- **Search:** only `.modelSelection` is available. To tune hyperparameters of a single estimator, use ``GridSearchCV`` or ``RandomizedSearchCV`` below.
+- **Search:** `.modelSelection` evaluates fixed baselines; `.gridSearch` and `.randomSearch` tune hyperparameters across model families over typed ``ParameterSpace`` definitions using ``SearchBudget``. To tune a single decision tree directly, use ``GridSearchCV`` or ``RandomizedSearchCV`` below, or use ``HyperparameterSearch`` for arbitrary evaluators.
 
 ---
 

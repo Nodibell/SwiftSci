@@ -130,8 +130,8 @@ struct NLPLinguisticsTests {
         }
     }
 
-    @Test("Naive Bayes Classifiers - Multinomial & Complement")
-    func testNaiveBayesClassifiers() throws {
+    @Test("Complement Naive Bayes")
+    func testComplementNaiveBayes() throws {
         let X = [
             [3.0, 0.0, 1.0], // sports
             [2.0, 1.0, 0.0], // sports
@@ -140,19 +140,10 @@ struct NLPLinguisticsTests {
         ]
         let y = ["sports", "sports", "tech", "tech"]
 
-        var mnb = MultinomialNaiveBayes(alpha: 1.0)
-        try mnb.fit(X: X, y: y)
-
-        let pred1 = try mnb.predict(x: [3.0, 0.0, 0.0])
-        #expect(pred1 == "sports")
-
-        let pred2 = try mnb.predict(x: [0.0, 2.0, 3.0])
-        #expect(pred2 == "tech")
-
         var cnb = ComplementNaiveBayes(alpha: 1.0)
         try cnb.fit(X: X, y: y)
-        let pred3 = try cnb.predict(x: [3.0, 0.0, 0.0])
-        #expect(pred3 == "sports")
+        #expect(try cnb.predict(x: [3.0, 0.0, 0.0]) == "sports")
+        #expect(try cnb.predict(x: [0.0, 2.0, 3.0]) == "tech")
     }
 
     @Test("DataFrame NLP Extensions")

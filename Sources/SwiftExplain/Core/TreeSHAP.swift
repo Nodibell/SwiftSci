@@ -19,18 +19,76 @@ public struct TreeSHAPExplanation: Sendable, Codable, Equatable {
 }
 
 /// Leaf weighting strategy used by ``TreeSHAP`` when marginalizing unconditioned branches.
-public enum TreeNodeWeighting: Sendable, Codable, Equatable {
+public struct TreeNodeWeighting: Sendable, Equatable, Hashable, Codable {
+    private enum Kind: String, Sendable, Equatable, Hashable, Codable {
+        case uniformLeaf
+        case empiricalCover
+    }
+
+    private let kind: Kind
+
+    /// Stable string identifier for the leaf weighting strategy.
+    public var rawValue: String { kind.rawValue }
+
+    private init(kind: Kind) {
+        self.kind = kind
+    }
+
     /// Assigns uniform weight `1.0` to every leaf and sums internal node weights bottom-up.
     ///
     /// The resulting `baseValue` is the unweighted mean of the leaf values, not the expected training prediction,
     /// and attributions differ from the `shap` package. Use it only to reproduce results from before 3.16.2.
-    case uniformLeaf
+    public static let uniformLeaf = TreeNodeWeighting(kind: .uniformLeaf)
     /// Uses empirical training sample counts (`FlatTreeNode.cover`) on leaves when all reachable leaves provide finite positive `cover`,
     /// falling back gracefully to ``uniformLeaf`` otherwise (e.g., for legacy `<= 3.13.3` serialized models).
     ///
     /// This is the path-dependent TreeSHAP of Lundberg et al. and the `shap` package: `baseValue` is the expected
     /// prediction over the training rows that built the tree. The default since 3.16.2.
-    case empiricalCover
+    public static let empiricalCover = TreeNodeWeighting(kind: .empiricalCover)
+
+    private enum LegacyCodingKeys: String, CodingKey {
+        case uniformLeaf
+        case empiricalCover
+    }
+
+    private enum EmptyKeys: CodingKey {}
+
+    /// Encodes the leaf weighting strategy as a single string value.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(kind.rawValue)
+    }
+
+    /// Decodes a leaf weighting strategy from either its string identifier or the legacy 3.x synthesized enum JSON format.
+    public init(from decoder: any Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let raw = try? single.decode(String.self) {
+            guard let parsed = Kind(rawValue: raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: single,
+                    debugDescription: "Unknown TreeNodeWeighting rawValue: '\(raw)'"
+                )
+            }
+            self.kind = parsed
+            return
+        }
+
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        if legacy.contains(.uniformLeaf) {
+            _ = try legacy.nestedContainer(keyedBy: EmptyKeys.self, forKey: .uniformLeaf)
+            self.kind = .uniformLeaf
+        } else if legacy.contains(.empiricalCover) {
+            _ = try legacy.nestedContainer(keyedBy: EmptyKeys.self, forKey: .empiricalCover)
+            self.kind = .empiricalCover
+        } else {
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "Invalid TreeNodeWeighting representation"
+                )
+            )
+        }
+    }
 }
 
 /// TreeSHAP (Tree Shapley Additive Explanations) for decision trees, random forests, and gradient boosted trees
@@ -53,16 +111,6 @@ public enum TreeNodeWeighting: Sendable, Codable, Equatable {
 /// \]
 public struct TreeSHAP: Sendable {
 
-    /// Legacy exact coalition threshold retained for source compatibility (`O(T*L*D^2)` solves all finite trees exactly).
-    @available(*, deprecated, message: "Unused: path-dependent TreeSHAP is exact for every finite tree. Removed in 4.0.")
-    public static let maxExactFeatures = 12
-    /// Legacy Monte Carlo permutation sample count retained for source compatibility (`O(T*L*D^2)` requires zero sampling).
-    @available(*, deprecated, message: "Unused: path-dependent TreeSHAP does not sample. Removed in 4.0.")
-    public static let approximationSamples = 2048
-    /// Legacy permutation seed retained for source compatibility (`O(T*L*D^2)` is exact and deterministic).
-    @available(*, deprecated, message: "Unused: TreeSHAP is exact and deterministic. Removed in 4.0.")
-    public var permutationSeed: UInt64 { legacyPermutationSeed }
-    private let legacyPermutationSeed: UInt64
     /// Leaf weighting strategy used when computing conditional expectations along unconditioned branches.
     public let weighting: TreeNodeWeighting
 
@@ -70,17 +118,6 @@ public struct TreeSHAP: Sendable {
     /// - Parameter weighting: Leaf weighting strategy used during marginalization (default
     ///   ``TreeNodeWeighting/empiricalCover``, which falls back to uniform leaf weights for trees without `cover`).
     public init(weighting: TreeNodeWeighting = .empiricalCover) {
-        self.legacyPermutationSeed = 42
-        self.weighting = weighting
-    }
-
-    /// Creates a TreeSHAP explainer; `permutationSeed` has no effect.
-    /// - Parameters:
-    ///   - permutationSeed: Legacy seed parameter retained for source compatibility.
-    ///   - weighting: Leaf weighting strategy used during marginalization.
-    @available(*, deprecated, renamed: "init(weighting:)", message: "permutationSeed has no effect: TreeSHAP is exact. Removed in 4.0.")
-    public init(permutationSeed: UInt64, weighting: TreeNodeWeighting = .empiricalCover) {
-        self.legacyPermutationSeed = permutationSeed
         self.weighting = weighting
     }
 

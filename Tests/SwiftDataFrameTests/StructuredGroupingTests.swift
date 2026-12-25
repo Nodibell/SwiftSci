@@ -24,7 +24,7 @@ struct StructuredGroupingTests {
             TypedColumn<String>(name: "b", values: ["c", "b||c", "x", "x", "c", "b||c"])])
         #expect(data.groupBy("a", "b").sum()[column: "value", as: Double.self]?.values == [6, 8, 3, 4])
         #expect(data.groupBy("b", "a").sum()[column: "value", as: Double.self]?.values == [6, 8, 3, 4])
-        #expect(data.groupBy("a", "b").transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [6, 8, 3, 4, 6, 8])
+        #expect(try data.groupBy("a", "b").transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == [6, 8, 3, 4, 6, 8])
     }
 
     @Test func threeKeysPreserveExactIntegersAndOrder() throws {
@@ -84,7 +84,7 @@ struct StructuredGroupingTests {
         #expect(result[column: "key", as: String.self]?.values == representatives.map { keys[$0].map(String.init) })
         #expect(result[column: "label", as: String.self]?.values == representatives.map { labels[$0] })
         #expect(result[column: "value", as: Double.self]?.values == sums.map(Optional.init))
-        #expect(data.groupBy("key", "label").transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == expectedRows.map { Optional(sums[$0]) })
+        #expect(try data.groupBy("key", "label").transform(["value": .sum])[column: "value_group_sum", as: Double.self]?.values == expectedRows.map { Optional(sums[$0]) })
     }
 
     private struct CollisionKey: Hashable, CustomStringConvertible {

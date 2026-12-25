@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 
 /// Part of Speech categories in WordNet.
 public enum POS: String, Sendable, Codable {
@@ -378,7 +379,7 @@ public struct WordNet: Sendable {
     /// - Returns: An array of parsed `Synset` instances.
     /// - Throws: `CocoaError` if the file cannot be read, or parsing errors.
     public static func load(fromDataFile url: URL, pos: POS = .noun) throws -> [Synset] {
-        let content = try String(contentsOf: url, encoding: .utf8)
+        let content = try SecurityScopedFileAccess.readString(from: url, encoding: .utf8)
         return try parsePrincetonData(content, defaultPOS: pos)
     }
     
@@ -389,39 +390,41 @@ public struct WordNet: Sendable {
     /// - Returns: An initialized `WordNet` instance.
     /// - Throws: `CocoaError` if no Princeton data files are found, or parsing errors.
     public static func load(fromDirectory directoryURL: URL) throws -> WordNet {
-        let fileManager = FileManager.default
-        var allSynsets: [Synset] = []
-        
-        let possibleDirs = [
-            directoryURL,
-            directoryURL.appendingPathComponent("dict")
-        ]
-        
-        let targets: [(name: String, pos: POS)] = [
-            ("data.noun", .noun),
-            ("data.verb", .verb),
-            ("data.adj", .adjective),
-            ("data.adv", .adverb)
-        ]
-        
-        var foundAny = false
-        for dir in possibleDirs {
-            for (filename, pos) in targets {
-                let fileURL = dir.appendingPathComponent(filename)
-                if fileManager.fileExists(atPath: fileURL.path) {
-                    let synsets = try load(fromDataFile: fileURL, pos: pos)
-                    allSynsets.append(contentsOf: synsets)
-                    foundAny = true
+        try SecurityScopedFileAccess.withAccess(to: directoryURL) {
+            let fileManager = FileManager.default
+            var allSynsets: [Synset] = []
+
+            let possibleDirs = [
+                directoryURL,
+                directoryURL.appendingPathComponent("dict")
+            ]
+
+            let targets: [(name: String, pos: POS)] = [
+                ("data.noun", .noun),
+                ("data.verb", .verb),
+                ("data.adj", .adjective),
+                ("data.adv", .adverb)
+            ]
+
+            var foundAny = false
+            for dir in possibleDirs {
+                for (filename, pos) in targets {
+                    let fileURL = dir.appendingPathComponent(filename)
+                    if fileManager.fileExists(atPath: fileURL.path) {
+                        let synsets = try load(fromDataFile: fileURL, pos: pos)
+                        allSynsets.append(contentsOf: synsets)
+                        foundAny = true
+                    }
                 }
+                if foundAny { break }
             }
-            if foundAny { break }
+
+            guard foundAny else {
+                throw CocoaError(.fileNoSuchFile)
+            }
+
+            return WordNet(synsets: allSynsets)
         }
-        
-        guard foundAny else {
-            throw CocoaError(.fileNoSuchFile)
-        }
-        
-        return WordNet(synsets: allSynsets)
     }
     
     /// Parses the raw text contents of a Princeton WordNet database file.

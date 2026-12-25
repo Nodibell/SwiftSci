@@ -4,7 +4,6 @@ import SwiftDataFrame
 import SwiftPreprocessing
 
 /// A scoped, persistent pool for fixed floating-point matrix inference.
-/// Float16 input and output require macOS 15 or later.
 /// Call `withPool` to reserve capacity before loading a model. Only owned results escape prediction.
 public actor CoreMLMatrixPool {
     /// Conservative lifetime and per-request allowances. These are estimates, not an RSS limit.

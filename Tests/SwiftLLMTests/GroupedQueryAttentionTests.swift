@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import Testing
 import MLX
@@ -117,14 +118,14 @@ struct GroupedQueryAttentionTests {
 
     @Test("Grouped KV caches preserve batched rotary and learned-position logits",
           arguments: [1, 2, 4], [false, true])
-    func cachedDecode(kvHeads: Int, gpu: Bool) {
-        Device.withDefaultDevice(gpu ? .gpu : .cpu) {
+    func cachedDecode(kvHeads: Int, gpu: Bool) throws {
+        try Device.withDefaultDevice(gpu ? .gpu : .cpu) {
             for positional in [PositionalEncodingScheme.learned, .rope(base: 10_000)] {
                 for batch in [1, 3] {
                     let config = LLMConfig(vocabSize: 12, numLayers: 2, hiddenDim: 256,
                         numHeads: 4, numKVHeads: kvHeads, intermediateSize: 10,
                         maxSeqLen: 8, positionalEncoding: positional)
-                    let model = TransformerDecoder(config: config,
+                    let model = try TransformerDecoder(config: config,
                         tokenizer: BPETokenizer(vocab: ["<unk>": 0], merges: []))
                     fixedWeights(model)
                     let tokens = (0..<batch).map { b in (0..<6).map { ($0 + b * 2) % 12 } }
@@ -167,7 +168,7 @@ struct GroupedQueryAttentionTests {
     @Test("Public weight loading replaces grouped projections without changing parameter paths")
     func loadGroupedWeights() throws {
         try Device.withDefaultDevice(.cpu) {
-            let model = TransformerDecoder(config: LLMConfig(vocabSize: 12, numLayers: 1,
+            let model = try TransformerDecoder(config: LLMConfig(vocabSize: 12, numLayers: 1,
                 hiddenDim: 8, numHeads: 4, numKVHeads: 2, intermediateSize: 8, maxSeqLen: 8),
                 tokenizer: BPETokenizer(vocab: ["<unk>": 0], merges: []))
             let keys = (0..<32).map { Float($0) / 32 }
@@ -192,3 +193,4 @@ struct GroupedQueryAttentionTests {
     }
 
 }
+#endif // canImport(MLX)

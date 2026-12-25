@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 
 // MARK: - Histogram gradient boosting
 
@@ -151,12 +152,13 @@ func histTreeIsValid(_ nodes: [HistTreeNode], featureCount: Int) -> Bool {
     return true
 }
 
-extension HistGradientBoostingClassifier {
+extension HistGradientBoostingClassifier: Persistable {
     /// Saves the fitted classifier as JSON (``HistGradientBoostingClassifierModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -165,16 +167,17 @@ extension HistGradientBoostingClassifier {
     /// - Returns: A fitted ``HistGradientBoostingClassifier``.
     public static func load(from url: URL) throws -> HistGradientBoostingClassifier {
         try HistGradientBoostingClassifier(modelState: JSONDecoder().decode(
-            HistGradientBoostingClassifierModelState.self, from: Data(contentsOf: url)))
+            HistGradientBoostingClassifierModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
 
-extension HistGradientBoostingRegressor {
+extension HistGradientBoostingRegressor: Persistable {
     /// Saves the fitted regressor as JSON (``HistGradientBoostingRegressorModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a regressor saved with ``save(to:)``; it predicts without retraining.
@@ -183,7 +186,7 @@ extension HistGradientBoostingRegressor {
     /// - Returns: A fitted ``HistGradientBoostingRegressor``.
     public static func load(from url: URL) throws -> HistGradientBoostingRegressor {
         try HistGradientBoostingRegressor(modelState: JSONDecoder().decode(
-            HistGradientBoostingRegressorModelState.self, from: Data(contentsOf: url)))
+            HistGradientBoostingRegressorModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
 
@@ -214,13 +217,14 @@ public struct CalibratedClassifierModelState: Codable, Sendable {
     }
 }
 
-extension CalibratedClassifier {
+extension CalibratedClassifier: Persistable {
     /// Saves the fitted classifier and its base estimator as JSON (``CalibratedClassifierModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted`, `SwiftMLError.unsupportedOperation` for a base estimator without a
     ///   serializable state, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try await modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try await modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -229,7 +233,7 @@ extension CalibratedClassifier {
     /// - Returns: A fitted ``CalibratedClassifier``.
     public static func load(from url: URL) throws -> CalibratedClassifier {
         try CalibratedClassifier(modelState: JSONDecoder().decode(
-            CalibratedClassifierModelState.self, from: Data(contentsOf: url)))
+            CalibratedClassifierModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
 
@@ -256,8 +260,7 @@ public struct LinearSVCModelState: Codable, Sendable, Equatable {
     }
 }
 
-#if os(macOS)
-extension LinearSVC {
+extension LinearSVC: Persistable {
     /// Restores a fitted classifier from ``LinearSVCModelState``; it predicts without retraining.
     /// - Parameters:
     ///   - state: State from ``modelState()`` or ``load(from:)``.
@@ -284,7 +287,8 @@ extension LinearSVC {
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -292,7 +296,7 @@ extension LinearSVC {
     /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for an inconsistent state.
     /// - Returns: A fitted ``LinearSVC``.
     public static func load(from url: URL) throws -> LinearSVC {
-        try LinearSVC(modelState: JSONDecoder().decode(LinearSVCModelState.self, from: Data(contentsOf: url)))
+        try LinearSVC(modelState: JSONDecoder().decode(
+            LinearSVCModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
-#endif

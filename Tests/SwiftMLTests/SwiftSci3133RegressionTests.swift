@@ -413,7 +413,7 @@ struct SwiftSci3133RegressionTests {
     // MARK: - G-047: PlattScaling & CalibratedClassifier
 
     @Test func plattScalingAndCalibratedClassifierFixes() async throws {
-        let platt = PlattScaling()
+        var platt = PlattScaling()
         #expect(platt.a == 1.0)
         #expect(platt.predictProbability(score: 1000.0).isFinite)
         #expect(platt.predictProbability(score: -1000.0).isFinite)

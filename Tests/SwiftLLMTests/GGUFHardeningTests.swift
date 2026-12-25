@@ -1,6 +1,7 @@
 #if os(macOS)
 import Testing
 import Foundation
+import SwiftDataFrame
 @testable import SwiftLLM
 
 @Suite("GGUF metadata and bounds hardening")
@@ -35,7 +36,7 @@ struct GGUFHardeningTests {
         let url = try write(file(metadata: [flag, name]))
         defer { try? FileManager.default.removeItem(at: url) }
         let tensors = try GGUFParser.parse(url: url)
-        #expect(tensors["t"]?.asArray(Float.self) == [2.5])
+        #expect(tensors["t"]?.dequantizedFloats() == [2.5])
     }
 
     @Test("GGML type 8 decodes Q8_0 and type 7 is not misread as Q8_0", arguments: [UInt32(8), UInt32(7)])
@@ -50,7 +51,7 @@ struct GGUFHardeningTests {
         if type == 8 {
             let tensor = try #require(GGUFParser.parse(url: url)["output.weight"])
             #expect(tensor.scheme == .q8_0)
-            #expect(tensor.asArray(Float.self) == (0..<32).map { Float($0 - 16) * 0.5 })
+            #expect(tensor.dequantizedFloats() == (0..<32).map { Float($0 - 16) * 0.5 })
         } else {
             #expect(throws: (any Error).self) { try GGUFParser.parse(url: url) }
         }
@@ -72,6 +73,24 @@ struct GGUFHardeningTests {
             let url = try write(data)
             defer { try? FileManager.default.removeItem(at: url) }
             #expect(throws: (any Error).self) { try GGUFParser.parse(url: url) }
+        }
+    }
+
+    @Test("GGUF tensor element count overflow reports resourceLimitExceeded without allocation")
+    func tensorElementCountOverflowReportsResourceLimit() throws {
+        var data = Data([0x47, 0x47, 0x55, 0x46]) + le(UInt32(3)) + le(UInt64(1)) + le(UInt64(0))
+        data += string("oversized.weight") + le(UInt32(3))
+            + le(UInt64(Int32.max)) + le(UInt64(Int32.max)) + le(UInt64(Int32.max))
+            + le(UInt32(0)) + le(UInt64(0))
+        while data.count % 32 != 0 { data.append(0) }
+        data += le(Float(1.0).bitPattern)
+        let url = try write(data)
+        defer { try? FileManager.default.removeItem(at: url) }
+        do {
+            _ = try GGUFParser.parse(url: url)
+            Issue.record("Expected resourceLimitExceeded for overflowing GGUF tensor shape")
+        } catch SwiftMLError.resourceLimitExceeded(let resource, _) {
+            #expect(resource == .modelSize)
         }
     }
 }

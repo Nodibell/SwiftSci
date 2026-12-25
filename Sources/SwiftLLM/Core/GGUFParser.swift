@@ -1,12 +1,10 @@
-#if os(macOS)
 import Foundation
-import MLX
 #if canImport(SwiftDataFrame)
 import SwiftDataFrame
 #endif
 
 /// Parser for the GGUF (GGML Unified Format) file format.
-/// Decodes the metadata headers and maps the binary tensor blocks directly into MLXArrays.
+/// Decodes the metadata headers and keeps each tensor block packed in a ``QuantizedTensor``; needs no MLX.
 public enum GGUFParser {
     
     /// Represents metadata for a GGUF quantized model tensor.
@@ -36,7 +34,7 @@ public enum GGUFParser {
     /// - Throws: An error if the operation fails.
     /// - Returns: A dictionary of tensor names to QuantizedTensor representations.
     public static func parse(url: URL) throws -> [String: QuantizedTensor] {
-        let fileData = try Data(contentsOf: url, options: .mappedIfSafe)
+        let fileData = try SecurityScopedFileAccess.readData(from: url, options: .mappedIfSafe)
         
         guard fileData.count >= 24 else {
             throw SwiftMLError.invalidInput("GGUF file too small (must be at least 24 bytes)")
@@ -114,6 +112,21 @@ public enum GGUFParser {
             }
         }
         
+        let maxMetadataEntries: UInt64 = 1_000_000
+        let maxTensorEntries: UInt64 = 1_000_000
+        guard metadataCount <= maxMetadataEntries else {
+            throw SwiftMLError.resourceLimitExceeded(
+                resource: .modelSize,
+                detail: "GGUF metadata entry count \(metadataCount) exceeds limit \(maxMetadataEntries)"
+            )
+        }
+        guard tensorCount <= maxTensorEntries else {
+            throw SwiftMLError.resourceLimitExceeded(
+                resource: .modelSize,
+                detail: "GGUF tensor entry count \(tensorCount) exceeds limit \(maxTensorEntries)"
+            )
+        }
+
         // 2. Skip metadata pairs to reach tensor infos
         for _ in 0..<metadataCount {
             _ = try readString()
@@ -126,16 +139,24 @@ public enum GGUFParser {
         
         // 3. Parse tensor infos
         var tensorInfos: [TensorInfo] = []
+        var seenNames = Set<String>()
         for _ in 0..<tensorCount {
             let name = try readString()
+            guard seenNames.insert(name).inserted else {
+                throw SwiftMLError.invalidInput("Duplicate GGUF tensor name: '\(name)'")
+            }
             
             guard offset + 4 <= fileData.count else {
                 throw SwiftMLError.invalidInput("Unexpected EOF reading GGUF dimensions count")
             }
             let dimsCount = readInt(UInt32.self, from: fileData, offset: &offset)
+            guard dimsCount <= 16 else {
+                throw SwiftMLError.invalidInput("GGUF tensor '\(name)' has invalid dimensions count \(dimsCount)")
+            }
             
             var dims: [Int] = []
-            guard offset + Int(dimsCount) * 8 <= fileData.count else {
+            let dimsBytes = Int(dimsCount) * 8
+            guard dimsBytes <= fileData.count - offset else {
                 throw SwiftMLError.invalidInput("Unexpected EOF reading GGUF dimensions")
             }
             for _ in 0..<dimsCount {
@@ -157,19 +178,26 @@ public enum GGUFParser {
         
         // Align binary block start offset to 32 bytes boundary
         let alignment = 32
-        let binaryStart = (offset + alignment - 1) & ~(alignment - 1)
+        let (alignedSum, alignOverflow) = offset.addingReportingOverflow(alignment - 1)
+        guard !alignOverflow else {
+            throw SwiftMLError.invalidInput("GGUF binary section alignment overflow")
+        }
+        let binaryStart = alignedSum & ~(alignment - 1)
         
         var tensors: [String: QuantizedTensor] = [:]
         for info in tensorInfos {
             guard info.offset <= UInt64(fileData.count) else {
                 throw SwiftMLError.invalidInput("GGUF tensor '\(info.name)' offset out of bounds")
             }
-            let start = binaryStart + Int(info.offset)
+            let (start, startOverflow) = binaryStart.addingReportingOverflow(Int(info.offset))
+            guard !startOverflow, start <= fileData.count else {
+                throw SwiftMLError.invalidInput("GGUF tensor '\(info.name)' offset out of bounds")
+            }
             var elementCount = 1
             for dim in info.shape {
                 let (product, overflow) = elementCount.multipliedReportingOverflow(by: dim)
                 guard !overflow, product <= Int.max / 8 else {
-                    throw SwiftMLError.invalidInput("GGUF tensor '\(info.name)' element count overflows")
+                    throw SwiftMLError.resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor '\(info.name)' element count overflows Int")
                 }
                 elementCount = product
             }
@@ -181,32 +209,52 @@ public enum GGUFParser {
             case 0: // Float32
                 scheme = nil
                 metadata = .float32
-                totalBytes = elementCount * 4
+                let (bytes, byteOverflow) = elementCount.multipliedReportingOverflow(by: 4)
+                guard !byteOverflow else {
+                    throw SwiftMLError.resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor '\(info.name)' byte size overflows Int")
+                }
+                totalBytes = bytes
             case 1: // Float16
                 scheme = nil
                 metadata = .float16
-                totalBytes = elementCount * 2
+                let (bytes, byteOverflow) = elementCount.multipliedReportingOverflow(by: 2)
+                guard !byteOverflow else {
+                    throw SwiftMLError.resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor '\(info.name)' byte size overflows Int")
+                }
+                totalBytes = bytes
             case 2: // Q4_0 (32 weights per block: 2 bytes fp16 scale + 16 bytes nibbles)
                 scheme = .q4_0
                 metadata = .q4_0
-                let numBlocks = (elementCount + 31) / 32
-                totalBytes = numBlocks * 18
+                let numBlocks = elementCount == 0 ? 0 : (elementCount - 1) / 32 + 1
+                let (bytes, byteOverflow) = numBlocks.multipliedReportingOverflow(by: 18)
+                guard !byteOverflow else {
+                    throw SwiftMLError.resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor '\(info.name)' byte size overflows Int")
+                }
+                totalBytes = bytes
             case 3: // Q4_1 (32 weights per block: 2 bytes fp16 scale + 2 bytes fp16 min + 16 bytes nibbles)
                 scheme = .q4_1
                 metadata = .q4_1
-                let numBlocks = (elementCount + 31) / 32
-                totalBytes = numBlocks * 20
+                let numBlocks = elementCount == 0 ? 0 : (elementCount - 1) / 32 + 1
+                let (bytes, byteOverflow) = numBlocks.multipliedReportingOverflow(by: 20)
+                guard !byteOverflow else {
+                    throw SwiftMLError.resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor '\(info.name)' byte size overflows Int")
+                }
+                totalBytes = bytes
             case 8: // Q8_0 (32 weights per block: 2 bytes fp16 scale + 32 bytes int8)
                 scheme = .q8_0
                 metadata = .q8_0
-                let numBlocks = (elementCount + 31) / 32
-                totalBytes = numBlocks * 34
+                let numBlocks = elementCount == 0 ? 0 : (elementCount - 1) / 32 + 1
+                let (bytes, byteOverflow) = numBlocks.multipliedReportingOverflow(by: 34)
+                guard !byteOverflow else {
+                    throw SwiftMLError.resourceLimitExceeded(resource: .modelSize, detail: "GGUF tensor '\(info.name)' byte size overflows Int")
+                }
+                totalBytes = bytes
             default:
                 throw SwiftMLError.invalidInput("GGUF tensor '\(info.name)' uses unsupported quantization type \(info.type).")
             }
             
-            let end = start + totalBytes
-            guard end <= fileData.count else {
+            let (end, endOverflow) = start.addingReportingOverflow(totalBytes)
+            guard !endOverflow, end <= fileData.count else {
                 throw SwiftMLError.invalidInput("GGUF tensor '\(info.name)' offset out of bounds")
             }
             let tensorData = fileData.subdata(in: start..<end)
@@ -222,4 +270,3 @@ public enum GGUFParser {
         return tensors
     }
 }
-#endif // os(macOS)

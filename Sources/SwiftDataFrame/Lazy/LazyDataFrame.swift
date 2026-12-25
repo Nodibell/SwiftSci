@@ -56,7 +56,7 @@ public struct LazyDataFrame: Sendable {
     // MARK: – Execution / Evaluation
     
     /// Evaluates the optimized execution plan and returns an eager `DataFrame`.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func collect() async throws -> DataFrame {
         let optPlan = plan.optimized()

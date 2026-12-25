@@ -10,6 +10,7 @@ public struct SentencePieceBPETokenizer: Tokenizer, Sendable {
         let right: Int
     }
 
+    // SAFETY: Constructed once during SentencePieceBPETokenizer.init and read-only afterward.
     private final class AddedTokenTrie: @unchecked Sendable {
         var terminalID: Int?
         var children: [UInt8: AddedTokenTrie] = [:]

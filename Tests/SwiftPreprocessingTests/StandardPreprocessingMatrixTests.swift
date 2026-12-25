@@ -12,7 +12,9 @@ struct StandardPreprocessingMatrixTests {
         for strategy in [Imputer.Strategy.mean, .median, .mostFrequent, .constant(7)] {
             let plan = try StandardPreprocessingPlan(training: training, strategy: strategy)
             for rows in [0, 1, 31, 32, 257] {
-                let columns: [[Double]] = preprocessingIncomingColumns(width: width, rows: rows)
+                let columns: [[Double]] = preprocessingIncomingColumns(width: width, rows: rows).map { col in
+                    col.map { $0.isFinite ? $0 : .nan }
+                }
                 let input = try PreparedNumericBatch(columnNames: names, columns: columns)
                 let expected = try plan.scaler.transform(plan.imputer.transform(input)).matrix()
                 let actual = try plan.preparedMatrix(input)

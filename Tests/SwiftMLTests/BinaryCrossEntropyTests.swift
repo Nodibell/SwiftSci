@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import Testing
@@ -44,3 +45,4 @@ struct BinaryCrossEntropyTests {
         #expect(abs(bias - (-0.25 * (0.5 - target))) < 1e-6)
     }
 }
+#endif

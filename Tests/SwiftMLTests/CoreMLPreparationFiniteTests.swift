@@ -37,7 +37,6 @@ struct CoreMLPreparationFiniteTests {
         #expect(await poolBudget.reservedBytes == 0)
     }
 
-    @available(macOS 15, *)
     @Test func rejectsFloat16OverflowAfterConversion() async throws {
         try await withPreparedMatrixModel(2) { url in
             let names = ["x", "y"]
@@ -63,13 +62,17 @@ struct CoreMLPreparationFiniteTests {
         }
     }
 
-    @available(macOS 15, *)
     @Test(arguments: [2, 4, 8]) func rejectsNaNProducedByScaling(bytes: Int) async throws {
         try await withPreparedMatrixModel(bytes) { url in
             let names = ["x", "y"]
-            let training = try PreparedNumericBatch(columnNames: names, columns: [[.infinity, .infinity], [-1, 1]])
+            let nonFiniteTraining = try PreparedNumericBatch(columnNames: names, columns: [[.infinity, .infinity], [-1, 1]])
+            #expect(throws: SwiftMLError.self) {
+                _ = try StandardPreprocessingPlan(training: nonFiniteTraining)
+            }
+
+            let training = try PreparedNumericBatch(columnNames: names, columns: [[0, 1], [-1, 1]])
             let plan = try StandardPreprocessingPlan(training: training)
-            let source = try PreparedNumericBatch(columnNames: names, columns: [[1, 1, 1], [1, 1, 1]])
+            let source = try PreparedNumericBatch(columnNames: names, columns: [[1, .infinity, 1], [1, 1, 1]])
             let inputBudget = try MemoryBudget(limit: 1_048_576)
             let poolBudget = try MemoryBudget(limit: 2_097_152)
             let config = try CoreMLMatrixPool.Configuration(retainedBytes: 1_048_576, requestBytes: 131_072)

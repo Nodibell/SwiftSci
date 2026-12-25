@@ -70,7 +70,6 @@ struct KMeansTests {
     }
 }
 
-#if os(macOS)
 import Testing
 @testable import SwiftCluster
 
@@ -108,6 +107,46 @@ struct KMeansRobustnessTests {
         let km = try KMeans(nClusters: 2, device: .cpu)
         try await km.fit(features: rows)
         #expect(try await km.predict(features: rows).count == 8)
+    }
+}
+
+#if canImport(MLX)
+import MLX
+
+/// One model, both backends: with `.auto`, six rows route to the CPU, and `fit(X:)` always uses the GPU.
+@Suite("KMeans refits across backends")
+struct KMeansRefitTests {
+    static let near: [[Double]] = [[0, 0], [0.2, 0.1], [0.1, 0.3], [9, 9], [9.2, 9.1], [9.1, 9.3]]
+    static let far: [[Double]] = [[100, 100], [100.2, 100.1], [100.1, 100.3], [200, 0], [200.2, 0.1], [200.1, 0.3]]
+    static var farArray: MLXArray { MLXArray(far.flatMap { $0.map(Float.init) }).reshaped([6, 2]) }
+
+    static func sorted(_ centroids: [[Double]]?) -> [[Double]] {
+        (centroids ?? []).sorted { $0[0] < $1[0] }
+    }
+
+    @Test("A GPU refit after a CPU fit reports the new centroids")
+    func gpuAfterCPU() async throws {
+        let model = try KMeans(nClusters: 2, device: .auto)
+        try await model.fit(features: Self.near)
+        #expect(await model.resolvedDevice == .cpu)
+        try await model.fit(X: Self.farArray)
+        #expect(await model.resolvedDevice == .gpu)
+        let centroids = Self.sorted(await model.getCentroids())
+        #expect(centroids.count == 2)
+        #expect(centroids.allSatisfy { $0[0] > 50 })   // the far clusters, not the stale near ones
+        let labels = try await model.predict(features: Self.far)
+        #expect(Set(labels[0..<3]).count == 1 && Set(labels[3..<6]).count == 1 && labels[0] != labels[3])
+    }
+
+    @Test("A CPU refit after a GPU fit clears the MLX centroids")
+    func cpuAfterGPU() async throws {
+        let model = try KMeans(nClusters: 2, device: .auto)
+        try await model.fit(X: Self.farArray)
+        #expect(await model.hasGPUCentroids)
+        try await model.fit(features: Self.near)
+        #expect(await model.resolvedDevice == .cpu)
+        #expect(await !model.hasGPUCentroids)
+        #expect(Self.sorted(await model.getCentroids()).allSatisfy { $0[0] < 10 })
     }
 }
 #endif

@@ -1,18 +1,24 @@
-#if os(macOS)
 import Foundation
 import Accelerate
+#if canImport(MLX)
 import MLX
+#endif
+import SwiftDataFrame
 import SwiftPreprocessing
 
+// SAFETY: Wraps a mutable buffer base pointer where concurrentPerform workers write disjoint indices before joining.
 private struct SendablePointer<T>: @unchecked Sendable {
     let pointer: UnsafeMutablePointer<T>
 }
 
+// SAFETY: Wraps a read-only buffer pointer scoped to a single joined concurrentPerform call.
 private struct SendableBufferPointer<T>: @unchecked Sendable {
     let pointer: UnsafeBufferPointer<T>
 }
 
 /// K-Means clustering with CPU (vDSP) and GPU (MLX) backends via hardware routing.
+///
+/// Runs on the CPU everywhere, and on the GPU through MLX where MLX is linked.
 public actor KMeans {
     /// The n clusters.
     public let nClusters: Int
@@ -26,8 +32,14 @@ public actor KMeans {
     /// Device actually used for the last `fit` (after `.auto` resolution).
     public private(set) var resolvedDevice: ExecutionDevice?
 
-    /// Centroids as an MLX array `[nClusters, nFeatures]` (populated by both backends).
+    #if canImport(MLX)
+    /// Centroids of the last GPU fit as an MLX array `[nClusters, nFeatures]`; `nil` after a CPU fit.
+    /// Use ``getCentroids()`` for the centroids of either backend.
     public private(set) var centroids: MLXArray?
+
+    /// Whether ``centroids`` holds a GPU fit (`MLXArray` is not `Sendable`, so tests read this instead).
+    var hasGPUCentroids: Bool { centroids != nil }
+    #endif
 
     /// CPU-side centroid matrix (source of truth after a CPU fit).
     private var cpuCentroids: [[Double]]?
@@ -37,6 +49,42 @@ public actor KMeans {
 
     /// Alias for `seed`, providing Scikit-Learn compatible naming.
     public var randomState: Int { seed }
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let nClusters: Int
+        let maxIterations: Int
+        let tolerance: Float
+        let seed: Int
+        let requestedDevice: ExecutionDevice
+        let resolvedDevice: ExecutionDevice?
+        let centroids: [[Double]]
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ClusterPersistence.validateFormatVersion(state.formatVersion, modelName: "KMeans")
+        guard state.nClusters > 0 else {
+            throw ClusterError.invalidParameter("nClusters must be greater than 0.")
+        }
+        guard state.maxIterations > 0 else {
+            throw ClusterError.invalidParameter("maxIterations must be greater than 0.")
+        }
+        guard state.tolerance.isFinite, state.tolerance >= 0 else {
+            throw ClusterError.invalidParameter("KMeans persisted tolerance must be finite and non-negative.")
+        }
+        guard state.centroids.count == state.nClusters else {
+            throw ClusterError.invalidParameter("KMeans persisted centroid count does not match nClusters.")
+        }
+        _ = try Self.validateFiniteRectangular(state.centroids)
+
+        self.nClusters = state.nClusters
+        self.maxIterations = state.maxIterations
+        self.tolerance = state.tolerance
+        self.seed = state.seed
+        self.requestedDevice = state.requestedDevice
+        self.resolvedDevice = state.resolvedDevice
+        self.cpuCentroids = state.centroids
+    }
 
     /// Creates a new K-Means clustering model.
     /// - Parameters:
@@ -60,6 +108,9 @@ public actor KMeans {
         }
         guard maxIterations > 0 else {
             throw ClusterError.invalidParameter("maxIterations must be greater than 0.")
+        }
+        guard tolerance.isFinite, tolerance >= 0, Float(tolerance).isFinite else {
+            throw ClusterError.invalidParameter("tolerance must be finite, non-negative, and representable as Float.")
         }
         self.nClusters = nClusters
         self.maxIterations = maxIterations
@@ -115,11 +166,24 @@ public actor KMeans {
         )
         resolvedDevice = device
 
+        #if canImport(MLX)
         switch device {
         case .cpu:
             try fitCPU(features: features)
+            self.centroids = nil
         case .gpu, .ane, .auto:
-            let X = MLXArray(features.flatMap { $0.map { Float($0) } })
+            var flatFloats = [Float]()
+            flatFloats.reserveCapacity(numSamples * numFeatures)
+            for row in features {
+                for v in row {
+                    let fv = Float(v)
+                    guard fv.isFinite else {
+                        throw ClusterError.invalidParameter("K-Means GPU input exceeds Float32 finite range.")
+                    }
+                    flatFloats.append(fv)
+                }
+            }
+            let X = MLXArray(flatFloats)
                 .reshaped([numSamples, numFeatures])
             let initCents = kmeansPlusPlusInitCPU(features: features, nClusters: nClusters, seed: seed)
             let initCentsArray = MLXArray(initCents.flatMap { $0.map { Float($0) } })
@@ -130,10 +194,16 @@ public actor KMeans {
                 Self.runFitGPU(X: X, initialCentroids: initCentsArray, maxIterations: maxIters, tolerance: Float(tol))
             }
             self.centroids = cents
+            cpuCentroids = nil
             cpuCentroids = getCentroids()
         }
+        #else
+        // Without MLX the router resolves every request to the CPU.
+        try fitCPU(features: features)
+        #endif
     }
 
+    #if canImport(MLX)
     /// Fits K-Means on an MLX tensor (forces GPU path after setting MLX device).
     /// - Parameters:
     ///   - X: 2D MLXArray or matrix representing input feature observations.
@@ -186,8 +256,10 @@ public actor KMeans {
             Self.runFitGPU(X: X, initialCentroids: initCentsArray, maxIterations: maxIters, tolerance: Float(tol))
         }
         self.centroids = cents
+        cpuCentroids = nil
         cpuCentroids = getCentroids()
     }
+    #endif
 
     /// Predicts cluster indices for each sample row.
     /// - Parameters:
@@ -196,12 +268,18 @@ public actor KMeans {
     /// - Returns: Predicted zero-based cluster index for each input row.
     public func predict(features: [[Double]]) throws -> [Int] {
         guard !features.isEmpty else { return [] }
+        #if canImport(MLX)
         guard cpuCentroids != nil || self.centroids != nil else {
             throw ClusterError.fittingRequired
         }
         let expectedCols = cpuCentroids?.first?.count ?? self.centroids?.shape[1]
+        #else
+        guard cpuCentroids != nil else { throw ClusterError.fittingRequired }
+        let expectedCols = cpuCentroids?.first?.count
+        #endif
         let numFeatures = try Self.validateFiniteRectangular(features, expectedFeatures: expectedCols)
-        if let cpuCentroids, resolvedDevice == .cpu {
+        #if canImport(MLX)
+        if let cpuCentroids, resolvedDevice == .cpu || self.centroids == nil {
             return predictCPU(features: features, centroids: cpuCentroids)
         }
         let numSamples = features.count
@@ -209,7 +287,14 @@ public actor KMeans {
             .reshaped([numSamples, numFeatures])
         let labels = try predict(X: X)
         return labels.asArray(Int32.self).map { Int($0) }
+        #else
+        guard let cpuCentroids else { throw ClusterError.fittingRequired }
+        _ = numFeatures
+        return predictCPU(features: features, centroids: cpuCentroids)
+        #endif
     }
+
+    #if canImport(MLX)
 
     /// Predict.
     /// - Parameters:
@@ -217,7 +302,13 @@ public actor KMeans {
     /// - Throws: An error if the operation fails.
     /// - Returns: A `MLXArray` result.
     public func predict(X: MLXArray) throws -> MLXArray {
-        guard let centroids = self.centroids else {
+        let centroids: MLXArray
+        if let gpuCentroids = self.centroids {
+            centroids = gpuCentroids
+        } else if let cpuCentroids, !cpuCentroids.isEmpty, !cpuCentroids[0].isEmpty {
+            centroids = MLXArray(cpuCentroids.flatMap { $0.map { Float($0) } })
+                .reshaped([cpuCentroids.count, cpuCentroids[0].count])
+        } else {
             throw ClusterError.fittingRequired
         }
         guard X.size > 0 else { throw ClusterError.emptyInput }
@@ -234,11 +325,13 @@ public actor KMeans {
         let dists = sqrt((diff * diff).sum(axis: -1))
         return argMin(dists, axis: -1)
     }
+    #endif
 
     /// Get centroids.
     /// - Returns: A `[[Double]]?` result.
     public func getCentroids() -> [[Double]]? {
         if let cpuCentroids { return cpuCentroids }
+        #if canImport(MLX)
         guard let centroids = centroids else { return nil }
         let flatArray = centroids.asArray(Float.self)
         let numClusters = centroids.shape[0]
@@ -254,9 +347,14 @@ public actor KMeans {
             result.append(row)
         }
         return result
+        #else
+        return nil
+        #endif
     }
 
     // MARK: – GPU (MLX)
+
+    #if canImport(MLX)
 
     private static func runFitGPU(X: MLXArray, initialCentroids: MLXArray, maxIterations: Int, tolerance: Float) -> MLXArray {
         let nClusters = initialCentroids.shape[0]
@@ -290,6 +388,7 @@ public actor KMeans {
 
         return currentCentroids
     }
+    #endif
 
     // MARK: – CPU (vDSP)
 
@@ -511,4 +610,44 @@ public actor KMeans {
         return sampledCentroids
     }
 }
-#endif // os(macOS)
+
+extension KMeans: Fittable, Persistable {
+    /// Fits K-Means on a 2D feature matrix (`Fittable` conformance).
+    /// - Parameter input: 2D array of input feature vectors of shape `[N, P]`.
+    /// - Throws: `ClusterError` if validation or fitting fails.
+    public func fit(_ input: [[Double]]) async throws {
+        try await fit(features: input)
+    }
+
+    /// Saves the K-Means configuration and portable CPU `[[Double]]` centroids to `url`.
+    ///
+    /// When fitted on GPU, centroids are extracted from `MLXArray` to `[[Double]]` so the
+    /// saved checkpoint loads cleanly on both CPU-only and GPU-enabled platforms.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ClusterError.fittingRequired` if unfitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard let centroids = getCentroids(), !centroids.isEmpty else {
+            throw ClusterError.fittingRequired
+        }
+        let state = PersistedState(
+            formatVersion: ClusterPersistence.currentFormatVersion,
+            nClusters: nClusters,
+            maxIterations: maxIterations,
+            tolerance: tolerance,
+            seed: seed,
+            requestedDevice: requestedDevice,
+            resolvedDevice: resolvedDevice,
+            centroids: centroids
+        )
+        try ClusterPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `KMeans` model and its centroids from `url`.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `KMeans` ready for prediction without retraining.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> KMeans {
+        let state = try ClusterPersistence.load(PersistedState.self, from: url)
+        return try KMeans(persistedState: state)
+    }
+}

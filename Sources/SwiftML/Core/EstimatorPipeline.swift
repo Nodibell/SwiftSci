@@ -1,9 +1,8 @@
 import Foundation
 @_exported import SwiftPreprocessing
 
-/// Chains preprocessing with a classification estimator. Fits exclude predictions and
-/// other fits. Changing configuration after fitting requires another successful fit.
-public final class ClassificationPipeline: ClassifierEstimator, @unchecked Sendable {
+// SAFETY: All mutable pipeline state (transformers, fittedFeatureNames, fit/prediction counters, generation) is synchronized by lock (NSLock).
+final class PipelineExecutionState: @unchecked Sendable {
     private struct State {
         var transformers: [any PreprocessingTransformer]
         var fittedFeatureNames: [String]?
@@ -17,23 +16,99 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
     private let lock = NSLock()
     private var state: State
 
-    /// Transformer configuration. Replacing it after a fit starts requires refitting.
-    public var transformers: [any PreprocessingTransformer] {
+    init(transformers: [any PreprocessingTransformer], fittedFeatureNames: [String]? = nil) {
+        self.state = State(transformers: transformers, fittedFeatureNames: fittedFeatureNames)
+    }
+
+    var transformers: [any PreprocessingTransformer] {
         get { lock.withLock { state.transformers } }
         set {
             lock.withLock {
                 state.transformers = newValue
                 state.configurationGeneration &+= 1
-                if state.hasStartedFit { state.needsSuccessfulFit = true }
+                if state.hasStartedFit || state.fitting || state.fittedFeatureNames != nil {
+                    state.needsSuccessfulFit = true
+                }
             }
         }
+    }
+
+    func verifyGeneration(_ generation: UInt64) throws {
+        try lock.withLock {
+            guard state.configurationGeneration == generation else {
+                state.needsSuccessfulFit = true
+                throw SwiftMLError.invalidParameter("Pipeline configuration changed during fitting; fit again")
+            }
+        }
+    }
+
+    var fittedFeatureNames: [String]? {
+        lock.withLock { state.fittedFeatureNames }
+    }
+
+    func beginFit() throws -> (transformers: [any PreprocessingTransformer], generation: UInt64) {
+        try lock.withLock {
+            guard !state.fitting, state.activePredictionCount == 0 else {
+                throw SwiftMLError.invalidParameter("Pipeline fitting requires no active fit or predictions")
+            }
+            state.fitting = true
+            // A failed refit must not brick an already fitted pipeline: estimators commit atomically, so the
+            // previous fit stays valid unless this fit actually commits or its configuration changes.
+            let wasFitted = state.hasStartedFit && !state.needsSuccessfulFit
+            state.hasStartedFit = true
+            if !wasFitted { state.needsSuccessfulFit = true }
+            return (state.transformers, state.configurationGeneration)
+        }
+    }
+
+    func commitFit(transformers: [any PreprocessingTransformer], featureNames: [String]?,
+                   generation: UInt64) throws {
+        try lock.withLock {
+            guard state.configurationGeneration == generation else {
+                // The estimator is already refitted while the transformers are not: require another fit.
+                state.needsSuccessfulFit = true
+                throw SwiftMLError.invalidParameter("Pipeline configuration changed during fitting; fit again")
+            }
+            state.transformers = transformers
+            state.fittedFeatureNames = featureNames
+            state.needsSuccessfulFit = false
+        }
+    }
+
+    func endFit() {
+        lock.withLock { state.fitting = false }
+    }
+
+    func beginPrediction() throws -> (transformers: [any PreprocessingTransformer], featureNames: [String]?) {
+        try lock.withLock {
+            guard !state.fitting, !state.needsSuccessfulFit else { throw SwiftMLError.modelNotFitted }
+            state.activePredictionCount += 1
+            return (state.transformers, state.fittedFeatureNames)
+        }
+    }
+
+    func endPrediction() {
+        lock.withLock { state.activePredictionCount -= 1 }
+    }
+}
+
+/// Chains preprocessing with a classification estimator. Fits exclude predictions and
+/// other fits. Changing configuration after fitting requires another successful fit.
+// SAFETY: Mutable pipeline state is delegated to executionState (NSLock-backed PipelineExecutionState); estimator is immutable.
+public final class ClassificationPipeline: ClassifierEstimator, @unchecked Sendable {
+    private let executionState: PipelineExecutionState
+
+    /// Transformer configuration. Replacing it after a fit starts requires refitting.
+    public var transformers: [any PreprocessingTransformer] {
+        get { executionState.transformers }
+        set { executionState.transformers = newValue }
     }
     /// The estimator.
     public let estimator: any ClassifierEstimator
 
     /// Creates a classification pipeline.
     public init(transformers: [any PreprocessingTransformer] = [], estimator: any ClassifierEstimator) {
-        self.state = State(transformers: transformers)
+        self.executionState = PipelineExecutionState(transformers: transformers)
         self.estimator = estimator
     }
 
@@ -44,17 +119,17 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
     ///   - fittedFeatureNames: Prepared-batch column names seen during fitting, or `nil` for row-array fits.
     public init(transformers: [any PreprocessingTransformer], estimator: any ClassifierEstimator,
                 fittedFeatureNames: [String]?) {
-        self.state = State(transformers: transformers, fittedFeatureNames: fittedFeatureNames)
+        self.executionState = PipelineExecutionState(transformers: transformers, fittedFeatureNames: fittedFeatureNames)
         self.estimator = estimator
     }
 
     /// Prepared-batch column names seen during the last successful fit; `nil` after a row-array fit.
-    public var fittedFeatureNames: [String]? { lock.withLock { state.fittedFeatureNames } }
+    public var fittedFeatureNames: [String]? { executionState.fittedFeatureNames }
 
     /// Fits preprocessing only on the supplied training rows, then fits the classifier.
     public func fit(features: [[Double]], targets: [Double]) async throws {
-        var configuration = try beginFit()
-        defer { endFit() }
+        var configuration = try executionState.beginFit()
+        defer { executionState.endFit() }
         var current = features
         for i in configuration.transformers.indices {
             try configuration.transformers[i].fit(current)
@@ -63,15 +138,16 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
                 throw SwiftMLError.dimensionMismatch(expected: features.count, got: current.count)
             }
         }
+        try executionState.verifyGeneration(configuration.generation)
         try await estimator.fit(features: current, targets: targets)
-        try commitFit(transformers: configuration.transformers, featureNames: nil,
-                      generation: configuration.generation)
+        try executionState.commitFit(transformers: configuration.transformers, featureNames: nil,
+                                     generation: configuration.generation)
     }
 
     /// Predicts labels after applying the fitted preprocessing steps.
     public func predict(features: [[Double]]) async throws -> [Int] {
-        let configuration = try beginPrediction()
-        defer { endPrediction() }
+        let configuration = try executionState.beginPrediction()
+        defer { executionState.endPrediction() }
         var current = features
         for transformer in configuration.transformers {
             current = try transformer.transform(current)
@@ -88,8 +164,8 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
 
     /// Predicts probabilities after applying the fitted preprocessing steps.
     public func predictProbability(features: [[Double]]) async throws -> [[Double]] {
-        let configuration = try beginPrediction()
-        defer { endPrediction() }
+        let configuration = try executionState.beginPrediction()
+        defer { executionState.endPrediction() }
         var current = features
         for transformer in configuration.transformers {
             current = try transformer.transform(current)
@@ -118,17 +194,18 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
         let featureNames = features.columnNames
         let rowCount = features.rowCount
         let mapping = features.originalRowMapping
-        var configuration = try beginFit()
-        defer { endFit() }
+        var configuration = try executionState.beginFit()
+        defer { executionState.endFit() }
         var current = consume features
         for i in configuration.transformers.indices {
             try configuration.transformers[i].fit(current)
             current = try configuration.transformers[i].transform(consuming: consume current)
             try Self.requireRows(current, count: rowCount, mapping: mapping)
         }
+        try executionState.verifyGeneration(configuration.generation)
         try await estimator.fit(features: current, targets: targets)
-        try commitFit(transformers: configuration.transformers, featureNames: featureNames,
-                      generation: configuration.generation)
+        try executionState.commitFit(transformers: configuration.transformers, featureNames: featureNames,
+                                     generation: configuration.generation)
     }
 
     /// Predicts labels in the supplied prepared row order.
@@ -138,8 +215,8 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
 
     /// Allows preprocessing to reuse uniquely owned prediction columns.
     public func predict(consuming features: consuming PreparedNumericBatch) async throws -> [Int] {
-        let configuration = try beginPrediction()
-        defer { endPrediction() }
+        let configuration = try executionState.beginPrediction()
+        defer { executionState.endPrediction() }
         let rowCount = features.rowCount
         let current = try Self.transform(consuming: consume features,
                                          transformers: configuration.transformers,
@@ -158,8 +235,8 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
 
     /// Allows preprocessing to reuse uniquely owned probability-input columns.
     public func predictProbability(consuming features: consuming PreparedNumericBatch) async throws -> [[Double]] {
-        let configuration = try beginPrediction()
-        defer { endPrediction() }
+        let configuration = try executionState.beginPrediction()
+        defer { executionState.endPrediction() }
         let rowCount = features.rowCount
         let current = try Self.transform(consuming: consume features,
                                          transformers: configuration.transformers,
@@ -186,46 +263,6 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
         return current
     }
 
-    private func beginFit() throws -> (transformers: [any PreprocessingTransformer], generation: UInt64) {
-        try lock.withLock {
-            guard !state.fitting, state.activePredictionCount == 0 else {
-                throw SwiftMLError.invalidParameter("Pipeline fitting requires no active fit or predictions")
-            }
-            state.fitting = true
-            state.hasStartedFit = true
-            state.needsSuccessfulFit = true
-            return (state.transformers, state.configurationGeneration)
-        }
-    }
-
-    private func commitFit(transformers: [any PreprocessingTransformer], featureNames: [String]?,
-                           generation: UInt64) throws {
-        try lock.withLock {
-            guard state.configurationGeneration == generation else {
-                throw SwiftMLError.invalidParameter("Pipeline configuration changed during fitting; fit again")
-            }
-            state.transformers = transformers
-            state.fittedFeatureNames = featureNames
-            state.needsSuccessfulFit = false
-        }
-    }
-
-    private func endFit() {
-        lock.withLock { state.fitting = false }
-    }
-
-    private func beginPrediction() throws -> (transformers: [any PreprocessingTransformer], featureNames: [String]?) {
-        try lock.withLock {
-            guard !state.fitting, !state.needsSuccessfulFit else { throw SwiftMLError.modelNotFitted }
-            state.activePredictionCount += 1
-            return (state.transformers, state.fittedFeatureNames)
-        }
-    }
-
-    private func endPrediction() {
-        lock.withLock { state.activePredictionCount -= 1 }
-    }
-
     private static func requireRows(_ batch: PreparedNumericBatch, count: Int, mapping: [Int]?) throws {
         guard batch.rowCount == count else {
             throw SwiftMLError.dimensionMismatch(expected: count, got: batch.rowCount)
@@ -246,16 +283,18 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
     }
 }
 
-/// Configure transformers before fitting. Serialize fit calls and configuration changes;
-/// prediction during fitting is unsupported. Prepared input is opt-in.
 /// A supervised regression pipeline that chains zero or more preprocessing transformers
-/// with a final regression estimator.
+/// with a final regression estimator. Fits exclude predictions and other fits; changing
+/// configuration after fitting requires another successful fit.
+// SAFETY: Mutable pipeline state is delegated to executionState (NSLock-backed PipelineExecutionState); estimator is immutable.
 public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
-    private var fittedFeatureNames: [String]?
-    private var needsSuccessfulFit = false
+    private let executionState: PipelineExecutionState
 
-    /// The transformers.
-    public var transformers: [any PreprocessingTransformer]
+    /// The transformers. Replacing them after a fit starts requires refitting.
+    public var transformers: [any PreprocessingTransformer] {
+        get { executionState.transformers }
+        set { executionState.transformers = newValue }
+    }
     /// The estimator.
     public let estimator: any RegressorEstimator
 
@@ -264,7 +303,7 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
     ///   - transformers: The transformers.
     ///   - estimator: The estimator.
     public init(transformers: [any PreprocessingTransformer] = [], estimator: any RegressorEstimator) {
-        self.transformers = transformers
+        self.executionState = PipelineExecutionState(transformers: transformers)
         self.estimator = estimator
     }
 
@@ -275,13 +314,12 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
     ///   - fittedFeatureNames: Prepared-batch column names seen during fitting, or `nil` for row-array fits.
     public init(transformers: [any PreprocessingTransformer], estimator: any RegressorEstimator,
                 fittedFeatureNames: [String]?) {
-        self.transformers = transformers
+        self.executionState = PipelineExecutionState(transformers: transformers, fittedFeatureNames: fittedFeatureNames)
         self.estimator = estimator
-        self.fittedFeatureNames = fittedFeatureNames
     }
 
     /// Prepared-batch column names seen during the last successful fit; `nil` after a row-array fit.
-    public var preparedFeatureNames: [String]? { fittedFeatureNames }
+    public var preparedFeatureNames: [String]? { executionState.fittedFeatureNames }
 
     /// Fit.
     /// - Parameters:
@@ -289,15 +327,17 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
     ///   - targets: The targets.
     /// - Throws: An error if the operation fails.
     public func fit(features: [[Double]], targets: [Double]) async throws {
-        needsSuccessfulFit = true
+        var configuration = try executionState.beginFit()
+        defer { executionState.endFit() }
         var current = features
-        for i in 0..<transformers.count {
-            try transformers[i].fit(current)
-            current = try transformers[i].transform(current)
+        for i in configuration.transformers.indices {
+            try configuration.transformers[i].fit(current)
+            current = try configuration.transformers[i].transform(current)
         }
+        try executionState.verifyGeneration(configuration.generation)
         try await estimator.fit(features: current, targets: targets)
-        fittedFeatureNames = nil
-        needsSuccessfulFit = false
+        try executionState.commitFit(transformers: configuration.transformers, featureNames: nil,
+                                     generation: configuration.generation)
     }
 
     /// Predict.
@@ -306,9 +346,10 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
     /// - Throws: An error if the operation fails.
     /// - Returns: A `[Double]` result.
     public func predict(features: [[Double]]) async throws -> [Double] {
-        guard !needsSuccessfulFit else { throw SwiftMLError.modelNotFitted }
+        let configuration = try executionState.beginPrediction()
+        defer { executionState.endPrediction() }
         var current = features
-        for transformer in transformers {
+        for transformer in configuration.transformers {
             current = try transformer.transform(current)
         }
         return try await estimator.predict(features: current)
@@ -329,16 +370,18 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
             throw SwiftMLError.invalidParameter("Prepared regression requires unique names and aligned finite targets")
         }
         try features.requireFinite()
-        needsSuccessfulFit = true
         let featureNames = features.columnNames
+        var configuration = try executionState.beginFit()
+        defer { executionState.endFit() }
         var current = consume features
-        for i in transformers.indices {
-            try transformers[i].fit(current)
-            current = try transformers[i].transform(consuming: consume current)
+        for i in configuration.transformers.indices {
+            try configuration.transformers[i].fit(current)
+            current = try configuration.transformers[i].transform(consuming: consume current)
         }
+        try executionState.verifyGeneration(configuration.generation)
         try await estimator.fit(features: current, targets: targets)
-        fittedFeatureNames = featureNames
-        needsSuccessfulFit = false
+        try executionState.commitFit(transformers: configuration.transformers, featureNames: featureNames,
+                                     generation: configuration.generation)
     }
 
     /// Predicts prepared features in the same named order used during prepared fitting.
@@ -348,16 +391,17 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
     }
 
     /// Predicts from prepared input whose unique storage can be reused during
-    /// preprocessing. Fitting and configuration changes must remain serialized.
+    /// preprocessing. Concurrent fits and configuration changes are synchronized safely.
     public func predict(consuming features: consuming PreparedNumericBatch) async throws -> [Double] {
-        guard !needsSuccessfulFit else { throw SwiftMLError.modelNotFitted }
-        if let fittedFeatureNames, fittedFeatureNames != features.columnNames {
+        let configuration = try executionState.beginPrediction()
+        defer { executionState.endPrediction() }
+        if let fittedFeatureNames = configuration.featureNames, fittedFeatureNames != features.columnNames {
             throw SwiftMLError.invalidParameter("Prediction feature names or order differ from training")
         }
         try features.requireFinite()
         let rowCount = features.rowCount
         var current = consume features
-        for transformer in transformers { current = try transformer.transform(consuming: consume current) }
+        for transformer in configuration.transformers { current = try transformer.transform(consuming: consume current) }
         let prediction = try await estimator.predict(features: current)
         guard prediction.count == rowCount else {
             throw SwiftMLError.dimensionMismatch(expected: rowCount, got: prediction.count)

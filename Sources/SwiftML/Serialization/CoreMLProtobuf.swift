@@ -760,6 +760,141 @@ internal func buildGBDTTreeEnsembleRegressorModel(
     return model.data
 }
 
+// MARK: - HistGradientBoosting Builders
+
+/// Encodes a single `HistTreeNode` array into `TreeEnsembleParameters` (`TreeNode` messages) using exact
+/// continuous thresholds (`continuousThreshold`) and scaled leaf deltas (`node.value * learningRate`)
+/// targeting `evaluationIndex`.
+private func encodeHistTree(
+    into params: inout ProtobufWriter,
+    nodes: [HistTreeNode],
+    treeId: Int,
+    evaluationIndex: Int,
+    learningRate: Double
+) {
+    for (nodeId, node) in nodes.enumerated() {
+        var n = ProtobufWriter()
+        n.writeVarintField(fieldNumber: TreeNodeField.treeId, value: UInt64(treeId))
+        n.writeVarintField(fieldNumber: TreeNodeField.nodeId, value: UInt64(nodeId))
+        if node.isLeaf {
+            n.writeVarintField(fieldNumber: TreeNodeField.nodeBehavior, value: TreeNodeBehavior.leafNode.rawValue)
+            var leaf = ProtobufWriter()
+            leaf.writeVarintField(fieldNumber: EvaluationInfoField.evaluationIndex, value: UInt64(evaluationIndex))
+            leaf.writeDoubleField(fieldNumber: EvaluationInfoField.evaluationValue, value: node.value * learningRate)
+            n.writeBytesField(fieldNumber: TreeNodeField.evaluationInfo, bytes: leaf.data)
+        } else {
+            n.writeVarintField(fieldNumber: TreeNodeField.nodeBehavior, value: TreeNodeBehavior.branchOnValueLessThanEqual.rawValue)
+            n.writeVarintField(fieldNumber: TreeNodeField.branchFeatureIndex, value: UInt64(node.featureIndex))
+            n.writeDoubleField(fieldNumber: TreeNodeField.branchFeatureValue, value: node.continuousThreshold)
+            n.writeVarintField(fieldNumber: TreeNodeField.trueChildNodeId, value: UInt64(node.leftChild))
+            n.writeVarintField(fieldNumber: TreeNodeField.falseChildNodeId, value: UInt64(node.rightChild))
+        }
+        params.writeBytesField(fieldNumber: TreeEnsembleParametersField.nodes, bytes: n.data)
+    }
+}
+
+/// Builds a binary `.mlmodel` (`TreeEnsembleClassifier` with `Classification_SoftMax`) for a fitted
+/// ``HistGradientBoostingClassifier`` (binary or multiclass).
+internal func buildHistGBDTClassifierModel(
+    name: String,
+    input: CoreMLClassifierInputKind,
+    outputName: String,
+    probabilitiesName: String?,
+    state: HistGradientBoostingClassifierModelState,
+    classLabels: CoreMLClassLabels
+) -> Data {
+    var model = ProtobufWriter()
+    model.writeVarintField(fieldNumber: ModelField.specificationVersion, value: 4)
+    model.writeBytesField(
+        fieldNumber: ModelField.description,
+        bytes: buildClassifierModelDescription(
+            input: input,
+            outputLabelName: outputName,
+            probabilitiesName: probabilitiesName,
+            usesStringLabels: classLabels.usesStringLabels
+        )
+    )
+
+    let numClasses = max(2, state.classes.count)
+    var params = ProtobufWriter()
+    params.writeVarintField(fieldNumber: TreeEnsembleParametersField.numPredictionDimensions, value: UInt64(numClasses))
+
+    if numClasses == 2 {
+        // Binary logits: [0, logOdds] under SoftMax equals [1 - sigmoid(logOdds), sigmoid(logOdds)].
+        params.writePackedDoublesField(
+            fieldNumber: TreeEnsembleParametersField.basePredictionValue,
+            values: [0.0, state.initialLogOdds]
+        )
+        for (treeIdx, nodes) in state.trees.enumerated() {
+            encodeHistTree(
+                into: &params,
+                nodes: nodes,
+                treeId: treeIdx,
+                evaluationIndex: 1,
+                learningRate: state.learningRate
+            )
+        }
+    } else {
+        params.writePackedDoublesField(
+            fieldNumber: TreeEnsembleParametersField.basePredictionValue,
+            values: state.multiclassInitialLogOdds
+        )
+        for (iterIdx, iterTrees) in state.multiclassTrees.enumerated() {
+            for (classIdx, nodes) in iterTrees.enumerated() {
+                encodeHistTree(
+                    into: &params,
+                    nodes: nodes,
+                    treeId: iterIdx * numClasses + classIdx,
+                    evaluationIndex: classIdx,
+                    learningRate: state.learningRate
+                )
+            }
+        }
+    }
+
+    var clf = ProtobufWriter()
+    clf.writeBytesField(fieldNumber: TreeEnsembleClassifierField.treeEnsemble, bytes: params.data)
+    clf.writeVarintField(fieldNumber: TreeEnsembleClassifierField.postTransform, value: 1) // Classification_SoftMax
+    encodeClassLabelsField(
+        into: &clf,
+        labels: classLabels,
+        stringField: TreeEnsembleClassifierField.stringClassLabels,
+        int64Field: TreeEnsembleClassifierField.int64ClassLabels
+    )
+
+    model.writeBytesField(fieldNumber: ModelField.treeEnsembleClassifier, bytes: clf.data)
+    return model.data
+}
+
+/// Builds a binary `.mlmodel` (`TreeEnsembleRegressor`) for a fitted ``HistGradientBoostingRegressor``.
+internal func buildHistGBDTRegressorModel(
+    name: String,
+    inputNames: [String],
+    outputName: String,
+    state: HistGradientBoostingRegressorModelState
+) -> Data {
+    let flatTrees = state.trees.map { nodes in
+        nodes.map { node in
+            FlatTreeNode(
+                featureIndex: node.featureIndex,
+                threshold: node.continuousThreshold,
+                leftChild: node.leftChild,
+                rightChild: node.rightChild,
+                value: node.value,
+                isLeaf: node.isLeaf
+            )
+        }
+    }
+    return buildGBDTTreeEnsembleRegressorModel(
+        name: name,
+        inputNames: inputNames,
+        outputName: outputName,
+        treesNodes: flatTrees,
+        initialPrediction: state.initialMean,
+        learningRate: state.learningRate
+    )
+}
+
 // MARK: - Scaler builder
 
 /// Builds a binary `.mlmodel` payload encoding a feature standard scaler as a `Scaler`.

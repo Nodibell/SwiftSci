@@ -7,7 +7,7 @@ Exp.get_optimizer, LRScheduler, ModelEMA, load_ckpt and the model with its loss;
 of yolox/core/trainer.py that need CUDA or distributed training are rewritten (the same steps
 on one device). Datasets are read in YOLO format, as COCODataset would serve them.
 
-Reads the same JSON spec as Tests/SwiftDetectionTests/YOLOXFineTuneTests.swift:
+Reads the same JSON spec as Tests/SwiftVisionTests/YOLOX/YOLOXFineTuneTests.swift:
 
   python3 finetune_reference.py --yolox-src YOLOX --spec spec.json --make-list IMAGES --count 2000
       writes spec["trainList"]: a seeded sample of image paths (both sides train on it)

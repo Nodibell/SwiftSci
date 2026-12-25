@@ -136,57 +136,6 @@ struct NaiveBayesClassifierTests {
 
     // MARK: - Matrix Validation & Edge Cases for Pure Structs
 
-    @Test("MultinomialNaiveBayes rejects non-rectangular feature matrices and invalid values")
-    func testMultinomialNaiveBayesValidation() {
-        var mnb = MultinomialNaiveBayes()
-
-        // Non-rectangular
-        #expect(throws: SwiftMLError.self) {
-            try mnb.fit(X: [[1.0, 2.0, 3.0], [4.0, 5.0]], y: ["a", "b"])
-        }
-
-        // NaN
-        #expect(throws: SwiftMLError.self) {
-            try mnb.fit(X: [[Double.nan, 1.0], [0.0, 1.0]], y: ["a", "b"])
-        }
-
-        // Negative value
-        #expect(throws: SwiftMLError.self) {
-            try mnb.fit(X: [[-1.0, 2.0], [0.0, 1.0]], y: ["a", "b"])
-        }
-    }
-
-    @Test("MultinomialNaiveBayes preserves previous state on failed refit")
-    func testMultinomialNaiveBayesPreservesStateOnFailedRefit() throws {
-        var mnb = MultinomialNaiveBayes()
-        let validX: [[Double]] = [[5.0, 0.0], [0.0, 5.0]]
-        let validY = ["c1", "c2"]
-        try mnb.fit(X: validX, y: validY)
-
-        let initialClasses = mnb.classes
-        let initialPriors = mnb.classLogPriors
-
-        #expect(throws: SwiftMLError.self) {
-            try mnb.fit(X: [[1.0, 2.0], [1.0]], y: ["c1", "c2"])
-        }
-
-        #expect(mnb.classes == initialClasses)
-        #expect(mnb.classLogPriors == initialPriors)
-    }
-
-    @Test("MultinomialNaiveBayes batch predict throws on dimension mismatch")
-    func testMultinomialNaiveBayesBatchPredictThrowsOnMismatch() throws {
-        var mnb = MultinomialNaiveBayes()
-        try mnb.fit(X: [[2.0, 0.0], [0.0, 2.0]], y: ["c1", "c2"])
-
-        #expect(throws: SwiftMLError.self) {
-            _ = try mnb.predict(X: [[1.0, 0.0], [1.0, 0.0, 5.0]])
-        }
-
-        let preds = try mnb.predict(X: [[1.0, 0.0], [0.0, 1.0]])
-        #expect(preds == ["c1", "c2"])
-    }
-
     @Test("ComplementNaiveBayes requires at least 2 distinct classes and validates matrix")
     func testComplementNaiveBayesValidation() {
         var cnb = ComplementNaiveBayes()

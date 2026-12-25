@@ -63,12 +63,10 @@ public enum EstimatorModelState: Codable, Sendable {
         case let model as CalibratedClassifier:
             self = .calibratedClassifier(try await model.modelState())
         default:
-            #if os(macOS)
             if let model = classifier as? LinearSVC {
                 self = .linearSVC(try await model.modelState())
                 return
             }
-            #endif
             throw SwiftMLError.unsupportedOperation(
                 "\(type(of: classifier)) cannot be persisted; supported: LogisticRegression, LinearSVC, "
                 + "DecisionTreeClassifier, RandomForestClassifier, HistGradientBoostingClassifier, MLPClassifier, "
@@ -115,14 +113,18 @@ public enum EstimatorModelState: Codable, Sendable {
     public func makeClassifier() throws -> any ClassifierEstimator {
         switch self {
         case let .logisticRegression(state):
+            try validateLinearState(weights: state.weights, bias: state.bias, context: "LogisticRegression")
             return LogisticRegression(weights: state.weights, bias: state.bias, device: .cpu)
         case let .decisionTreeClassifier(state):
+            let classes = try validatedPersistedClasses(classes: state.classes, numClasses: nil, context: "DecisionTreeClassifier")
+            try validateFlatTree(state.nodes, numFeatures: state.numFeatures, integerLeaves: true, context: "DecisionTreeClassifier")
             return DecisionTreeClassifier(maxDepth: state.maxDepth, minSamplesSplit: state.minSamplesSplit,
                                           criterion: state.criterion == "entropy" ? .entropy : .gini,
                                           nodes: state.nodes, numFeatures: state.numFeatures,
-                                          classes: state.classes ?? [])
+                                          classes: classes)
         case let .randomForestClassifier(state):
-            let classes = state.classes ?? (0..<(state.numClasses ?? 0)).map(Double.init)
+            let classes = try validatedPersistedClasses(classes: state.classes, numClasses: state.numClasses, context: "RandomForestClassifier")
+            try validateFlatForest(state.trees, numFeatures: state.numFeatures, integerLeaves: true, context: "RandomForestClassifier")
             return RandomForestClassifier(nEstimators: state.nEstimators, maxDepth: state.maxDepth,
                                           minSamplesSplit: state.minSamplesSplit, maxFeatures: state.maxFeatures,
                                           maxSamples: state.maxSamples,
@@ -139,12 +141,7 @@ public enum EstimatorModelState: Codable, Sendable {
         case let .calibratedClassifier(state):
             return try CalibratedClassifier(modelState: state)
         case let .linearSVC(state):
-            #if os(macOS)
             return try LinearSVC(modelState: state)
-            #else
-            _ = state
-            throw SwiftMLError.unsupportedOperation("LinearSVC is available on macOS only")
-            #endif
         default:
             throw SwiftMLError.invalidInput("Estimator state holds a regressor, not a classifier")
         }
@@ -156,16 +153,20 @@ public enum EstimatorModelState: Codable, Sendable {
     public func makeRegressor() throws -> any RegressorEstimator {
         switch self {
         case let .linearRegression(state):
+            try validateLinearState(weights: state.weights, bias: state.bias, context: "LinearRegression")
             return LinearRegression(weights: state.weights, bias: state.bias, device: .cpu)
         case let .decisionTreeRegressor(state):
+            try validateFlatTree(state.nodes, numFeatures: state.numFeatures, context: "DecisionTreeRegressor")
             return DecisionTreeRegressor(maxDepth: state.maxDepth, minSamplesSplit: state.minSamplesSplit,
                                          nodes: state.nodes, numFeatures: state.numFeatures)
         case let .randomForestRegressor(state):
+            try validateFlatForest(state.trees, numFeatures: state.numFeatures, context: "RandomForestRegressor")
             return RandomForestRegressor(nEstimators: state.nEstimators, maxDepth: state.maxDepth,
                                          minSamplesSplit: state.minSamplesSplit, maxFeatures: state.maxFeatures,
                                          maxSamples: state.maxSamples, randomState: state.randomState,
                                          trees: state.trees, numFeatures: state.numFeatures)
         case let .gradientBoostedTreesRegressor(state):
+            try validateFlatForest(state.trees, numFeatures: state.numFeatures, context: "GradientBoostedTreesRegressor")
             return try GradientBoostedTreesRegressor(nEstimators: state.nEstimators, learningRate: state.learningRate,
                                                      maxDepth: state.maxDepth, minSamplesSplit: state.minSamplesSplit,
                                                      loss: state.loss, trees: state.trees,

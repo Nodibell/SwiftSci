@@ -1,7 +1,7 @@
 import Foundation
 
 /// OrdinalEncoder encodes 2D categorical features (strings) as integer ordinals (Double).
-public final class OrdinalEncoder: @unchecked Sendable {
+public struct OrdinalEncoder: Sendable {
     /// The categories.
     public private(set) var categories: [[String]] = []
     /// The unknown value.
@@ -17,7 +17,7 @@ public final class OrdinalEncoder: @unchecked Sendable {
     /// Fits the OrdinalEncoder by identifying unique sorted categories for each column.
     /// - Parameters:
     ///   - data: Raw input data array or matrix for transformation.
-    public func fit(_ data: [[String]]) {
+    public mutating func fit(_ data: [[String]]) {
         guard !data.isEmpty, !data[0].isEmpty else {
             self.categories = []
             return
@@ -85,7 +85,7 @@ public final class OrdinalEncoder: @unchecked Sendable {
     ///   - data: Raw input data array or matrix for transformation.
     /// - Throws: `PreprocessingError` or `SwiftMLError` if columns are missing, types are invalid, or arrays are empty.
     /// - Returns: 2D numerical matrix of shape `[N, P]`.
-    public func fitTransform(_ data: [[String]]) throws -> [[Double]] {
+    public mutating func fitTransform(_ data: [[String]]) throws -> [[Double]] {
         fit(data)
         return try transform(data)
     }

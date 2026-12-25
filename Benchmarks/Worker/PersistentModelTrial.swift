@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import CoreML
 import Foundation
 import SwiftPreprocessing
@@ -66,3 +68,4 @@ func persistentModelTrial(request: URL, output: URL) async -> Int32 {
         return 0
     } catch { fputs("Persistent model trial failed: \(error)\n", stderr); return 1 }
 }
+#endif // canImport(MLX)

@@ -72,7 +72,7 @@ extension DataFrame {
     public func detectLanguage(column name: String, targetColumn: String = "language") throws -> DataFrame {
         let docs = try extractDocuments(column: name)
         let detector = AppleLanguageDetector()
-        let languages: [String?] = docs.map { (try? detector.detectLanguage(text: $0)) ?? nil }
+        let languages: [String?] = try docs.map { try detector.detectLanguage(text: $0) }
         return try withColumn(targetColumn, column: TypedColumn<String>(name: targetColumn, values: languages))
     }
 
@@ -85,8 +85,8 @@ extension DataFrame {
     public func extractEntities(fromColumn name: String, targetColumn: String = "entities") throws -> DataFrame {
         let docs = try extractDocuments(column: name)
         let recognizer = AppleNamedEntityRecognizer()
-        let extracted: [String] = docs.map { text in
-            guard let entities = try? recognizer.extractEntities(from: text) else { return "" }
+        let extracted: [String] = try docs.map { text in
+            let entities = try recognizer.extractEntities(from: text)
             return entities.map { "\($0.text)(\($0.category.rawValue))" }.joined(separator: ", ")
         }
         return try withColumn(targetColumn, column: TypedColumn<String>(name: targetColumn, values: extracted))

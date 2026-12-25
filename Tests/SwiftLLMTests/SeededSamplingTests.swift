@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import MLX
 import MLXNN
@@ -16,8 +17,8 @@ struct SeededSamplingTests {
     }
 
     /// No layers and a zero output head: every step has the same uniform next-token distribution over 7 letters.
-    private func uniformModel() -> TransformerDecoder {
-        let model = TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0, hiddenDim: 8, numHeads: 1,
+    private func uniformModel() throws -> TransformerDecoder {
+        let model = try TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0, hiddenDim: 8, numHeads: 1,
                                                          maxSeqLen: 32, eosTokenIDs: [0]),
                                        tokenizer: LetterTokenizer())
         var head = [Float](repeating: 0, count: 64)
@@ -48,7 +49,7 @@ struct SeededSamplingTests {
 
     @Test("The same seed reproduces the same tokens regardless of MLX's global random state")
     func reproducible() async throws {
-        let model = uniformModel()
+        let model = try uniformModel()
         MLXRandom.seed(1)
         let first = try await text(model, seed: 42)
         MLXRandom.seed(999)
@@ -63,7 +64,7 @@ struct SeededSamplingTests {
     @Test("Seeded runs reproduce the stop reason and leave MLX's global random state untouched")
     func stopReasonAndGlobalState() async throws {
         // EOS (token 0) is reachable here, so runs end by `.stop` or `.length` depending on the draws.
-        let model = TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0, hiddenDim: 8, numHeads: 1,
+        let model = try TransformerDecoder(config: LLMConfig(vocabSize: 8, numLayers: 0, hiddenDim: 8, numHeads: 1,
                                                          maxSeqLen: 32, eosTokenIDs: [0]),
                                        tokenizer: LetterTokenizer())
         model.update(parameters: NestedDictionary.unflattened([
@@ -103,3 +104,4 @@ struct SeededSamplingTests {
     }
 }
 #endif
+#endif // canImport(MLX)

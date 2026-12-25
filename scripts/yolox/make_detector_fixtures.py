@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate YOLOX detector fixtures for SwiftDetectionTests (YOLOX plan, X5).
+"""Generate YOLOX detector fixtures for SwiftVisionTests (YOLOX plan, X5).
 
 Uses Megvii's own YOLOX code (Apache-2.0): `preproc`, `postprocess` and the model.
 

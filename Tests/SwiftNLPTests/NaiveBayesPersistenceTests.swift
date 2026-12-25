@@ -44,6 +44,34 @@ struct NaiveBayesPersistenceTests {
         try Data("[]".utf8).write(to: url); defer { try? FileManager.default.removeItem(at: url) }
         #expect(throws: (any Error).self) { try NaiveBayesClassifier.load(from: url) }
     }
+
+    private func trainAndRoundTrip<M: Fittable & Persistable>(
+        _ model: M,
+        input: M.FitInput
+    ) async throws -> M {
+        var mutableModel = model
+        try await mutableModel.fit(input)
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("nb-lifecycle-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await mutableModel.save(to: url)
+        return try await M.load(from: url)
+    }
+
+    @Test("Generic Fittable + Persistable round-trip preserves predictions")
+    func genericLifecycleRoundTrip() async throws {
+        let batch = try PreparedNumericBatch(
+            columnNames: ["w1", "w2", "w3", "label"],
+            columns: [
+                features.map { $0[0] },
+                features.map { $0[1] },
+                features.map { $0[2] },
+                [0.0, 0.0, 1.0, 1.0, 2.0, 2.0],
+            ]
+        )
+        let supervised = try PreparedSupervisedBatch(batch, targetColumn: "label")
+        let restored = try await trainAndRoundTrip(NaiveBayesClassifier(alpha: 0.5), input: supervised)
+        #expect(try await restored.predict(features: features) == [0, 0, 1, 1, 2, 2])
+    }
 }
 
 /// 3.16: `ComplementNaiveBayesClassifier` survives save/load and `predict` returns class labels.

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 @_exported import SwiftML
 #if canImport(Vision)
 import Vision
@@ -13,7 +14,7 @@ import ImageIO
 /// Classifier head backend configuration for ``TrainedVisionClassifier``.
 ///
 /// Each backend pairs Apple Vision's `VNGenerateImageFeaturePrintRequest` (768-D ScenePrint v2
-/// embedding on macOS 14+) with a supervised `SwiftML` estimator that supports Core ML
+/// embedding) with a supervised `SwiftML` estimator that supports Core ML
 /// `PipelineClassifier` export.
 public enum VisionClassifierBackend: Sendable, Equatable {
     /// Multi-class One-Vs-Rest logistic regression ensemble.
@@ -24,7 +25,7 @@ public enum VisionClassifierBackend: Sendable, Equatable {
     ///   - l2Penalty: Non-negative L2 regularization configuration parameter (default: `1e-4`).
     case oneVsRest(learningRate: Double = 0.1, maxIter: Int = 500, l2Penalty: Double = 1e-4)
 
-    /// Binary logistic regression classifier (macOS only; requires exactly 2 distinct classes).
+    /// Binary logistic regression classifier (requires exactly 2 distinct classes).
     ///
     /// - Parameters:
     ///   - learningRate: Gradient descent step size (default: `0.1`).
@@ -89,8 +90,8 @@ public struct VisionClassificationPrediction: Sendable, Equatable {
 /// supervised `SwiftML` classifiers and native Core ML `PipelineClassifier` export.
 ///
 /// ``TrainedVisionClassifier`` extracts native-resolution `VNGenerateImageFeaturePrintRequest`
-/// embeddings (`768`-dimensional ScenePrint v2 on macOS 14+) and trains the configured
-/// ``VisionClassifierBackend``. On macOS, fitted models can be exported directly as a
+/// embeddings (`768`-dimensional ScenePrint v2) and trains the configured
+/// ``VisionClassifierBackend``. Fitted models can be exported directly as a
 /// standalone Core ML `.mlmodel` `PipelineClassifier` combining `VisionFeaturePrint.Scene`
 /// and the fitted classifier head.
 public actor TrainedVisionClassifier {
@@ -107,9 +108,7 @@ public actor TrainedVisionClassifier {
 
     private enum FittedEstimator: Sendable {
         case oneVsRest(OneVsRestClassifier)
-        #if os(macOS)
         case logisticRegression(LogisticRegression)
-        #endif
         case mlp(MLPClassifier)
         case randomForest(RandomForestClassifier)
         case decisionTree(DecisionTreeClassifier)
@@ -117,9 +116,7 @@ public actor TrainedVisionClassifier {
         var classifier: any ClassifierEstimator {
             switch self {
             case .oneVsRest(let model): return model
-            #if os(macOS)
             case .logisticRegression(let model): return model
-            #endif
             case .mlp(let model): return model
             case .randomForest(let model): return model
             case .decisionTree(let model): return model
@@ -149,8 +146,10 @@ public actor TrainedVisionClassifier {
     ///   ``SwiftMLError/emptyInput`` if no training images are found,
     ///   or ``SwiftMLError/invalidParameter(_:)`` if fewer than 2 classes are present.
     public func fit(folderURL: URL) async throws {
-        let (imageURLs, labels) = try Self.collectTrainingURLsAndLabels(from: folderURL)
-        try await fit(imageURLs: imageURLs, labels: labels)
+        try await SecurityScopedFileAccess.withAccess(to: folderURL) {
+            let (imageURLs, labels) = try Self.collectTrainingURLsAndLabels(from: folderURL)
+            try await fit(imageURLs: imageURLs, labels: labels)
+        }
     }
 
     /// Trains the classifier from local image file URLs and matching string class labels.
@@ -269,7 +268,6 @@ public actor TrainedVisionClassifier {
 
     // MARK: - Core ML Pipeline Export
 
-    #if os(macOS)
     /// Exports the fitted Vision feature-print + classifier head pipeline as binary `.mlmodel` data.
     ///
     /// Uses `VisionScenePrintRevision.v1` (`299x299 -> 2048-D`) when ``featureDimension`` is `2048`
@@ -352,14 +350,13 @@ public actor TrainedVisionClassifier {
             outputLabelName: outputLabelName
         )
         do {
-            try data.write(to: url, options: .atomic)
+            try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
         } catch {
             throw SwiftMLError.exportFailed(
                 "Failed to write Core ML Vision pipeline to \(url.path): \(error.localizedDescription)"
             )
         }
     }
-    #endif
 
     // MARK: - Private Training & Inference Helpers
 
@@ -427,7 +424,6 @@ public actor TrainedVisionClassifier {
                     "LogisticRegression backend requires exactly 2 classes, got \(numClasses). Use .oneVsRest for multiclass tasks."
                 )
             }
-            #if os(macOS)
             let lr = LogisticRegression(device: .auto)
             try await lr.fit(
                 features: features,
@@ -436,9 +432,6 @@ public actor TrainedVisionClassifier {
                 epochs: maxIter
             )
             return .logisticRegression(lr)
-            #else
-            throw SwiftMLError.unsupportedOperation("LogisticRegression backend is only supported on macOS.")
-            #endif
 
         case let .mlp(hiddenLayers, activation, learningRate, maxIter, batchSize):
             let mlp = MLPClassifier(
@@ -560,21 +553,22 @@ public actor TrainedVisionClassifier {
     private static func extractFeaturePrint(imageURL: URL) throws -> [Double] {
         #if canImport(Vision)
         let request = VNGenerateImageFeaturePrintRequest()
-        if #available(macOS 14.0, *) {
-            request.revision = VNGenerateImageFeaturePrintRequestRevision2
-        }
-        let handler = VNImageRequestHandler(url: imageURL, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            throw VisionError.invalidInput(
-                "Feature print extraction failed for '\(imageURL.lastPathComponent)': \(error.localizedDescription)"
-            )
-        }
-        guard let observation = request.results?.first as? VNFeaturePrintObservation else {
-            throw VisionError.invalidInput(
-                "No feature print observation produced for '\(imageURL.lastPathComponent)'."
-            )
+        request.revision = VNGenerateImageFeaturePrintRequestRevision2
+        let observation: VNFeaturePrintObservation = try SecurityScopedFileAccess.withAccess(to: imageURL) {
+            let handler = VNImageRequestHandler(url: imageURL, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                throw VisionError.invalidInput(
+                    "Feature print extraction failed for '\(imageURL.lastPathComponent)': \(error.localizedDescription)"
+                )
+            }
+            guard let observation = request.results?.first as? VNFeaturePrintObservation else {
+                throw VisionError.invalidInput(
+                    "No feature print observation produced for '\(imageURL.lastPathComponent)'."
+                )
+            }
+            return observation
         }
         return try extractDoubles(from: observation)
         #elseif canImport(CoreGraphics) && canImport(ImageIO)
@@ -593,9 +587,7 @@ public actor TrainedVisionClassifier {
         }
         #if canImport(Vision)
         let request = VNGenerateImageFeaturePrintRequest()
-        if #available(macOS 14.0, *) {
-            request.revision = VNGenerateImageFeaturePrintRequestRevision2
-        }
+        request.revision = VNGenerateImageFeaturePrintRequestRevision2
         let handler = VNImageRequestHandler(cgImage: cgImage, options: [:])
         do {
             try handler.perform([request])

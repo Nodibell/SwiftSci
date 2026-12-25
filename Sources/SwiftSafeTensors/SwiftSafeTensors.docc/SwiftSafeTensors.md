@@ -1,5 +1,12 @@
 # ``SwiftSafeTensors``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Read and write SafeTensors files in plain Swift, on every Apple platform, without MLX.
 
 ## Overview
@@ -26,7 +33,7 @@ let stem = try file.tensors["backbone.backbone.stem.conv.conv.weight"]?.floats()
 ```
 
 SwiftLLM's `SafeTensorsParser` reads checkpoints with this module and converts the
-tensors to `MLXArray`. SwiftDetection's YOLOX detector loads its weights with it.
+tensors to `MLXArray`. SwiftVision's YOLOX detector loads its weights with it.
 
 ### YOLOX weights
 

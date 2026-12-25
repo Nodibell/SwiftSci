@@ -99,7 +99,7 @@ public struct TypedColumn<T: SupportedType>: AnyColumn {
 
     /// Returns a new column containing elements where the boolean mask is `true`.
     /// - Parameter mask: Array of boolean flags indicating which rows to keep.
-    /// - Throws: `DataFrameError.columnLengthMismatch` if the mask length does not match column count.
+    /// - Throws: `SwiftMLError.columnLengthMismatch` if the mask length does not match column count.
     /// - Returns: A new `AnyColumn` filtered by the mask.
     public func filtered(by mask: [Bool]) throws -> any AnyColumn {
         guard mask.count == count else {
@@ -224,7 +224,18 @@ public struct TypedColumn<T: SupportedType>: AnyColumn {
         name: String
     ) -> any AnyColumn {
         guard let typedRight = rightColumn as? TypedColumn<T> else {
-            return (self as any AnyColumn).gatheredJoinKey(leftIndices: leftIndices, rightColumn: rightColumn, rightIndices: rightIndices, name: name)
+            var raw: [Any?] = []
+            raw.reserveCapacity(leftIndices.count)
+            for k in 0..<leftIndices.count {
+                if let l = leftIndices[k] {
+                    raw.append(self.value(at: l))
+                } else if let r = rightIndices[k] {
+                    raw.append(rightColumn.value(at: r))
+                } else {
+                    raw.append(nil)
+                }
+            }
+            return makeColumn(name: name, dtype: self.dtype, rawValues: raw)
         }
         if let left = self as? TypedColumn<Double>, let right = typedRight as? TypedColumn<Double>,
            left.compactNumericStorage != nil || right.compactNumericStorage != nil {
@@ -881,7 +892,7 @@ extension TypedColumn where T == Double {
             return values.map { $0 == Optional(thr) }
         case .notEquals(let rhs):
             guard let thr = Self.asDouble(rhs) else { return nil }
-            return values.map { $0 != Optional(thr) }
+            return values.map { $0.map { $0 != thr } ?? false }
         case .contains:
             return nil
         }

@@ -22,22 +22,39 @@ public enum FilterCondition: Sendable {
         guard let value else { return false }
 
         switch self {
-        case .equals(let rhs):              return compare(value, rhs) == .orderedSame
-        case .notEquals(let rhs):           return compare(value, rhs) != .orderedSame
-        case .greaterThan(let rhs):         return compare(value, rhs) == .orderedDescending
-        case .lessThan(let rhs):            return compare(value, rhs) == .orderedAscending
-        case .greaterThanOrEqual(let rhs):  return compare(value, rhs) != .orderedAscending
-        case .lessThanOrEqual(let rhs):     return compare(value, rhs) != .orderedDescending
+        case .equals(let rhs):
+            return compare(value, rhs) == .orderedSame
+        case .notEquals(let rhs):
+            if let cmp = compare(value, rhs) {
+                return cmp != .orderedSame
+            }
+            // NaN != x is true for numeric comparisons; incompatible types match 0 rows.
+            if let l = toDouble(value), let r = toDouble(rhs) {
+                return l.isNaN || r.isNaN
+            }
+            return false
+        case .greaterThan(let rhs):
+            return compare(value, rhs) == .orderedDescending
+        case .lessThan(let rhs):
+            return compare(value, rhs) == .orderedAscending
+        case .greaterThanOrEqual(let rhs):
+            guard let cmp = compare(value, rhs) else { return false }
+            return cmp != .orderedAscending
+        case .lessThanOrEqual(let rhs):
+            guard let cmp = compare(value, rhs) else { return false }
+            return cmp != .orderedDescending
         case .contains(let substring):
             guard let str = value as? String else { return false }
             return str.contains(substring)
-        case .isNull, .isNotNull: return false // handled above
+        case .isNull, .isNotNull:
+            return false // handled above
         }
     }
 
-    private func compare(_ lhs: Any, _ rhs: Any) -> ComparisonResult {
+    private func compare(_ lhs: Any, _ rhs: Any) -> ComparisonResult? {
         // Numeric comparisons promoted to Double
         if let l = toDouble(lhs), let r = toDouble(rhs) {
+            if l.isNaN || r.isNaN { return nil }
             return l < r ? .orderedAscending : l > r ? .orderedDescending : .orderedSame
         }
         // String comparison
@@ -52,7 +69,7 @@ public enum FilterCondition: Sendable {
         if let l = lhs as? Bool, let r = rhs as? Bool {
             return l == r ? .orderedSame : l ? .orderedDescending : .orderedAscending
         }
-        return .orderedSame
+        return nil
     }
 
     private func toDouble(_ v: Any) -> Double? {
@@ -167,32 +184,48 @@ public struct GroupedDataFrame: Sendable {
     /// Apply multiple aggregations per column.
     /// - Parameters:
     ///   - aggregations: Dictionary mapping column names to aggregation functions.
+    /// - Throws: `SwiftMLError.columnNotFound` if a requested column does not exist,
+    ///   `SwiftMLError.typeMismatch` if a requested column is non-numeric, or a `DataFrame` error
+    ///   if assembling the result columns fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
-    public func agg(_ aggregations: [String: Aggregation]) -> DataFrame {
+    public func agg(_ aggregations: [String: Aggregation]) throws -> DataFrame {
         let groups = buildGroups()
         var resultColumns = groupKeyColumns(groups)
 
         // Aggregated columns
         for (colName, agg) in aggregations {
-            guard let col = dataFrame[column: colName], col.dtype.isNumeric else { continue }
+            guard let col = dataFrame[column: colName] else {
+                throw SwiftMLError.columnNotFound(colName)
+            }
+            guard col.dtype.isNumeric else {
+                throw SwiftMLError.typeMismatch(column: colName, expected: "numeric", got: "\(col.dtype)")
+            }
             let aggValues = aggregateNumeric(col: col, groups: groups, agg: agg)
             resultColumns.append(TypedColumn<Double>(name: "\(colName)_\(aggLabel(agg))",
                                                       values: aggValues))
         }
 
-        return (try? DataFrame(columns: resultColumns)) ?? DataFrame.empty
+        return resultColumns.isEmpty ? DataFrame.empty : try DataFrame(columns: resultColumns)
     }
 
     /// Applies aggregations per group and expands the aggregated values back to match the original DataFrame row count.
     /// - Parameters:
     ///   - aggregations: Dictionary mapping column names to aggregation functions.
+    /// - Throws: `SwiftMLError.columnNotFound` if a requested column does not exist,
+    ///   `SwiftMLError.typeMismatch` if a requested column is non-numeric, or a `DataFrame` error
+    ///   if inserting an output column fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
-    public func transform(_ aggregations: [String: Aggregation]) -> DataFrame {
+    public func transform(_ aggregations: [String: Aggregation]) throws -> DataFrame {
         let groups = buildGroups()
         var df = dataFrame
 
         for (colName, agg) in aggregations {
-            guard let col = dataFrame[column: colName], col.dtype.isNumeric else { continue }
+            guard let col = dataFrame[column: colName] else {
+                throw SwiftMLError.columnNotFound(colName)
+            }
+            guard col.dtype.isNumeric else {
+                throw SwiftMLError.typeMismatch(column: colName, expected: "numeric", got: "\(col.dtype)")
+            }
             let aggValues = aggregateNumeric(col: col, groups: groups, agg: agg)
 
             var expanded = [Double?](repeating: nil, count: dataFrame.shape.rows)
@@ -201,7 +234,7 @@ public struct GroupedDataFrame: Sendable {
             }
             let newName = "\(colName)_group_\(aggLabel(agg))"
             let newCol = TypedColumn<Double>(name: newName, values: expanded)
-            df = (try? df.withColumn(newName, column: newCol)) ?? df
+            df = try df.withColumn(newName, column: newCol)
         }
         return df
     }
@@ -463,7 +496,7 @@ public struct GroupedDataFrame: Sendable {
     }
 
     // A Swift array holds at most Int.max signed 64-bit values, so their total
-    // fits in signed 128 bits. Two words keep this available on macOS 14.
+    // fits in signed 128 bits, kept as two 64-bit words.
     private struct IntegerSum {
         var low: UInt64 = 0
         var high: Int64 = 0
@@ -521,7 +554,16 @@ public struct GroupedDataFrame: Sendable {
 
         if agg == .count && valueColumns.isEmpty {
             let counts: [Int64?] = groups.counts.map { Int64($0) }
-            resultColumns.append(TypedColumn<Int64>(name: "count", values: counts))
+            let existingNames = Set(resultColumns.map(\.name))
+            var countColName = "count"
+            if existingNames.contains(countColName) {
+                var suffix = 1
+                while existingNames.contains("count_\(suffix)") {
+                    suffix += 1
+                }
+                countColName = "count_\(suffix)"
+            }
+            resultColumns.append(TypedColumn<Int64>(name: countColName, values: counts))
         }
 
         return (try? DataFrame(columns: resultColumns)) ?? DataFrame.empty
@@ -586,7 +628,7 @@ public struct GroupedDataFrame: Sendable {
         case .min, .max:
             var result = [Double?](repeating: nil, count: groups.count)
             for row in ids.indices {
-                guard let value = valueAt(row)?.doubleValue else { continue }
+                guard let value = valueAt(row)?.doubleValue, !value.isNaN else { continue }
                 let group = ids[row]
                 if result[group] == nil || (agg == .min ? value < result[group]! : value > result[group]!) {
                     result[group] = value

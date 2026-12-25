@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -218,3 +219,4 @@ struct QuantizedWeightsTests {
 #endif
 }
 #endif
+#endif // canImport(MLX)

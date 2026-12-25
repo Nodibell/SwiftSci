@@ -143,22 +143,36 @@ public actor RandomForestClassifier: ClassifierEstimator {
         onProgress: (@Sendable (Int, Int) -> Void)?
     ) async throws {
         guard nEstimators > 0 else { throw SwiftMLError.invalidParameter("nEstimators must be > 0") }
-        guard !features.isEmpty else { throw SwiftMLError.emptyInput }
+        guard !features.isEmpty, !features[0].isEmpty else { throw SwiftMLError.emptyInput }
         guard features.count == targets.count else {
             throw SwiftMLError.dimensionMismatch(expected: features.count, got: targets.count)
         }
+        let featureWidth = features[0].count
+        for row in features {
+            guard row.count == featureWidth else {
+                throw SwiftMLError.dimensionMismatch(expected: featureWidth, got: row.count)
+            }
+            guard row.allSatisfy(\.isFinite) else {
+                throw SwiftMLError.invalidInput("RandomForestClassifier features must be finite")
+            }
+        }
+        guard targets.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("RandomForestClassifier targets must be finite")
+        }
+        if let maxF = self.maxFeatures {
+            guard maxF > 0 else { throw SwiftMLError.invalidParameter("maxFeatures must be > 0, got \(maxF)") }
+        }
+        if let maxS = self.maxSamples {
+            guard maxS > 0 else { throw SwiftMLError.invalidParameter("maxSamples must be > 0, got \(maxS)") }
+        }
 
         let uniqueClasses = Array(Set(targets)).sorted()
-        self.classes = uniqueClasses
         var mapping = [Double: Int]()
         for (idx, c) in uniqueClasses.enumerated() {
             mapping[c] = idx
         }
-        self.classToIndex = mapping
-        self.numClasses = uniqueClasses.count
-        self.numFeatures = features[0].count
         let maxDepth = self.maxDepth
-        let maxFeatures = self.maxFeatures ?? max(1, Int(sqrt(Double(numFeatures))))
+        let maxFeatures = self.maxFeatures ?? max(1, Int(sqrt(Double(featureWidth))))
         let maxSamples = self.maxSamples ?? (features.count > 10_000 ? 10_000 : features.count)
         let minSamplesSplit = self.minSamplesSplit
         let criterion = self.criterion
@@ -171,6 +185,7 @@ public actor RandomForestClassifier: ClassifierEstimator {
             for i in 0..<nEstimators {
                 let treeSeed = baseSeed &+ (i &* 10007)
                 group.addTask {
+                    try Task.checkCancellation()
                     let (bX, bY) = bootstrapSample(features: features, targets: targets, seed: treeSeed, maxSamples: maxSamples)
                     let presorted = createPresortedIndices(X: bX)
                     var nodes = [FlatTreeNode]()
@@ -204,6 +219,11 @@ public actor RandomForestClassifier: ClassifierEstimator {
             return indexedTrees.map { $0.1 }
         }
 
+        // Commit all fitted state atomically only after training completes successfully.
+        self.classes = uniqueClasses
+        self.classToIndex = mapping
+        self.numClasses = uniqueClasses.count
+        self.numFeatures = featureWidth
         self.trees = trainedTrees
     }
 
@@ -214,6 +234,7 @@ public actor RandomForestClassifier: ClassifierEstimator {
     /// - Returns: A `[Int]` result.
     public func predict(features: [[Double]]) async throws -> [Int] {
         guard !trees.isEmpty else { throw SwiftMLError.notFitted }
+        try validateRFInferenceFeatures(features, expectedWidth: numFeatures)
         return features.map { sample in
             var votes = [Int: Int]()
             for treeNodes in trees {
@@ -248,6 +269,7 @@ public actor RandomForestClassifier: ClassifierEstimator {
     /// - Returns: A `[[Double]]` probability matrix of shape `[N, C]` ordered by sorted class labels in ``classes``.
     public func predictProbability(features: [[Double]], mode: ForestProbabilityMode) async throws -> [[Double]] {
         guard !trees.isEmpty else { throw SwiftMLError.notFitted }
+        try validateRFInferenceFeatures(features, expectedWidth: numFeatures)
         let effectiveClassCount = !classes.isEmpty ? classes.count : numClasses
         let total = Double(trees.count)
         return features.map { (sample: [Double]) -> [Double] in
@@ -576,14 +598,31 @@ public actor RandomForestRegressor: RegressorEstimator {
         onProgress: (@Sendable (Int, Int) -> Void)?
     ) async throws {
         guard nEstimators > 0 else { throw SwiftMLError.invalidParameter("nEstimators must be > 0") }
-        guard !features.isEmpty else { throw SwiftMLError.emptyInput }
+        guard !features.isEmpty, !features[0].isEmpty else { throw SwiftMLError.emptyInput }
         guard features.count == targets.count else {
             throw SwiftMLError.dimensionMismatch(expected: features.count, got: targets.count)
         }
+        let featureWidth = features[0].count
+        for row in features {
+            guard row.count == featureWidth else {
+                throw SwiftMLError.dimensionMismatch(expected: featureWidth, got: row.count)
+            }
+            guard row.allSatisfy(\.isFinite) else {
+                throw SwiftMLError.invalidInput("RandomForestRegressor features must be finite")
+            }
+        }
+        guard targets.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("RandomForestRegressor targets must be finite")
+        }
+        if let maxF = self.maxFeatures {
+            guard maxF > 0 else { throw SwiftMLError.invalidParameter("maxFeatures must be > 0, got \(maxF)") }
+        }
+        if let maxS = self.maxSamples {
+            guard maxS > 0 else { throw SwiftMLError.invalidParameter("maxSamples must be > 0, got \(maxS)") }
+        }
 
-        numFeatures = features[0].count
         let maxDepth = self.maxDepth
-        let maxFeatures = self.maxFeatures ?? max(1, Int(sqrt(Double(numFeatures))))
+        let maxFeatures = self.maxFeatures ?? max(1, Int(sqrt(Double(featureWidth))))
         let maxSamples = self.maxSamples ?? (features.count > 10_000 ? 10_000 : features.count)
         let minSamplesSplit = self.minSamplesSplit
         let nEstimators = self.nEstimators
@@ -593,6 +632,7 @@ public actor RandomForestRegressor: RegressorEstimator {
             for i in 0..<nEstimators {
                 let treeSeed = baseSeed &+ (i &* 10007)
                 group.addTask {
+                    try Task.checkCancellation()
                     let (bX, bY) = bootstrapSample(features: features, targets: targets, seed: treeSeed, maxSamples: maxSamples)
                     let presorted = createPresortedIndices(X: bX)
                     var nodes = [FlatTreeNode]()
@@ -622,6 +662,8 @@ public actor RandomForestRegressor: RegressorEstimator {
             return indexedTrees.map { $0.1 }
         }
 
+        // Commit all fitted state atomically only after training completes successfully.
+        self.numFeatures = featureWidth
         self.trees = trainedTrees
     }
 
@@ -632,6 +674,7 @@ public actor RandomForestRegressor: RegressorEstimator {
     /// - Returns: A `[Double]` result.
     public func predict(features: [[Double]]) async throws -> [Double] {
         guard !trees.isEmpty else { throw SwiftMLError.notFitted }
+        try validateRFInferenceFeatures(features, expectedWidth: numFeatures)
         return features.map { sample in
             let preds = trees.map { RandomForestRegressor.predictSample(sample, nodes: $0) }
             return preds.mean()
@@ -748,5 +791,18 @@ public actor RandomForestRegressor: RegressorEstimator {
             }
         }
         return nodes[curr].value
+    }
+}
+
+private func validateRFInferenceFeatures(_ features: [[Double]], expectedWidth: Int) throws {
+    for row in features {
+        if expectedWidth > 0 {
+            guard row.count == expectedWidth else {
+                throw SwiftMLError.dimensionMismatch(expected: expectedWidth, got: row.count)
+            }
+        }
+        guard row.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("RandomForest prediction features must be finite")
+        }
     }
 }

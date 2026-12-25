@@ -1,13 +1,13 @@
-# SwiftSci 3.17.1
+# SwiftSci 4.0.0
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
-It seamlessly blends hardware-accelerated tensor operations on the Apple Silicon GPU via **MLX** with ultra-optimized CPU vector routines from the **Accelerate framework (vDSP / LAPACK / BLAS)** and Apple's native **NaturalLanguage** framework.
+It seamlessly blends hardware-accelerated tensor operations on the Apple Silicon GPU via **MLX** (controlled by the default-on `MLX` package trait) with ultra-optimized CPU vector routines from the **Accelerate framework (vDSP / LAPACK / BLAS)**, Apple's **Core ML** / **Vision** / **NaturalLanguage** frameworks, and opt-in on-device **FoundationModels** support.
 
 [![Swift Version](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FNodibell%2FSwiftSci%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/Nodibell/SwiftSci)
 [![Platform Compatibility](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2FNodibell%2FSwiftSci%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/Nodibell/SwiftSci)
 [![codecov](https://codecov.io/gh/Nodibell/SwiftSci/graph/badge.svg)](https://codecov.io/gh/Nodibell/SwiftSci)
-[![Documentation Coverage](https://img.shields.io/badge/API%20Doc%20Coverage-100%25-brightgreen)](https://nodibell.github.io/SwiftSci/)
+[![Documented Symbols](https://img.shields.io/badge/documented%20symbols-100%25-brightgreen)](https://nodibell.github.io/SwiftSci/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE) [![YOLO: AGPL-3.0](https://img.shields.io/badge/YOLO-AGPL--3.0-orange.svg)](NOTICE)
 [![XERJ Corpus Hub contributor](https://hub.xerj.org/contributors/Nodibell/badge.svg)](https://hub.xerj.org/contributors/Nodibell)
 
@@ -15,23 +15,37 @@ It seamlessly blends hardware-accelerated tensor operations on the Apple Silicon
 
 ## ⚡ Key Architectural Advantages
 
-- 🚀 **Apple Silicon Native (UMA)**: Zero-copy tensor and columnar memory sharing between CPU and Metal GPU via MLX.
-- 🛡️ **Swift 6 Strict Concurrency**: Designed for Swift 6 strict concurrency, with Sendable-safe APIs and actor isolation where required.
-- 📦 **15 Integrated Modules**: Full end-to-end data stack from Apache Parquet & Arrow DataFrames to GBDT, Time Series ARIMA, XAI (TreeSHAP/LIME), Local LLMs, Computer Vision (including native YOLOv8 and YOLO11 training), ReAct Agents, and persisted ML Workflows.
-- **Compact numeric storage:** Typed columns and reusable batches reduce intermediate conversions and allocations in supported workflows.
-- 🧩 **Zero-Boilerplate Ingestion**: Pure-Swift readers for Apache Parquet, Apache Arrow Feather, NumPy `.npy`/`.npz`, and automatic SQLite schema discovery.
+- 🚀 **Apple Silicon Native (UMA)**: Zero-copy tensor and columnar memory sharing between CPU and Metal GPU via MLX on macOS, iOS, and iPadOS, with an opt-out CPU-only trait (`traits: []`).
+- 🛡️ **Swift 6 Strict Concurrency**: Designed for Swift 6 strict concurrency, with `Sendable` value-type transformers, lock-synchronized shared state, and actor isolation where required.
+- 📦 **17 Integrated Modules**: Full end-to-end data stack from Apache Parquet & Arrow DataFrames and `SwiftSafeTensors` to GBDT, Time Series ARIMA, XAI (TreeSHAP/LIME), Full AutoML (`AM1`–`AM4`), Local LLMs & `FoundationModelsLLM`, MIT Computer Vision (`SwiftVision` YOLOX + `CVPixelBuffer` + Core ML), optional GNU AGPL-3.0 `SwiftYOLO` (YOLOv8/YOLO11), ReAct Agents, and persisted ML Workflows.
+- 🔁 **Unified Model Lifecycle & Sandbox I/O**: Consistent `Fittable`, `Persistable`, and `CoreMLExportable` (`.mlmodel` / compiled `.mlmodelc`) protocols backed by `SecurityScopedFileAccess`.
+- 🧩 **Zero-Boilerplate Ingestion**: Pure-Swift readers for Apache Parquet, Apache Arrow Feather, SafeTensors, NumPy `.npy`/`.npz`, live `CVPixelBuffer` camera frames, and automatic SQLite schema discovery.
 
 ---
 
 ## 📦 Installation
 
-Add SwiftSci to your `Package.swift`:
+Add SwiftSci to your `Package.swift` (requires Swift 6.3+ / Xcode toolchain on OS 26+):
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "3.17.1")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "4.0.0")
 ]
 ```
+
+For CPU-only builds or smaller app binaries without `mlx-swift`, disable the default-on `MLX` package trait:
+
+```swift
+dependencies: [
+    .package(
+        url: "https://github.com/Nodibell/SwiftSci.git",
+        from: "4.0.0",
+        traits: []
+    )
+]
+```
+
+On the command line, pass `--disable-default-traits` (for example `swift build --disable-default-traits`).
 
 Or add individual targeted modules to your target dependencies:
 
@@ -46,7 +60,16 @@ Or add individual targeted modules to your target dependencies:
 )
 ```
 
-> **Platform & Toolchain Requirements:** macOS 14+ (Apple Silicon M-Series), Swift 6.3+ (use an Xcode toolchain that provides Swift 6.3 or later).
+## 🖥️ Platform Support
+
+| Platform | Minimum OS | Hardware / GPU Status | Notes & Limitations |
+| :--- | :--- | :--- | :--- |
+| **macOS** | macOS 26 | MLX Metal GPU (default `MLX` trait) + Accelerate CPU | All 17 modules supported; disable `MLX` with `traits: []` for CPU-only builds. |
+| **iOS** | iOS 26 | MLX Metal GPU on physical devices (**measured on iPhone 15 Pro**) + Accelerate CPU | `HardwareRouter` respects thermal state, Low Power Mode, and available memory. On the **iOS Simulator**, MLX cannot initialize Metal, so `HardwareRouter` routes to `.cpu` and MLX-only types require a physical device. |
+| **iPadOS** | iPadOS 26 | MLX Metal GPU on physical devices (**measured on iPad Pro 11″ M2**) + Accelerate CPU | Shares `.iOS` SPM target & `HardwareRouter` memory/thermal caps; simulator routes to `.cpu`. |
+| **visionOS** | visionOS 26 | **CPU-only (`MLX` not linked); builds in CI; not tested on a physical Vision Pro device** | MLX-only types (`SwiftYOLO`, `YOLOXDetector` / `YOLOXTrainer` / `UNetSegmentationModel` / `CLIPProjector` in `SwiftVision`, `TransformerDecoder` in `SwiftLLM`) are unavailable; `SwiftVisualization` falls back automatically to SwiftUI `Canvas`. |
+
+> **Database TLS Note (`A-012`):** `SQLiteConnection` runs locally across all supported platforms. Native TLS is not yet implemented for `PostgreSQLConnection` or `MySQLConnection`: passing `sslMode: .require` fails closed by throwing an error rather than connecting in plaintext (use `.disable` only on trusted networks or SSH tunnels).
 
 ---
 
@@ -94,27 +117,41 @@ classification, saved models and prediction on unlabeled data, run the
 
 The optional `SwiftWorkflow` module composes these stages through
 `PCAClassificationWorkflow`. It saves the fitted parameters and feature schema
-in one versioned JSON artifact. The other 14 modules remain independently usable.
+in one versioned JSON artifact. The other 16 modules remain independently usable.
 
-## 🧩 The 15 Integrated Modules
+## 🧩 The 17 Integrated Modules
 
 | Module | Purpose & Capabilities | Documentation |
 | :--- | :--- | :---: |
-| **`SwiftDataFrame`** | Zero-copy columnar tables, **pure-Swift Apache Parquet engine**, Arrow Feather with ARC lifetime safety, NumPy `.npy`/`.npz` tensor reader, memory-mapped I/O, SIMD hash joins, out-of-core `ChunkedDataFrame`, and `ArrowNullStrategy`. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftdataframe/) |
-| **`SwiftStats`** | Numerically stable two-pass variance via Accelerate vDSP, SIMD sorting, one-sample/two-sample (Welch or pooled)/paired t-tests with Student-t p-values, one-way ANOVA (including exact decimal input), chi-square goodness of fit, Shapiro-Wilk and Kolmogorov-Smirnov normality tests, Pearson/Spearman correlation, drift metrics (PSI, Wasserstein), Kaplan-Meier and Cox survival models. The t, χ², F and normal distributions are used internally for p-values and are not public API. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftstats/) |
-| **`SwiftPreprocessing`** | Feature scaling (`StandardScaler`, `MinMaxScaler`), categorical encoding (**`OneHotEncoder`** with `handleUnknown: .ignore`, `TargetEncoder`), **`SparseMatrix`** (CSR/CSC) with Apple Accelerate Sparse BLAS, `Pipeline` with deep-copy value semantics, `ColumnTransformer`, `HardwareRouter`. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftpreprocessing/) |
-| **`SwiftML`** | OLS linear regression (LAPACK, with gradient-descent fallback), binary `LogisticRegression` and **`LinearSVC`** (CPU or MLX GPU; wrap them in `OneVsRestClassifier` for multiclass targets), Decision Trees, Random Forests, **HistGradientBoosting** (256 bins), GBDT Quantile Regression, **EarlyStopping**, MLP neural nets, Core ML & ONNX exporters, reproducible Xoshiro256++ PRNG. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftml/) |
-| **`SwiftCluster`** | **`HNSWIndex`** graph index for $O(\log N)$ ANN search, in-memory **`VectorStore`** cosine index, randomized SVD / PCA with deterministic `svdFlip`, DBSCAN, `IsolationForest` outlier detection, `KMeans`. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftcluster/) |
-| **`SwiftForecast`** | **`AutoARIMA`** parallel order search, ARIMA/SARIMA, Exponential Smoothing with 95% confidence intervals, ETS, GARCH, Kalman filtering with Moore-Penrose pseudo-inverse fallback, Prophet-style piecewise trend decomposition, seasonal-residual MAD (robust z-score) anomaly detection, Koopman/EDMD. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftforecast/) |
-| **`SwiftOptimize`** | Concurrent cross-validation and grid/randomized search via `TaskGroup`, **`AutoML`** model selection under a time budget (candidates and folds run sequentially for determinism), regression errors (RMSE, MAE, MAPE, R²), ROC-AUC, PR-AUC and average precision, `GridSearchCV` (decision-tree depth/criterion) and `RandomizedSearchCV` (also any estimator via `searchGeneric`). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftoptimize/) |
+| **`SwiftDataFrame`** | Zero-copy columnar tables, **pure-Swift Apache Parquet engine**, Arrow Feather with ARC lifetime safety, NumPy `.npy`/`.npz` tensor reader, memory-mapped I/O, SIMD hash joins, out-of-core `ChunkedDataFrame`, `Fittable` / `Persistable` lifecycle protocols, and `SecurityScopedFileAccess`. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftdataframe/) |
+| **`SwiftStats`** | Numerically stable two-pass variance via Accelerate vDSP, SIMD sorting, one-sample/two-sample (Welch or pooled)/paired t-tests with Student-t p-values, one-way ANOVA (including exact decimal input), chi-square goodness of fit, Shapiro-Wilk and Kolmogorov-Smirnov normality tests, Pearson/Spearman correlation, drift metrics (PSI, Wasserstein), Kaplan-Meier and Cox survival models. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftstats/) |
+| **`SwiftPreprocessing`** | Feature scaling (`StandardScaler`, `MinMaxScaler`, `RobustScaler`), value-type categorical encoders (`OneHotEncoder`, `OrdinalEncoder`, `TargetEncoder`), **`SparseMatrix`** (CSR/CSC) with Apple Accelerate Sparse BLAS, `Pipeline`, `ColumnTransformer`, and thermal/memory-aware `HardwareRouter`. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftpreprocessing/) |
+| **`SwiftML`** | OLS linear regression (exact LAPACK solve on every device, with GPU fallback), binary `LogisticRegression` and **`LinearSVC`** (`OneVsRestClassifier` for multiclass), Decision Trees, Random Forests, **HistGradientBoosting** (256 bins), GBDT Quantile Regression, MLP neural nets, unified `Fittable`/`Persistable`/`CoreMLExportable` lifecycle (including one-step compiled `.mlmodelc` export), ONNX export, reproducible Xoshiro256++ PRNG. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftml/) |
+| **`SwiftCluster`** | **`HNSWIndex`** graph index for $O(\log N)$ ANN search, in-memory **`VectorStore`** cosine index, randomized SVD / PCA with deterministic `svdFlip`, `KMeans`, `DBSCAN`, `TSNE`, and `IsolationForest` with `Fittable` / `Persistable` support. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftcluster/) |
+| **`SwiftForecast`** | **`AutoARIMA`** parallel order search, ARIMA/SARIMA, Exponential Smoothing with 95% confidence intervals, ETS, GARCH, stateful `KalmanFilter` with restart continuity, Prophet-style piecewise trend decomposition, seasonal-residual MAD anomaly detection, and Koopman/EDMD — all conforming to `Fittable` (where applicable) and `Persistable`. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftforecast/) |
+| **`SwiftOptimize`** | Full **AutoML (`AM1`–`AM4`)**: `ParameterSpace`, `SearchBudget` (thermal & Low Power Mode aware), Grid/Random/Bayesian (Matérn-5/2 GP + EI/UCB)/Hyperband search, leak-free tabular preprocessing & `AutoML.profile`, and top-k `AutoMLEnsemble` (blending & stacking) with `Persistable` & `CoreMLExportable`; plus CV splitters, ROC-AUC, PR-AUC, and average precision. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftoptimize/) |
 | **`SwiftExplain`** | Model interpretability: parallel `KernelSHAP` with zero-division guards and exact paths for $M \le 2$, exact polynomial-time **`TreeSHAP`** (Lundberg path-dependent algorithm) for trees of any width, **`LIMEExplainer`**, Partial Dependence Plots (PDP), Permutation Importance. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftexplain/) |
 | **`SwiftNLP`** | Linguistic engine: byte-level UTF-8 invertible **`BPETokenizer`**, lemmatization, Porter stemmer, POS tagger, **`VADERSentimentAnalyzer`**, `NaiveBayesClassifier`, dense embeddings. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftnlp/) |
-| **`SwiftLLM`** | **`LLMModel` protocol**, custom Metal `q4_0` / `q8_0` matrix-vector kernels compiled from inline source, 4-bit/8-bit quantized linear layers (`QuantizedLinear`), block-growing `KVCache` and a paged KV-cache allocator (`PagedKVCache`), a JSON grammar decoder that keeps output syntactically valid (no schema enforcement), seeded sampling, streaming generation. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftllm/) |
-| **`SwiftVision`** | Native MLX **YOLOv8** and **YOLO11** detection and classification for every size (`n`–`x`) with Ultralytics-matching inference, training, ONNX/Core ML export and checkpoints; YOLO dataset parsing and mAP evaluation; zero-heap **`BoundingBoxSIMD`** NMS; a YOLOv8-Seg head module (`YOLOSegHead`, no end-to-end segmentation pipeline); CLIP projector; U-Net segmentation. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvision/) |
-| **`SwiftDatabase`** | Zero-copy SQL ingestion/export: SQLite with **1024-row column buffer ingestion**, auto-discovery, and C-API read-only query mode; native PostgreSQL (`SCRAM-SHA-256` / `MD5`) and MySQL (`mysql_native_password` SHA-1; unsupported plugins fail closed) wire connectors. Native TLS is not implemented: `sslMode: .require` throws instead of connecting in plain text. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftdatabase/) |
-| **`SwiftAgent`** | Omni-module autonomous agents: **`SwiftSciToolbox`** scientific tools, typed **`StructuredAgentTool`** with JSON parameter schemas (`AgentParameterSchema`), **`ReActAgent`** with real-time async event streaming, **`SemanticVectorMemory`** (HNSW graph recall), and native SwiftUI **`AgentDialogueController`** (`@Observable`). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftagent/) |
-| **`SwiftVisualization`** | Native SwiftUI `Canvas` interactive charts (`SwiftSciChartView`) and HTML-escaped Plotly HTML export (`ChartExporter`; the page loads Plotly.js from a CDN). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvisualization/) |
-| **`SwiftWorkflow`** | End-to-end persisted preprocessing, PCA, and classification pipelines (`PCAClassificationWorkflow`) with versioned JSON artifact serialization and strict feature schema validation, plus leakage-safe cross-validated model selection (`PipelineCrossValidation`). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftworkflow/) |
+| **`SwiftSafeTensors`** | Plain-Swift, MLX-free SafeTensors reader/writer with memory-mapped validation (`F32`, `F16`, `BF16`, `F64`), deterministic serialization, and `SecurityScopedFileAccess` across all supported platforms. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftsafetensors/) |
+| **`SwiftLLM`** | **`LLMModel`** & **`ContextWindowReportingLLMModel`** protocols, opt-in **`FoundationModelsLLM`** (on-device OS 26 Apple Intelligence), cross-platform `GGUFParser` & `JSONGrammarDecoder`, and MLX Metal `TransformerDecoder` + `QuantizedLinear` (`q4_0`/`q8_0`) + `KVCache` / `PagedKVCache` (macOS/iOS/iPadOS). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftllm/) |
+| **`SwiftVision`** | **MIT** (`YOLOX`: Apache-2.0): **YOLOX** detection and resumable training (`YOLOXTrainer` with `last.training.safetensors`), direct `CVPixelBuffer` camera ingestion, Core ML (`.mlmodel` / `.mlmodelc`) main deployment path and ONNX export, `NeuralObjectDetector`, `UNetSegmentationModel`, `CLIPProjector`, `ImageDataset`. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvision/) |
+| **`SwiftYOLO`** | Optional separate product under **GNU AGPL-3.0** copyleft ([NOTICE](NOTICE)): MLX **YOLOv8** and **YOLO11** (`n`–`x`), `CVPixelBuffer` detection, resumable checkpoints, ONNX/Core ML export, **`BoundingBoxSIMD`** NMS, `YOLOSegHead`. Requires `MLX` trait (macOS/iOS/iPadOS physical devices). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftyolo/) |
+| **`SwiftDatabase`** | Zero-copy SQL ingestion/export: SQLite (`SQLiteConnection` with 1024-row column buffer ingestion, auto-discovery, C-API read-only mode, `SecurityScopedFileAccess`); native PostgreSQL and MySQL wire connectors (`A-012`: native TLS not implemented; `sslMode: .require` fails closed). | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftdatabase/) |
+| **`SwiftAgent`** | Omni-module autonomous agents: **`SwiftSciToolbox`**, typed **`StructuredAgentTool`**, **`ReActAgent`** with `ContextWindowReportingLLMModel` history trimming and `.warning` streaming events, **`SemanticVectorMemory`** (HNSW), and SwiftUI **`AgentDialogueController`**. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftagent/) |
+| **`SwiftVisualization`** | Adaptive SwiftUI `Canvas` (`SwiftSciChartView`), 11 chart types (`.line`, `.area`, `.bar`, `.scatter`, `.histogram`, `.heatmap`, `.boxPlot`, `.radar`, `.donut`, `.cartesian`, `.polar`), uncertainty bands, LTTB decimation, CC0 colormaps, GPU-batched `SpriteKitChartView` (`Canvas` fallback on visionOS), offline SVG/PNG, and Plotly HTML export. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftvisualization/) |
+| **`SwiftWorkflow`** | End-to-end persisted preprocessing, PCA, and classification pipelines (`ClassificationPipeline`, `RegressionPipeline`, `PCAClassificationWorkflow`) conforming to `Persistable` & `CoreMLExportable`, plus leakage-safe `PipelineCrossValidation`. | [📖 DocC](https://nodibell.github.io/SwiftSci/documentation/swiftworkflow/) |
+
+---
+
+## What’s new in v4.0.0
+
+- **Multi-Platform OS 26 & Optional `MLX` Trait**: Minimum targets are **macOS 26**, **iOS 26**, **iPadOS 26**, and **visionOS 26** (Swift 6.3+). GPU acceleration via `mlx-swift` is behind the default-on `MLX` trait (disable with `traits: []` for CPU-only / smaller binaries). MLX runs on macOS and physical iOS/iPadOS devices (measured on iPhone 15 Pro and iPad Pro 11″ M2); the iOS Simulator routes to `.cpu`, and visionOS builds CPU-only in CI (untested on physical Vision Pro hardware).
+- **MIT `SwiftVision` + Optional GNU AGPL-3.0 `SwiftYOLO`**: `YOLOXDetector` & `YOLOXTrainer` (Apache-2.0 port of Megvii YOLOX) stay in MIT-licensed `SwiftVision` with `CVPixelBuffer` camera ingestion, resumable `last.training.safetensors` checkpoints, and Core ML (`.mlmodel` / compiled `.mlmodelc`) as the main deployment path. `YOLODetector` / `YOLOClassifier` (Ultralytics YOLOv8/YOLO11 port) move to the separate optional `SwiftYOLO` product under the GNU AGPL-3.0 copyleft license.
+- **Unified Model Lifecycle & Sandbox File Access**: `Fittable`, `Persistable`, and `CoreMLExportable` (including one-step `exportCompiledCoreML`) unify training, persistence, and deployment across `SwiftML`, `SwiftCluster`, `SwiftForecast`, `SwiftOptimize`, `SwiftNLP`, `SwiftVision`, `SwiftYOLO`, and `SwiftWorkflow`. URL-based file and directory I/O across all modules uses `SecurityScopedFileAccess` for seamless `.fileImporter` / `.fileExporter` sandboxed workflows.
+- **Full AutoML (`AM1`–`AM4`)**: `SwiftOptimize` adds typed `ParameterSpace`, thermal/Low Power Mode-aware `SearchBudget`, concurrent Grid, Random, Bayesian (Matérn-5/2 GP with EI/UCB), and Hyperband search, leak-free tabular preprocessing & `AutoML.profile`, and top-k `AutoMLEnsemble` blending/stacking with `Persistable` and `CoreMLExportable` support.
+- **On-Device `FoundationModelsLLM`**: `SwiftLLM` adds opt-in `FoundationModelsLLM` (`#if canImport(FoundationModels)`) with `ContextWindowReportingLLMModel` prompt trimming in `ReActAgent`.
+- **Adaptive `SwiftVisualization`**: Adds 6 new chart types (`.area`, `.boxPlot`, `.radar`, `.donut`, `.cartesian`, `.polar`), uncertainty bands, LTTB live decimation, CC0 perceptual colormaps, `SpriteKitChartView` (falling back to `Canvas` on visionOS), and offline SVG/PNG export.
+- **Swift 6 Concurrency & Typed Diagnostics**: Value-type transformers (`OneHotEncoder`, `OrdinalEncoder`, `LabelEncoder`, `ColumnTransformer`, `KDTree`, etc.), lock-backed synchronization for mutable classes, extensible option structs, `SwiftMLError.resourceLimitExceeded`, and elimination of silent fallbacks. See [Migrating to 4.0](Documentation/Migrating-to-4.0.md) and [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -181,10 +218,10 @@ See the [performance report](PERFORMANCE/3.15.0.md) and [accuracy report](ACCURA
 
 SwiftSci is available under the MIT License. See [LICENSE](LICENSE) for details.
 
-**Exception: the YOLO implementation is licensed under the GNU AGPL-3.0.** `Sources/SwiftVision/YOLO/` and the `YOLODetector` type are a Swift/MLX port of [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0), so the AGPL applies to them; see [NOTICE](NOTICE) and [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0). This has been true since YOLO arrived in 3.3.0; releases before 3.17.1 labelled it MIT by mistake.
+**Exception: the YOLO implementation is licensed under the GNU AGPL-3.0.** The `SwiftYOLO` module (`Sources/SwiftYOLO/`; before 4.0, `Sources/SwiftVision/YOLO/` and the `YOLODetector` type) is a Swift/MLX port of [Ultralytics YOLO](https://github.com/ultralytics/ultralytics) (AGPL-3.0), so the AGPL applies to it; see [NOTICE](NOTICE) and [LICENSE-AGPL-3.0](LICENSE-AGPL-3.0). This has been true since YOLO arrived in 3.3.0; releases before 3.17.1 labelled it MIT by mistake.
 
-- **Without the YOLO types:** MIT only.
-- **With the YOLO types, commercially or not:** allowed, but the AGPL-3.0 then applies to your app or service, including publishing its complete source code to its users.
-- **Closed-source products:** don't use the YOLO types. A YOLOX-based detector (Apache-2.0) is planned for that case.
+- **Without `SwiftYOLO`:** MIT only across all 16 other modules (YOLOX files in `SwiftVision`: Apache-2.0).
+- **With `SwiftYOLO`:** GNU AGPL-3.0 copyleft applies to your app or service (commercial or non-commercial), including publishing its complete source code to its users.
+- **Closed-source products:** don't use `SwiftYOLO`. Use `YOLOXDetector` in `SwiftVision` (Apache-2.0) instead.
 
 Complying with the AGPL-3.0 when you use the YOLO code is your responsibility; like all of SwiftSci, it comes without warranty. This is how the maintainer understands the licensing, not legal advice.

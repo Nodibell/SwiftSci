@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import CoreML
 import CryptoKit
 import Foundation
@@ -78,3 +80,4 @@ struct MixedWorkloadFixture: Sendable {
             cpuHash: cpuHash, gpuHash: mixedHash([output]), file: file, model: model, configuration: config)
     }
 }
+#endif // canImport(MLX)

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 #if canImport(Vision)
 import Vision
 #endif
@@ -54,11 +55,13 @@ public struct VisionImageClassifier: Sendable {
     ) async throws -> [ImageClassificationResult] {
         #if canImport(Vision)
         let request = VNClassifyImageRequest()
-        let handler = VNImageRequestHandler(url: imageURL, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            throw VisionError.invalidInput("Vision classification failed: \(error.localizedDescription)")
+        try SecurityScopedFileAccess.withAccess(to: imageURL) {
+            let handler = VNImageRequestHandler(url: imageURL, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                throw VisionError.invalidInput("Vision classification failed: \(error.localizedDescription)")
+            }
         }
 
         guard let observations = request.results else {
@@ -144,11 +147,13 @@ public struct VisionImageClassifier: Sendable {
     public func extractFeaturePrint(imageURL: URL) async throws -> [Float] {
         #if canImport(Vision)
         let request = VNGenerateImageFeaturePrintRequest()
-        let handler = VNImageRequestHandler(url: imageURL, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            throw VisionError.invalidInput("Feature print extraction failed: \(error.localizedDescription)")
+        try SecurityScopedFileAccess.withAccess(to: imageURL) {
+            let handler = VNImageRequestHandler(url: imageURL, options: [:])
+            do {
+                try handler.perform([request])
+            } catch {
+                throw VisionError.invalidInput("Feature print extraction failed: \(error.localizedDescription)")
+            }
         }
 
         guard let observation = request.results?.first as? VNFeaturePrintObservation else {
@@ -282,155 +287,157 @@ public struct VisionImageClassifier: Sendable {
         maxSampleImages: Int = 50,
         candidateLabels: [String] = []
     ) async throws -> ImageFolderProfile {
-        let resolvedFolderURL = folderURL.resolvingSymlinksInPath()
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: resolvedFolderURL.path, isDirectory: &isDir), isDir.boolValue else {
-            throw VisionError.invalidInput("URL must be an existing directory: \(folderURL.path)")
-        }
-
-        var (allImageURLs, formatCounts, subfolderClasses) = try scanDirectory(at: resolvedFolderURL)
-
-        allImageURLs.sort {
-            if $0.lastPathComponent != $1.lastPathComponent {
-                return $0.lastPathComponent < $1.lastPathComponent
+        try await SecurityScopedFileAccess.withAccess(to: folderURL) {
+            let resolvedFolderURL = folderURL.resolvingSymlinksInPath()
+            var isDir: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: resolvedFolderURL.path, isDirectory: &isDir), isDir.boolValue else {
+                throw VisionError.invalidInput("URL must be an existing directory: \(folderURL.path)")
             }
-            return $0.path < $1.path
-        }
 
-        guard !allImageURLs.isEmpty else {
+            var (allImageURLs, formatCounts, subfolderClasses) = try scanDirectory(at: resolvedFolderURL)
+
+            allImageURLs.sort {
+                if $0.lastPathComponent != $1.lastPathComponent {
+                    return $0.lastPathComponent < $1.lastPathComponent
+                }
+                return $0.path < $1.path
+            }
+
+            guard !allImageURLs.isEmpty else {
+                return ImageFolderProfile(
+                    folderURL: folderURL,
+                    totalImages: 0,
+                    formatCounts: formatCounts,
+                    subfolderClasses: subfolderClasses,
+                    averageWidth: 0,
+                    averageHeight: 0,
+                    minResolution: [0, 0],
+                    maxResolution: [0, 0],
+                    channelDepth: 0,
+                    topDetectedLabels: [],
+                    samplePredictions: [:],
+                    summary: "Empty dataset directory: 0 images found at \(folderURL.path)."
+                )
+            }
+
+            // Select evenly spaced sample images
+            let sampleCount = min(maxSampleImages, allImageURLs.count)
+            let step = max(1, allImageURLs.count / max(1, sampleCount))
+            var sampleURLs: [URL] = []
+            if sampleCount > 0 {
+                for i in stride(from: 0, to: allImageURLs.count, by: step) {
+                    if sampleURLs.count < sampleCount {
+                        sampleURLs.append(allImageURLs[i])
+                    }
+                }
+            }
+
+            var filenameCounts: [String: Int] = [:]
+            for url in sampleURLs {
+                filenameCounts[url.lastPathComponent, default: 0] += 1
+            }
+            let rootPath = resolvedFolderURL.standardizedFileURL.path
+            let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+
+            var totalWidth: Double = 0
+            var totalHeight: Double = 0
+            var validImageCount = 0
+            var minW = Int.max
+            var minH = Int.max
+            var maxW = 0
+            var maxH = 0
+            var channelDepth = 3
+
+            var samplePredictions: [String: [ImageClassificationResult]] = [:]
+            var labelConfSums: [String: (total: Float, count: Int)] = [:]
+
+            for url in sampleURLs {
+                // Resolution extraction
+                var imgW = 0
+                var imgH = 0
+
+                #if canImport(ImageIO)
+                if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
+                   let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+                    imgW = props[kCGImagePropertyPixelWidth] as? Int ?? 0
+                    imgH = props[kCGImagePropertyPixelHeight] as? Int ?? 0
+                    if let colorModel = props[kCGImagePropertyColorModel] as? String {
+                        channelDepth = colorModel == "Gray" ? 1 : (colorModel == "RGB" ? 3 : 4)
+                    }
+                }
+                #endif
+
+                if imgW > 0 && imgH > 0 {
+                    validImageCount += 1
+                    totalWidth += Double(imgW)
+                    totalHeight += Double(imgH)
+                    minW = min(minW, imgW)
+                    minH = min(minH, imgH)
+                    maxW = max(maxW, imgW)
+                    maxH = max(maxH, imgH)
+                }
+
+                // Zero-shot classification
+                if let preds = try? await classify(imageURL: url, candidateLabels: candidateLabels, maxResults: 3) {
+                    let predictionKey: String
+                    if filenameCounts[url.lastPathComponent, default: 0] > 1 {
+                        let filePath = url.standardizedFileURL.path
+                        if filePath.hasPrefix(rootPrefix) {
+                            predictionKey = String(filePath.dropFirst(rootPrefix.count))
+                        } else {
+                            predictionKey = url.path
+                        }
+                    } else {
+                        predictionKey = url.lastPathComponent
+                    }
+                    samplePredictions[predictionKey] = preds
+                    for pred in preds {
+                        let existing = labelConfSums[pred.identifier, default: (0.0, 0)]
+                        labelConfSums[pred.identifier] = (existing.total + pred.confidence, existing.count + 1)
+                    }
+                }
+            }
+
+            let inspectedCount = max(1, sampleURLs.count)
+            let avgW = validImageCount > 0 ? totalWidth / Double(validImageCount) : 0.0
+            let avgH = validImageCount > 0 ? totalHeight / Double(validImageCount) : 0.0
+            if minW == Int.max { minW = 0; minH = 0 }
+
+            // Top detected labels sorted by mean confidence
+            let topDetectedLabels = labelConfSums.map { (key, value) in
+                ImageClassificationResult(identifier: key, confidence: value.total / Float(inspectedCount))
+            }.sorted { $0.confidence > $1.confidence }.prefix(5)
+
+            // Text summary
+            let formatStr = formatCounts.sorted { $0.value > $1.value }
+                .map { ".\($0.key): \($0.value)" }
+                .joined(separator: ", ")
+
+            let subfolderStr = subfolderClasses.isEmpty
+                ? "flat structure"
+                : subfolderClasses.sorted { $0.value > $1.value }.map { "\($0.key) (\($0.value))" }.joined(separator: ", ")
+
+            let topLabelsStr = topDetectedLabels.isEmpty
+                ? "none"
+                : topDetectedLabels.map { "\($0.identifier) (\(String(format: "%.1f%%", $0.confidence * 100)))" }.joined(separator: ", ")
+
+            let summary = "Image dataset at '\(folderURL.lastPathComponent)': \(allImageURLs.count) image(s) [\(formatStr)]. Resolution: avg \(Int(round(avgW)))x\(Int(round(avgH))) (min \(minW)x\(minH), max \(maxW)x\(maxH)). Categories: \(subfolderStr). Top labels: \(topLabelsStr)."
+
             return ImageFolderProfile(
                 folderURL: folderURL,
-                totalImages: 0,
+                totalImages: allImageURLs.count,
                 formatCounts: formatCounts,
                 subfolderClasses: subfolderClasses,
-                averageWidth: 0,
-                averageHeight: 0,
-                minResolution: [0, 0],
-                maxResolution: [0, 0],
-                channelDepth: 0,
-                topDetectedLabels: [],
-                samplePredictions: [:],
-                summary: "Empty dataset directory: 0 images found at \(folderURL.path)."
+                averageWidth: avgW,
+                averageHeight: avgH,
+                minResolution: [minW, minH],
+                maxResolution: [maxW, maxH],
+                channelDepth: channelDepth,
+                topDetectedLabels: Array(topDetectedLabels),
+                samplePredictions: samplePredictions,
+                summary: summary
             )
         }
-
-        // Select evenly spaced sample images
-        let sampleCount = min(maxSampleImages, allImageURLs.count)
-        let step = max(1, allImageURLs.count / max(1, sampleCount))
-        var sampleURLs: [URL] = []
-        if sampleCount > 0 {
-            for i in stride(from: 0, to: allImageURLs.count, by: step) {
-                if sampleURLs.count < sampleCount {
-                    sampleURLs.append(allImageURLs[i])
-                }
-            }
-        }
-
-        var filenameCounts: [String: Int] = [:]
-        for url in sampleURLs {
-            filenameCounts[url.lastPathComponent, default: 0] += 1
-        }
-        let rootPath = resolvedFolderURL.standardizedFileURL.path
-        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-
-        var totalWidth: Double = 0
-        var totalHeight: Double = 0
-        var validImageCount = 0
-        var minW = Int.max
-        var minH = Int.max
-        var maxW = 0
-        var maxH = 0
-        var channelDepth = 3
-
-        var samplePredictions: [String: [ImageClassificationResult]] = [:]
-        var labelConfSums: [String: (total: Float, count: Int)] = [:]
-
-        for url in sampleURLs {
-            // Resolution extraction
-            var imgW = 0
-            var imgH = 0
-
-            #if canImport(ImageIO)
-            if let src = CGImageSourceCreateWithURL(url as CFURL, nil),
-               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
-                imgW = props[kCGImagePropertyPixelWidth] as? Int ?? 0
-                imgH = props[kCGImagePropertyPixelHeight] as? Int ?? 0
-                if let colorModel = props[kCGImagePropertyColorModel] as? String {
-                    channelDepth = colorModel == "Gray" ? 1 : (colorModel == "RGB" ? 3 : 4)
-                }
-            }
-            #endif
-
-            if imgW > 0 && imgH > 0 {
-                validImageCount += 1
-                totalWidth += Double(imgW)
-                totalHeight += Double(imgH)
-                minW = min(minW, imgW)
-                minH = min(minH, imgH)
-                maxW = max(maxW, imgW)
-                maxH = max(maxH, imgH)
-            }
-
-            // Zero-shot classification
-            if let preds = try? await classify(imageURL: url, candidateLabels: candidateLabels, maxResults: 3) {
-                let predictionKey: String
-                if filenameCounts[url.lastPathComponent, default: 0] > 1 {
-                    let filePath = url.standardizedFileURL.path
-                    if filePath.hasPrefix(rootPrefix) {
-                        predictionKey = String(filePath.dropFirst(rootPrefix.count))
-                    } else {
-                        predictionKey = url.path
-                    }
-                } else {
-                    predictionKey = url.lastPathComponent
-                }
-                samplePredictions[predictionKey] = preds
-                for pred in preds {
-                    let existing = labelConfSums[pred.identifier, default: (0.0, 0)]
-                    labelConfSums[pred.identifier] = (existing.total + pred.confidence, existing.count + 1)
-                }
-            }
-        }
-
-        let inspectedCount = max(1, sampleURLs.count)
-        let avgW = validImageCount > 0 ? totalWidth / Double(validImageCount) : 0.0
-        let avgH = validImageCount > 0 ? totalHeight / Double(validImageCount) : 0.0
-        if minW == Int.max { minW = 0; minH = 0 }
-
-        // Top detected labels sorted by mean confidence
-        let topDetectedLabels = labelConfSums.map { (key, value) in
-            ImageClassificationResult(identifier: key, confidence: value.total / Float(inspectedCount))
-        }.sorted { $0.confidence > $1.confidence }.prefix(5)
-
-        // Text summary
-        let formatStr = formatCounts.sorted { $0.value > $1.value }
-            .map { ".\($0.key): \($0.value)" }
-            .joined(separator: ", ")
-
-        let subfolderStr = subfolderClasses.isEmpty
-            ? "flat structure"
-            : subfolderClasses.sorted { $0.value > $1.value }.map { "\($0.key) (\($0.value))" }.joined(separator: ", ")
-
-        let topLabelsStr = topDetectedLabels.isEmpty
-            ? "none"
-            : topDetectedLabels.map { "\($0.identifier) (\(String(format: "%.1f%%", $0.confidence * 100)))" }.joined(separator: ", ")
-
-        let summary = "Image dataset at '\(folderURL.lastPathComponent)': \(allImageURLs.count) image(s) [\(formatStr)]. Resolution: avg \(Int(round(avgW)))x\(Int(round(avgH))) (min \(minW)x\(minH), max \(maxW)x\(maxH)). Categories: \(subfolderStr). Top labels: \(topLabelsStr)."
-
-        return ImageFolderProfile(
-            folderURL: folderURL,
-            totalImages: allImageURLs.count,
-            formatCounts: formatCounts,
-            subfolderClasses: subfolderClasses,
-            averageWidth: avgW,
-            averageHeight: avgH,
-            minResolution: [minW, minH],
-            maxResolution: [maxW, maxH],
-            channelDepth: channelDepth,
-            topDetectedLabels: Array(topDetectedLabels),
-            samplePredictions: samplePredictions,
-            summary: summary
-        )
     }
 
     // MARK: - Private Helpers
@@ -553,7 +560,4 @@ public struct VisionImageClassifier: Sendable {
     }
 }
 
-/// Compatibility typealias for ``VisionImageClassifier``.
-@available(*, deprecated, renamed: "VisionImageClassifier", message: "Use VisionImageClassifier directly.")
-public typealias ZeroShotImageClassifier = VisionImageClassifier
 

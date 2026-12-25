@@ -1,5 +1,12 @@
 # ``SwiftOptimize``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 AutoML, Cross-Validation Folds & Hyperparameter Tuning.
 
 ## Overview
@@ -26,6 +33,7 @@ let grid = GridSearchCV(maxDepthValues: [3, 5], criterionValues: [.gini])
 ## Topics
 
 ### Guides & Tutorials
+- <doc:AutoMLGuide>
 - <doc:CrossValidationFolds>
 - <doc:HyperparameterTuning>
 - <doc:ParallelModelSelection>

@@ -1,4 +1,8 @@
 import Foundation
+import SwiftDataFrame
+#if canImport(CoreML)
+import CoreML
+#endif
 
 // MARK: - CoreMLExportable Protocol
 
@@ -15,12 +19,15 @@ import Foundation
 /// |------|----------------|
 /// | ``LinearRegression`` | `GLMRegressor` |
 /// | ``LogisticRegression`` | `GLMClassifier` |
+/// | ``LinearSVC`` | `GLMClassifier` |
 /// | ``OneVsRestClassifier`` | `GLMClassifier` (binary or multiclass OneVsRest) |
 /// | ``DecisionTreeClassifier`` | `TreeEnsembleClassifier` |
 /// | ``DecisionTreeRegressor`` | `TreeEnsembleRegressor` |
 /// | ``RandomForestClassifier`` | `TreeEnsembleClassifier` (multi-tree) |
 /// | ``RandomForestRegressor`` | `TreeEnsembleRegressor` (multi-tree) |
 /// | ``GradientBoostedTreesRegressor`` | `TreeEnsembleRegressor` (additive GBDT) |
+/// | ``HistGradientBoostingClassifier`` | `TreeEnsembleClassifier` (binary and multiclass SoftMax GBDT) |
+/// | ``HistGradientBoostingRegressor`` | `TreeEnsembleRegressor` (histogram GBDT) |
 /// | ``MLPClassifier`` | `NeuralNetwork` (macOS) |
 /// | ``MLPRegressor`` | `NeuralNetwork` (macOS) |
 ///
@@ -36,7 +43,7 @@ import Foundation
 /// let url = URL(fileURLWithPath: "/tmp/Forest.mlmodel")
 /// try await clf.writeCoreML(to: url, featureNames: ["age", "income", "score"], outputName: "label")
 /// ```
-public protocol CoreMLExportable {
+public protocol CoreMLExportable: Sendable {
     /// Exports the fitted model as binary Apple Core ML `.mlmodel` `Data`.
     ///
     /// - Parameters:
@@ -82,7 +89,7 @@ extension CoreMLExportable {
     public func writeCoreML(to url: URL, featureNames: [String], outputName: String) async throws {
         let data = try await exportCoreML(featureNames: featureNames, outputName: outputName)
         do {
-            try data.write(to: url)
+            try SecurityScopedFileAccess.writeData(data, to: url)
         } catch {
             throw SwiftMLError.exportFailed("Failed to write .mlmodel to \(url.path): \(error.localizedDescription)")
         }
@@ -106,6 +113,37 @@ extension CoreMLExportable {
         let data = try await exportCoreML(featureNames: featureNames, outputName: outputName)
         try CoreMLExporter.writeMLPackage(modelData: data, to: url, author: author, description: description)
     }
+
+    #if canImport(CoreML)
+    /// Exports the fitted model to a temporary `.mlpackage`, compiles it on-device via Core ML,
+    /// and writes the resulting `.mlmodelc` bundle to `destinationURL`.
+    ///
+    /// - Parameters:
+    ///   - destinationURL: Destination `.mlmodelc` directory URL.
+    ///   - featureNames: Ordered list of input feature column names.
+    ///   - outputName: Name of the predicted output feature. Defaults to `"prediction"`.
+    ///   - author: Model author metadata string. Defaults to `"SwiftSci"`.
+    ///   - description: Model summary description string. Defaults to `"Exported by SwiftSci"`.
+    /// - Throws: ``SwiftMLError/modelNotFitted`` if the model has not been fitted,
+    ///   or ``SwiftMLError/exportFailed(_:)`` on packaging, compilation, or I/O failure.
+    /// - Returns: `destinationURL` pointing to the compiled `.mlmodelc` bundle.
+    @discardableResult
+    public func exportCompiledCoreML(
+        to destinationURL: URL,
+        featureNames: [String],
+        outputName: String = "prediction",
+        author: String = "SwiftSci",
+        description: String = "Exported by SwiftSci"
+    ) async throws -> URL {
+        let data = try await exportCoreML(featureNames: featureNames, outputName: outputName)
+        return try await CoreMLExporter.exportCompiledCoreML(
+            modelData: data,
+            to: destinationURL,
+            author: author,
+            description: description
+        )
+    }
+    #endif
 }
 
 // MARK: - DecisionTreeClassifier Conformance
@@ -243,9 +281,63 @@ extension GradientBoostedTreesRegressor: CoreMLExportable {
     }
 }
 
+// MARK: - HistGradientBoostingClassifier Conformance
+
+extension HistGradientBoostingClassifier: CoreMLExportable {
+    /// Exports the fitted histogram gradient boosted classifier as a binary `.mlmodel` (`TreeEnsembleClassifier`).
+    ///
+    /// Supports both binary and multiclass models with exact continuous split thresholds and
+    /// `Classification_SoftMax` post-evaluation transform.
+    ///
+    /// - Parameters:
+    ///   - featureNames: Input feature column names matching training order. Defaults to `feature_0`, `feature_1`, ... when empty.
+    ///   - outputName: Output predicted class label name (`Int64`). Defaults to `"label"`.
+    /// - Throws: ``SwiftMLError/modelNotFitted`` if the model has not been fitted, or
+    ///   ``SwiftMLError/dimensionMismatch(expected:got:)`` if `featureNames` count mismatches.
+    /// - Returns: Binary `.mlmodel` artifact data.
+    public func exportCoreML(featureNames: [String] = [], outputName: String = "label") async throws -> Data {
+        let state = try modelState()
+        let nf = state.binEdges.count
+        let names = featureNames.isEmpty ? (0..<nf).map { (i: Int) -> String in "feature_\(i)" } : featureNames
+        guard names.count == nf else {
+            throw SwiftMLError.dimensionMismatch(expected: nf, got: names.count)
+        }
+        return CoreMLExporter.exportBinaryHistGradientBoostingClassifier(
+            state: state,
+            featureNames: names,
+            outputName: outputName
+        )
+    }
+}
+
+// MARK: - HistGradientBoostingRegressor Conformance
+
+extension HistGradientBoostingRegressor: CoreMLExportable {
+    /// Exports the fitted histogram gradient boosted regressor as a binary `.mlmodel` (`TreeEnsembleRegressor`).
+    ///
+    /// - Parameters:
+    ///   - featureNames: Input feature column names matching training order. Defaults to `feature_0`, `feature_1`, ... when empty.
+    ///   - outputName: Output prediction column name (`Double`). Defaults to `"prediction"`.
+    /// - Throws: ``SwiftMLError/modelNotFitted`` if the model has not been fitted, or
+    ///   ``SwiftMLError/dimensionMismatch(expected:got:)`` if `featureNames` count mismatches.
+    /// - Returns: Binary `.mlmodel` artifact data.
+    public func exportCoreML(featureNames: [String] = [], outputName: String = "prediction") async throws -> Data {
+        let state = try modelState()
+        let nf = state.binEdges.count
+        let names = featureNames.isEmpty ? (0..<nf).map { (i: Int) -> String in "feature_\(i)" } : featureNames
+        guard names.count == nf else {
+            throw SwiftMLError.dimensionMismatch(expected: nf, got: names.count)
+        }
+        return CoreMLExporter.exportBinaryHistGradientBoostingRegressor(
+            state: state,
+            featureNames: names,
+            outputName: outputName
+        )
+    }
+}
+
 // MARK: - macOS-only conformances (LinearRegression, LogisticRegression use MLX)
 
-#if os(macOS)
 
 // MARK: - LinearRegression Conformance
 
@@ -291,6 +383,37 @@ extension LogisticRegression: CoreMLExportable {
         let names = featureNames.isEmpty ? (0..<weights.count).map { "feature_\($0)" } : featureNames
         return CoreMLExporter.exportBinaryLogisticModel(
             name: "LogisticRegressionModel",
+            inputNames: names,
+            outputName: outputName,
+            weights: weights,
+            bias: bias
+        )
+    }
+}
+
+// MARK: - LinearSVC Conformance
+
+extension LinearSVC: CoreMLExportable {
+    /// Exports the fitted binary ``LinearSVC`` model as a binary `.mlmodel` (`GLMClassifier`).
+    ///
+    /// Encodes the primal linear decision boundary (`w^T x + b`) with `Logit` post-evaluation
+    /// transform so Core ML matches ``LinearSVC/predict(features:)`` and ``LinearSVC/predictProbability(features:)``.
+    ///
+    /// - Parameters:
+    ///   - featureNames: Input feature column names matching training order. Defaults to `feature_0`, `feature_1`, ... when empty.
+    ///   - outputName: Output predicted class label name (`Int64`). Defaults to `"label"`.
+    /// - Throws: ``SwiftMLError/modelNotFitted`` if the model has not been fitted, or
+    ///   ``SwiftMLError/dimensionMismatch(expected:got:)`` if `featureNames` count mismatches.
+    /// - Returns: Binary `.mlmodel` artifact data.
+    public func exportCoreML(featureNames: [String] = [], outputName: String = "label") async throws -> Data {
+        let (weightsOpt, biasOpt) = getWeightsAndBias()
+        guard let weights = weightsOpt, let bias = biasOpt else { throw SwiftMLError.modelNotFitted }
+        let names = featureNames.isEmpty ? (0..<weights.count).map { (i: Int) -> String in "feature_\(i)" } : featureNames
+        guard names.count == weights.count else {
+            throw SwiftMLError.dimensionMismatch(expected: weights.count, got: names.count)
+        }
+        return CoreMLExporter.exportBinaryLinearSVC(
+            name: "LinearSVCModel",
             inputNames: names,
             outputName: outputName,
             weights: weights,
@@ -413,4 +536,3 @@ extension MLPRegressor: CoreMLExportable {
     }
 }
 
-#endif // os(macOS)

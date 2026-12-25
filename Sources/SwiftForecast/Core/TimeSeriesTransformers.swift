@@ -82,9 +82,9 @@ public final class RollingWindow: Sendable {
     /// - Throws: `ForecastError` if series length is insufficient, values contain NaNs, or model is unfitted.
     /// - Returns: The computed (rollingMean: [Double], rollingStd: [Double]) result instance.
     public func transform(series: [Double]) throws -> (rollingMean: [Double], rollingStd: [Double]) {
-
-        guard series.count >= windowSize else {
-            return (rollingMean: series, rollingStd: [Double](repeating: 0.0, count: series.count))
+        try ForecastValidation.ensureFinite(series)
+        guard !series.isEmpty else {
+            return (rollingMean: [], rollingStd: [])
         }
         
         var means = [Double](repeating: 0.0, count: series.count)

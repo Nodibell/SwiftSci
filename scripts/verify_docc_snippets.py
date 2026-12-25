@@ -48,8 +48,8 @@ FILE_SCOPE = re.compile(r"^(?:@\w+(?:\([^)]*\))?\s+)*(?:public\s+|private\s+|fil
                         r"|^(?:public|open)\s+")
 MODULES = [
     "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftML", "SwiftCluster", "SwiftNLP",
-    "SwiftOptimize", "SwiftForecast", "SwiftLLM", "SwiftExplain", "SwiftVisualization", "SwiftVision",
-    "SwiftDatabase", "SwiftAgent", "SwiftWorkflow",
+    "SwiftOptimize", "SwiftForecast", "SwiftLLM", "SwiftExplain", "SwiftVisualization", "SwiftSafeTensors", "SwiftVision",
+    "SwiftYOLO", "SwiftDatabase", "SwiftAgent", "SwiftWorkflow",
 ]
 EXTRA_IMPORTS = ["Foundation", "MLX", "MLXNN", "CoreGraphics", "SwiftUI", "CoreML", "Accelerate"]
 
@@ -148,12 +148,12 @@ def generate(snippets, out_dir, swiftsci_path):
     os.makedirs(src, exist_ok=True)
     products = ",\n".join(f'                .product(name: "{m}", package: "SwiftSci")' for m in MODULES)
     with open(os.path.join(out_dir, "Package.swift"), "w") as f:
-        f.write(f'''// swift-tools-version: 6.0
+        f.write(f'''// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
     name: "DocCSnippets",
-    platforms: [.macOS(.v14)],
+    platforms: [.macOS(.v26)],
     dependencies: [.package(path: "{swiftsci_path}")],
     targets: [
         .target(

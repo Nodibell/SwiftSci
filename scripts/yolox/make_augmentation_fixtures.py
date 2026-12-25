@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate YOLOX augmentation fixtures for SwiftDetectionTests (YOLOX plan, X7).
+"""Generate YOLOX augmentation fixtures for SwiftVisionTests (YOLOX plan, X7).
 
 Uses Megvii's own YOLOX code (Apache-2.0) and OpenCV:
 
@@ -13,7 +13,7 @@ Uses Megvii's own YOLOX code (Apache-2.0) and OpenCV:
   plain.<i>     The same dataset with Mosaic closed (the last epochs): TrainTransform only.
 
 Usage:
-  python3 make_augmentation_fixtures.py --yolox-src YOLOX --fixtures Tests/SwiftDetectionTests/Fixtures
+  python3 make_augmentation_fixtures.py --yolox-src YOLOX --fixtures Tests/SwiftVisionTests/Fixtures
 """
 
 from __future__ import annotations

@@ -20,24 +20,36 @@ public enum SnappyDecompressor: Sendable {
             let count = rawBuffer.count
             var offset = 0
 
-            // 1. Read varint32 uncompressed length
-            var uncompressedLen = 0
+            // 1. Read varint32 uncompressed length (Snappy spec: max 32-bit unsigned length)
+            let maxUncompressedBytes = 512 * 1024 * 1024 // 512 MiB safety cap
+            var uncompressedLen64: UInt64 = 0
             var shift = 0
+            var terminated = false
             while offset < count {
                 let byte = ptr[offset]
                 offset += 1
-                uncompressedLen |= Int(byte & 0x7F) << shift
+                let low = UInt64(byte & 0x7F)
+                if shift == 28 && low > 0x0F {
+                    throw SwiftMLError.parseError(line: 0, description: "Snappy varint header exceeds 32-bit maximum")
+                }
+                uncompressedLen64 |= low << shift
                 if (byte & 0x80) == 0 {
+                    terminated = true
                     break
                 }
                 shift += 7
-                if shift > 35 {
+                if shift > 28 {
                     throw SwiftMLError.parseError(line: 0, description: "Corrupted Snappy varint header")
                 }
             }
+            guard terminated,
+                  let uncompressedLen = Int(exactly: uncompressedLen64),
+                  uncompressedLen <= maxUncompressedBytes else {
+                throw SwiftMLError.parseError(line: 0, description: "Invalid or oversized Snappy uncompressed length \(uncompressedLen64)")
+            }
 
             var output = [UInt8]()
-            output.reserveCapacity(uncompressedLen)
+            output.reserveCapacity(min(uncompressedLen, 1_048_576))
 
             // 2. Decode elements (literals and copies)
             while offset < count {
@@ -51,19 +63,25 @@ public enum SnappyDecompressor: Sendable {
                     var literalLen = Int(tagByte >> 2) + 1
                     if literalLen > 60 {
                         let extraBytesCount = literalLen - 60
-                        guard offset + extraBytesCount <= count else {
+                        guard extraBytesCount <= count - offset else {
                             throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Snappy literal length")
                         }
-                        literalLen = 0
+                        var extLen: UInt64 = 0
                         for b in 0..<extraBytesCount {
-                            literalLen |= Int(ptr[offset + b]) << (b * 8)
+                            extLen |= UInt64(ptr[offset + b]) << (b * 8)
                         }
-                        literalLen += 1
+                        guard extLen < UInt64(Int.max), let parsedLen = Int(exactly: extLen + 1) else {
+                            throw SwiftMLError.parseError(line: 0, description: "Snappy literal length overflow")
+                        }
+                        literalLen = parsedLen
                         offset += extraBytesCount
                     }
 
-                    guard offset + literalLen <= count else {
+                    guard literalLen <= count - offset else {
                         throw SwiftMLError.parseError(line: 0, description: "Snappy literal exceeds buffer bound")
+                    }
+                    guard literalLen <= uncompressedLen - output.count else {
+                        throw SwiftMLError.parseError(line: 0, description: "Snappy literal exceeds declared uncompressed length")
                     }
                     output.append(contentsOf: UnsafeBufferPointer(start: ptr + offset, count: literalLen))
                     offset += literalLen
@@ -80,6 +98,9 @@ public enum SnappyDecompressor: Sendable {
                     guard copyOffset > 0 && copyOffset <= output.count else {
                         throw SwiftMLError.parseError(line: 0, description: "Invalid Snappy copy offset \(copyOffset)")
                     }
+                    guard length <= uncompressedLen - output.count else {
+                        throw SwiftMLError.parseError(line: 0, description: "Snappy copy exceeds declared uncompressed length")
+                    }
 
                     let startIdx = output.count - copyOffset
                     for i in 0..<length {
@@ -89,13 +110,16 @@ public enum SnappyDecompressor: Sendable {
                 case 0x02:
                     // Copy with 2-byte offset
                     let length = Int(tagByte >> 2) + 1
-                    guard offset + 2 <= count else {
+                    guard 2 <= count - offset else {
                         throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Snappy 2-byte copy offset")
                     }
                     let copyOffset = Int(ptr[offset]) | (Int(ptr[offset + 1]) << 8)
                     offset += 2
                     guard copyOffset > 0 && copyOffset <= output.count else {
                         throw SwiftMLError.parseError(line: 0, description: "Invalid Snappy copy offset \(copyOffset)")
+                    }
+                    guard length <= uncompressedLen - output.count else {
+                        throw SwiftMLError.parseError(line: 0, description: "Snappy copy exceeds declared uncompressed length")
                     }
 
                     let startIdx = output.count - copyOffset
@@ -106,13 +130,19 @@ public enum SnappyDecompressor: Sendable {
                 case 0x03:
                     // Copy with 4-byte offset
                     let length = Int(tagByte >> 2) + 1
-                    guard offset + 4 <= count else {
+                    guard 4 <= count - offset else {
                         throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Snappy 4-byte copy offset")
                     }
-                    let copyOffset = Int(ptr[offset]) | (Int(ptr[offset + 1]) << 8) | (Int(ptr[offset + 2]) << 16) | (Int(ptr[offset + 3]) << 24)
+                    let copyOffset64 = UInt64(ptr[offset])
+                        | (UInt64(ptr[offset + 1]) << 8)
+                        | (UInt64(ptr[offset + 2]) << 16)
+                        | (UInt64(ptr[offset + 3]) << 24)
                     offset += 4
-                    guard copyOffset > 0 && copyOffset <= output.count else {
-                        throw SwiftMLError.parseError(line: 0, description: "Invalid Snappy copy offset \(copyOffset)")
+                    guard let copyOffset = Int(exactly: copyOffset64), copyOffset > 0 && copyOffset <= output.count else {
+                        throw SwiftMLError.parseError(line: 0, description: "Invalid Snappy copy offset \(copyOffset64)")
+                    }
+                    guard length <= uncompressedLen - output.count else {
+                        throw SwiftMLError.parseError(line: 0, description: "Snappy copy exceeds declared uncompressed length")
                     }
 
                     let startIdx = output.count - copyOffset
@@ -123,6 +153,13 @@ public enum SnappyDecompressor: Sendable {
                 default:
                     break
                 }
+            }
+
+            guard output.count == uncompressedLen else {
+                throw SwiftMLError.parseError(
+                    line: 0,
+                    description: "Snappy decompressed length \(output.count) does not match header \(uncompressedLen)"
+                )
             }
 
             return Data(output)
@@ -165,10 +202,21 @@ public enum SnappyDecompressor: Sendable {
                 } else if tagLen <= 0xFF {
                     output.append(UInt8(60 << 2))
                     output.append(UInt8(tagLen & 0xFF))
-                } else {
+                } else if tagLen <= 0xFFFF {
                     output.append(UInt8(61 << 2))
                     output.append(UInt8(tagLen & 0xFF))
                     output.append(UInt8((tagLen >> 8) & 0xFF))
+                } else if tagLen <= 0xFFFFFF {
+                    output.append(UInt8(62 << 2))
+                    output.append(UInt8(tagLen & 0xFF))
+                    output.append(UInt8((tagLen >> 8) & 0xFF))
+                    output.append(UInt8((tagLen >> 16) & 0xFF))
+                } else {
+                    output.append(UInt8(63 << 2))
+                    output.append(UInt8(tagLen & 0xFF))
+                    output.append(UInt8((tagLen >> 8) & 0xFF))
+                    output.append(UInt8((tagLen >> 16) & 0xFF))
+                    output.append(UInt8((tagLen >> 24) & 0xFF))
                 }
                 output.append(contentsOf: UnsafeBufferPointer(start: ptr + start, count: litLen))
             }

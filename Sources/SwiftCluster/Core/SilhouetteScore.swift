@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 
 /// Calculates the Silhouette Coefficient for cluster validation.
 ///

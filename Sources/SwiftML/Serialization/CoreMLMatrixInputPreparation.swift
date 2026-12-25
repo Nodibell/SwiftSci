@@ -19,7 +19,7 @@ public struct CoreMLMatrixInputPreparation: Sendable {
     /// workspace capacity when preparation finishes. The returned owner retains its own quota.
     /// Keep the source and fitted plan separately accounted for. Acquisition may wait;
     /// provide headroom beyond any pool quota held on the same budget.
-    /// Nonfinite or overflowing converted values throw. Float16 requires macOS 15.
+    /// Nonfinite or overflowing converted values throw.
     /// Prediction still copies prepared bytes into an exclusive pool slot.
     public func prepare(_ source: PreparedNumericBatch, preprocessing plan: StandardPreprocessingPlan,
                               budget: MemoryBudget) async throws -> CoreMLPreparedMatrix {
@@ -51,9 +51,6 @@ public struct CoreMLMatrixInputPreparation: Sendable {
         let finite: Bool
         switch schema.dataType {
         case .float16:
-            guard #available(macOS 15, *) else {
-                throw SwiftMLError.invalidParameter("Core ML Float16 arrays require macOS 15 or later")
-            }
             finite = try storage.array.withUnsafeMutableBufferPointer(ofType: Float16.self) { buffer, _ in
                 try plan.fillFloat16(source, into: buffer)
                 return allFinite(buffer)

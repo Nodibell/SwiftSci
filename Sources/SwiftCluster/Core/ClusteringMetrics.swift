@@ -233,18 +233,36 @@ public enum ClusteringMetrics {
     /// - Returns: A `ClusterLeaderboardMetrics` record.
     public static func evaluateClustering(features: [[Double]], labels: [Int]) throws -> ClusterLeaderboardMetrics {
         let n = features.count
+        guard n == labels.count else {
+            throw ClusterError.invalidInput("Features count (\(n)) must match labels count (\(labels.count)).")
+        }
         guard n > 1 else {
-            return ClusterLeaderboardMetrics(silhouette: 0, calinskiHarabasz: 0, daviesBouldin: 0, noiseRatio: 0, compositeScore: 0)
+            let noiseRatio = n == 1 && labels.first == -1 ? 1.0 : 0.0
+            return ClusterLeaderboardMetrics(
+                silhouette: nil,
+                calinskiHarabasz: 0,
+                daviesBouldin: 0,
+                noiseRatio: noiseRatio,
+                compositeScore: 0
+            )
         }
 
         let noiseCount = labels.filter { $0 == -1 }.count
         let noiseRatio = Double(noiseCount) / Double(n)
 
-        let sil = (try? SilhouetteScore.compute(features: features, labels: labels, ignoreNoise: true)) ?? 0.0
+        var clusterSizes: [Int: Int] = [:]
+        for label in labels where label != -1 {
+            clusterSizes[label, default: 0] += 1
+        }
+        let hasValidSilhouette = clusterSizes.count >= 2 && clusterSizes.values.contains(where: { $0 > 1 })
+
+        let sil: Double? = hasValidSilhouette
+            ? try SilhouetteScore.compute(features: features, labels: labels, ignoreNoise: true)
+            : nil
         let ch = calinskiHarabaszIndex(features: features, labels: labels)
         let db = daviesBouldinIndex(features: features, labels: labels)
 
-        let composite = max(0.0, min(1.0, ((sil + 1.0) / 2.0) * (1.0 - noiseRatio)))
+        let composite = sil.map { max(0.0, min(1.0, (($0 + 1.0) / 2.0) * (1.0 - noiseRatio))) } ?? 0.0
 
         return ClusterLeaderboardMetrics(
             silhouette: sil,
@@ -296,8 +314,9 @@ public enum ClusteringMetrics {
 
 /// Comprehensive cluster evaluation metrics package for automated leaderboard ranking.
 public struct ClusterLeaderboardMetrics: Sendable, Codable, Equatable {
-    /// Mean Silhouette Coefficient in [-1.0, 1.0], with noise penalty applied.
-    public let silhouette: Double
+    /// Mean Silhouette Coefficient in [-1.0, 1.0], with noise penalty applied, or `nil` when undefined
+    /// (for example when fewer than two non-noise clusters exist or every cluster is a singleton).
+    public let silhouette: Double?
     /// Calinski-Harabasz Variance Ratio Criterion (higher is better).
     public let calinskiHarabasz: Double
     /// Davies-Bouldin Index (lower is better).
@@ -309,7 +328,7 @@ public struct ClusterLeaderboardMetrics: Sendable, Codable, Equatable {
 
     /// Creates a new cluster leaderboard metrics instance.
     public init(
-        silhouette: Double,
+        silhouette: Double?,
         calinskiHarabasz: Double,
         daviesBouldin: Double,
         noiseRatio: Double,

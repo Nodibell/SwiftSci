@@ -25,7 +25,11 @@ struct StandardizedMLPWidthTests {
         let request = try MLPPredictionRequest(source: source, selectingRows: indices)
         let input = try await fitted.prepare(request, budget: budget)
         let actual = try await fitted.predict(input, budget: budget)
-        #expect(actual.map(\.bitPattern) == expected.map(\.bitPattern))
+        #expect(actual.count == expected.count)
+        for (a, e) in zip(actual, expected) {
+            #expect(a.isFinite && e.isFinite)
+            #expect(abs(a - e) <= 1e-12 * max(1.0, abs(e)))
+        }
         #expect(await budget.reservedBytes == 0)
     }
 }

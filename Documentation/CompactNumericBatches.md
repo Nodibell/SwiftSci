@@ -63,4 +63,4 @@ This API supports fixed-size indexed edits. Appending rows, changing schema, per
 
 `payloadByteCount` reports logical value and validity bytes only. It excludes spare capacity, column metadata, row mappings and retained snapshots. Process memory measurements include these other costs.
 
-The package declares Swift tools version 6.3 and a minimum of macOS 14. Validation and performance evidence come from Apple silicon on the recorded toolchain; they do not certify other compiler versions.
+The package declares Swift tools version 6.3 and minimums of macOS 26, iOS 26 and visionOS 26. Validation and performance evidence come from Apple silicon on the recorded toolchain; they do not certify other compiler versions.

@@ -146,6 +146,9 @@ public actor ReActAgent {
     public let toolTimeoutSeconds: Double
     /// Optional episodic or semantic memory store for contextual continuity across turns.
     public let memory: (any AgentMemory)?
+    /// Optional async handler consulted before executing tools with `requiresApproval == true`.
+    /// When `nil`, tools requiring approval fail closed (denied).
+    private var approvalHandler: (@Sendable (ApprovalRequest) async -> Bool)?
 
     /// Initializes a ReAct Agent with available tools.
     ///
@@ -154,11 +157,13 @@ public actor ReActAgent {
     ///   - maxSteps: Maximum step limit to prevent infinite loops (default: 10).
     ///   - toolTimeoutSeconds: Maximum execution time allowed per tool call in seconds (default: 30.0).
     ///   - memory: Optional episodic or semantic memory store.
+    ///   - approvalHandler: Optional async approval callback for tools with `requiresApproval == true`. Defaults to `nil` (fail closed).
     public init(
         tools: [any AgentTool] = [],
         maxSteps: Int = 10,
         toolTimeoutSeconds: Double = 30.0,
-        memory: (any AgentMemory)? = nil
+        memory: (any AgentMemory)? = nil,
+        approvalHandler: (@Sendable (ApprovalRequest) async -> Bool)? = nil
     ) {
         var toolMap: [String: any AgentTool] = [:]
         for tool in tools {
@@ -168,6 +173,14 @@ public actor ReActAgent {
         self.maxSteps = maxSteps
         self.toolTimeoutSeconds = toolTimeoutSeconds
         self.memory = memory
+        self.approvalHandler = approvalHandler
+    }
+
+    /// Updates the approval handler consulted for tools with `requiresApproval == true`.
+    ///
+    /// - Parameter handler: Async approval callback, or `nil` to fail closed.
+    public func setApprovalHandler(_ handler: (@Sendable (ApprovalRequest) async -> Bool)?) {
+        self.approvalHandler = handler
     }
 
     /// Registers a new tool with the agent.
@@ -406,10 +419,16 @@ public actor ReActAgent {
     private func run(
         query: String,
         chatTemplate: ChatTemplate? = nil,
+        maxPromptCharacters: Int? = nil,
         completion: @escaping @Sendable (String) async throws -> Response
     ) async throws -> (finalAnswer: String, trace: [AgentStep]) {
         try Task.checkCancellation()
-        let stream = self.stream(query: query, chatTemplate: chatTemplate, completion: completion)
+        let stream = self.stream(
+            query: query,
+            chatTemplate: chatTemplate,
+            maxPromptCharacters: maxPromptCharacters,
+            completion: completion
+        )
         var finalAnswer: String = ""
         var trajectory: [AgentStep] = []
 
@@ -453,7 +472,8 @@ public actor ReActAgent {
         query: String,
         pastContext: String,
         trace: [AgentStep],
-        template: ChatTemplate?
+        template: ChatTemplate?,
+        maxPromptCharacters: Int? = nil
     ) -> String {
         var toolsBlock = "Available Tools:\n"
         for (_, tool) in tools.sorted(by: { $0.key < $1.key }) {
@@ -466,53 +486,83 @@ public actor ReActAgent {
         }
         let formatBlock = "Format instructions:\nThought: [reasoning]\nAction: [tool name]\nAction Input: [input]\nOr:\nThought: [reasoning]\nFinal Answer: [result]\n\n"
 
-        var historyBlock = ""
-        if !trace.isEmpty {
-            historyBlock += "Previous History:\n"
-            for step in trace {
-                historyBlock += "Thought: \(step.thought)\n"
-                if let act = step.action, let inp = step.actionInput {
-                    historyBlock += "Action: \(act)\nAction Input: \(inp)\n"
-                }
-                if let obs = step.observation {
-                    historyBlock += "Observation: \(obs)\n"
+        func render(steps: [AgentStep]) -> String {
+            var historyBlock = ""
+            if !steps.isEmpty {
+                historyBlock += "Previous History:\n"
+                for step in steps {
+                    historyBlock += "Thought: \(step.thought)\n"
+                    if let act = step.action, let inp = step.actionInput {
+                        historyBlock += "Action: \(act)\nAction Input: \(inp)\n"
+                    }
+                    if let obs = step.observation {
+                        historyBlock += "Observation: \(obs)\n"
+                    }
                 }
             }
-        }
 
-        if let template {
-            var systemContent = "You are an autonomous AI analyst answering the user's question.\n\n"
+            if let template {
+                var systemContent = "You are an autonomous AI analyst answering the user's question.\n\n"
+                if !pastContext.isEmpty {
+                    systemContent += pastContext
+                }
+                systemContent += toolsBlock + "\n" + formatBlock.trimmingCharacters(in: .newlines)
+
+                var userContent = query
+                if !historyBlock.isEmpty {
+                    userContent += "\n\n" + historyBlock.trimmingCharacters(in: .newlines)
+                }
+                return template.render(
+                    messages: [
+                        .system(systemContent),
+                        .user(userContent)
+                    ],
+                    addGenerationPrompt: true
+                )
+            }
+
+            var prompt = "You are an autonomous AI analyst answering the following question: '\(query)'.\n\n"
             if !pastContext.isEmpty {
-                systemContent += pastContext
+                prompt += pastContext
             }
-            systemContent += toolsBlock + "\n" + formatBlock.trimmingCharacters(in: .newlines)
+            prompt += toolsBlock
+            prompt += "\n" + formatBlock
+            prompt += historyBlock
+            return prompt
+        }
 
-            var userContent = query
-            if !historyBlock.isEmpty {
-                userContent += "\n\n" + historyBlock.trimmingCharacters(in: .newlines)
-            }
-            return template.render(
-                messages: [
-                    .system(systemContent),
-                    .user(userContent)
-                ],
-                addGenerationPrompt: true
+        var trimmedTrace = trace
+        var rendered = render(steps: trimmedTrace)
+        guard let limit = maxPromptCharacters, limit > 0, rendered.count > limit else {
+            return rendered
+        }
+
+        while rendered.count > limit, trimmedTrace.count > 1 {
+            trimmedTrace.removeFirst()
+            rendered = render(steps: trimmedTrace)
+        }
+
+        if rendered.count > limit, let last = trimmedTrace.last, let obs = last.observation, !obs.isEmpty {
+            let overhead = rendered.count - obs.count
+            let suffix = "... [truncated]"
+            let allowedObs = max(0, limit - overhead - suffix.count)
+            let clippedObs = allowedObs > 0 ? String(obs.prefix(allowedObs)) + suffix : String(suffix.prefix(max(0, limit - overhead)))
+            let clippedStep = AgentStep(
+                thought: last.thought,
+                action: last.action,
+                actionInput: last.actionInput,
+                observation: clippedObs,
+                completionInfo: last.completionInfo
             )
+            rendered = render(steps: [clippedStep])
         }
-
-        var prompt = "You are an autonomous AI analyst answering the following question: '\(query)'.\n\n"
-        if !pastContext.isEmpty {
-            prompt += pastContext
-        }
-        prompt += toolsBlock
-        prompt += "\n" + formatBlock
-        prompt += historyBlock
-        return prompt
+        return rendered
     }
 
     private func stream(
         query: String,
         chatTemplate: ChatTemplate? = nil,
+        maxPromptCharacters: Int? = nil,
         completion: @escaping @Sendable (String) async throws -> Response
     ) -> AsyncStream<AgentStreamEvent> {
         guard !Task.isCancelled else { return AsyncStream { $0.finish() } }
@@ -521,20 +571,34 @@ public actor ReActAgent {
                 do {
                     try Task.checkCancellation()
                     // Record user input to memory if available
-                    try? await memory?.record(content: query, role: "user", metadata: [:])
+                    if let mem = memory {
+                        do {
+                            try await mem.record(content: query, role: "user", metadata: [:])
+                        } catch let error as CancellationError where Task.isCancelled {
+                            throw error
+                        } catch {
+                            continuation.yield(.warning("Memory record (user) failed: \(error.localizedDescription)"))
+                        }
+                    }
 
                     var trace: [AgentStep] = []
                     var invocationCounts: [String: Int] = [:]
                     var pastContext = ""
 
                     if let mem = memory {
-                        let retrieved = (try? await mem.retrieveContext(query: query, limit: 5)) ?? []
-                        if !retrieved.isEmpty {
-                            pastContext = "Relevant Long-Term Memory:\n"
-                            for r in retrieved {
-                                pastContext += "- [\(r.role)]: \(r.content)\n"
+                        do {
+                            let retrieved = try await mem.retrieveContext(query: query, limit: 5)
+                            if !retrieved.isEmpty {
+                                pastContext = "Relevant Long-Term Memory:\n"
+                                for r in retrieved {
+                                    pastContext += "- [\(r.role)]: \(r.content)\n"
+                                }
+                                pastContext += "\n"
                             }
-                            pastContext += "\n"
+                        } catch let error as CancellationError where Task.isCancelled {
+                            throw error
+                        } catch {
+                            continuation.yield(.warning("Memory retrieval failed: \(error.localizedDescription)"))
                         }
                     }
 
@@ -544,7 +608,8 @@ public actor ReActAgent {
                             query: query,
                             pastContext: pastContext,
                             trace: trace,
-                            template: chatTemplate
+                            template: chatTemplate,
+                            maxPromptCharacters: maxPromptCharacters
                         )
 
                         let response = try await completion(prompt)
@@ -561,7 +626,15 @@ public actor ReActAgent {
                             continuation.yield(.answerDelta(answer))
                             let step = AgentStep(thought: parsed.thought, observation: answer, completionInfo: response.completionInfo)
                             trace.append(step)
-                            try? await memory?.record(content: answer, role: "assistant", metadata: [:])
+                            if let mem = memory {
+                                do {
+                                    try await mem.record(content: answer, role: "assistant", metadata: [:])
+                                } catch let error as CancellationError where Task.isCancelled {
+                                    throw error
+                                } catch {
+                                    continuation.yield(.warning("Memory record (assistant) failed: \(error.localizedDescription)"))
+                                }
+                            }
                             try Task.checkCancellation()
                             continuation.yield(.completed(finalAnswer: answer, trajectory: trace))
                             continuation.finish()
@@ -597,6 +670,22 @@ public actor ReActAgent {
                         if actTool.requiresApproval {
                             let req = ApprovalRequest(id: callId, toolName: actTool.name, arguments: ["input": input], explanation: "Tool execution requires confirmation.")
                             continuation.yield(.approvalRequested(req))
+                            let approved: Bool
+                            if let handler = approvalHandler {
+                                approved = await handler(req)
+                            } else {
+                                // Fail closed when a tool requires approval and no handler is configured.
+                                approved = false
+                            }
+                            try Task.checkCancellation()
+                            if !approved {
+                                let denialObs = "Error: Execution of tool '\(actTool.name)' was denied (approval required)."
+                                let out = AgentToolOutput(text: denialObs, durationMs: 0.0)
+                                continuation.yield(.toolExecutionCompleted(callId: callId, tool: actTool.name, output: out, durationMs: 0.0))
+                                let step = AgentStep(thought: parsed.thought, action: actTool.name, actionInput: input, observation: denialObs, completionInfo: response.completionInfo)
+                                trace.append(step)
+                                continue
+                            }
                         }
 
                         continuation.yield(.toolExecutionStarted(callId: callId, tool: actTool.name))
@@ -745,9 +834,15 @@ public actor ReActAgent {
         chatTemplate: ChatTemplate? = nil
     ) async throws -> (finalAnswer: String, trace: [AgentStep]) {
         let resolved = Self.resolveTemplateAndOptions(model: model, options: options, chatTemplate: chatTemplate)
-        return try await run(query: query, chatTemplate: resolved.template, completion: { prompt in
-            try await Self.generateResponse(prompt: prompt, model: model, options: resolved.options)
-        })
+        let maxChars = Self.maxPromptCharacters(for: model, options: resolved.options)
+        return try await run(
+            query: query,
+            chatTemplate: resolved.template,
+            maxPromptCharacters: maxChars,
+            completion: { prompt in
+                try await Self.generateResponse(prompt: prompt, model: model, options: resolved.options)
+            }
+        )
     }
 
     /// Streams real-time reasoning thoughts, tool execution states, and answer deltas using a native `LLMModel`.
@@ -771,9 +866,15 @@ public actor ReActAgent {
         chatTemplate: ChatTemplate? = nil
     ) -> AsyncStream<AgentStreamEvent> {
         let resolved = Self.resolveTemplateAndOptions(model: model, options: options, chatTemplate: chatTemplate)
-        return stream(query: query, chatTemplate: resolved.template, completion: { prompt in
-            try await Self.generateResponse(prompt: prompt, model: model, options: resolved.options)
-        })
+        let maxChars = Self.maxPromptCharacters(for: model, options: resolved.options)
+        return stream(
+            query: query,
+            chatTemplate: resolved.template,
+            maxPromptCharacters: maxChars,
+            completion: { prompt in
+                try await Self.generateResponse(prompt: prompt, model: model, options: resolved.options)
+            }
+        )
     }
 
     private nonisolated static func resolveTemplateAndOptions(
@@ -782,7 +883,7 @@ public actor ReActAgent {
         chatTemplate: ChatTemplate?
     ) -> (template: ChatTemplate?, options: LLMOptions) {
         let effectiveTemplate: ChatTemplate?
-        #if os(macOS)
+        #if canImport(MLX)
         effectiveTemplate = chatTemplate ?? (model as? TransformerDecoder)?.config.architecture.defaultChatTemplate()
         #else
         effectiveTemplate = chatTemplate
@@ -798,6 +899,18 @@ public actor ReActAgent {
             effectiveOptions.stopSequences.append(stop)
         }
         return (effectiveTemplate, effectiveOptions)
+    }
+
+    private nonisolated static func maxPromptCharacters(
+        for model: any LLMModel,
+        options: LLMOptions
+    ) -> Int? {
+        guard let bounded = model as? any ContextWindowReportingLLMModel, bounded.contextSize > 0 else {
+            return nil
+        }
+        let reservedResponseTokens = min(max(0, options.maxTokens), bounded.contextSize / 2)
+        let promptTokenBudget = max(256, bounded.contextSize - reservedResponseTokens)
+        return promptTokenBudget * 3
     }
 
     private nonisolated static func generateResponse(

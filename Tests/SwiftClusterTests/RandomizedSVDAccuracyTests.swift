@@ -1,4 +1,3 @@
-#if os(macOS)
 import Testing
 import Foundation
 @testable import SwiftCluster
@@ -105,4 +104,3 @@ struct RandomizedSVDAccuracyTests {
         #expect(residual(A, r) < 1e-8)
     }
 }
-#endif

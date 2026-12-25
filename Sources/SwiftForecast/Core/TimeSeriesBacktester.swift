@@ -235,7 +235,12 @@ public enum TimeSeriesBacktester {
 
         // Mean MASE across folds (canonical Hyndman & Athanasopoulos multi-fold backtesting definition)
         let validFoldMases = folds.map(\.mase).filter { $0.isFinite }
-        let pooledMase = validFoldMases.isEmpty ? 0.0 : validFoldMases.reduce(0.0, +) / Double(validFoldMases.count)
+        let pooledMase: Double
+        if validFoldMases.isEmpty {
+            pooledMase = folds.isEmpty ? 0.0 : .nan
+        } else {
+            pooledMase = validFoldMases.reduce(0.0, +) / Double(validFoldMases.count)
+        }
 
         return TimeSeriesBacktestResult(
             folds: folds,

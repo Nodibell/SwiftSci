@@ -12,7 +12,7 @@ public protocol AnyColumn: Sendable {
 
     /// Returns a new column keeping only elements where mask is true.
     /// - Parameter mask: Boolean mask of the same length as `count`.
-    /// - Throws: `DataFrameError.columnLengthMismatch` if mask length differs.
+    /// - Throws: `SwiftMLError.columnLengthMismatch` if mask length differs.
     func filtered(by mask: [Bool]) throws -> any AnyColumn
 
     /// Returns a new column with values gathered in `indices` order.

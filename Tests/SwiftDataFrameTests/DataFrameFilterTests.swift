@@ -120,7 +120,7 @@ struct DataFrameFilterTests {
     func castColumnPartialFailure() throws {
         let nameCol = TypedColumn<String>(name: "str_val", values: ["10", "invalid_number", "30"])
         let df = try DataFrame(columns: [nameCol])
-        #expect(throws: DataFrameError.self) {
+        #expect(throws: SwiftMLError.self) {
             _ = try df.castColumn("str_val", to: Int64.self)
         }
     }

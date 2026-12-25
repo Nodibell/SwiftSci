@@ -1,4 +1,4 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
 
@@ -16,4 +16,4 @@ internal enum Losses {
         mean(logAddExp(0, logits) - logits * targets)
     }
 }
-#endif // os(macOS)
+#endif // canImport(MLX)

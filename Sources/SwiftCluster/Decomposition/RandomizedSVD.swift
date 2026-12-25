@@ -1,4 +1,3 @@
-#if os(macOS)
 import Foundation
 import Accelerate
 
@@ -137,7 +136,7 @@ public enum RandomizedSVD {
         dgeqrf_(&mLap, &nLap, &Y, &ldLap, &tau, &workQ, &lwork, &infoInt)
         guard infoInt == 0 else { throw ClusterError.svdFailed(info: infoInt) }
         guard let workspace = Int32(exactly: workQ[0]), workspace > 0 else {
-            throw ClusterError.invalidParameter("Randomized SVD QR workspace exceeds backend limits.")
+            throw ClusterError.resourceLimitExceeded(resource: .backendWorkspace, detail: "Randomized SVD QR workspace exceeds the LAPACK limits")
         }
         lwork = workspace
         var work = [Double](repeating: 0.0, count: Int(lwork))
@@ -186,7 +185,7 @@ public enum RandomizedSVD {
                 &workSVD, &lwork, &iwork, &infoInt)
         guard infoInt == 0 else { throw ClusterError.svdFailed(info: infoInt) }
         guard let svdWorkspace = Int32(exactly: workSVD[0]), svdWorkspace > 0 else {
-            throw ClusterError.invalidParameter("Randomized SVD workspace exceeds backend limits.")
+            throw ClusterError.resourceLimitExceeded(resource: .backendWorkspace, detail: "Randomized SVD workspace exceeds the LAPACK limits")
         }
         lwork = svdWorkspace
         var workFull = [Double](repeating: 0.0, count: Int(lwork))
@@ -336,5 +335,3 @@ public enum RandomizedSVDError: Error {
     /// Raised when matrix has zero rows or zero columns.
     case invalidDimensions(rows: Int, cols: Int)
 }
-
-#endif // os(macOS)

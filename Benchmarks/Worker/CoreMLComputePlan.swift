@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import CoreML
 import Foundation
 
@@ -42,3 +44,4 @@ private func deviceName(_ device: MLComputeDevice?) -> String {
     @unknown default: return "unknown"
     }
 }
+#endif // canImport(MLX)

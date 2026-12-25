@@ -515,9 +515,7 @@ struct OneVsRestCoreML3140Tests {
 
     private func extractVisionScenePrintV2(pixelBuffer: CVPixelBuffer) throws -> [Double] {
         let request = VNGenerateImageFeaturePrintRequest()
-        if #available(macOS 14.0, *) {
-            request.revision = VNGenerateImageFeaturePrintRequestRevision2
-        }
+        request.revision = VNGenerateImageFeaturePrintRequestRevision2
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, options: [:])
         try handler.perform([request])
         let observation = try #require(request.results?.first as? VNFeaturePrintObservation)

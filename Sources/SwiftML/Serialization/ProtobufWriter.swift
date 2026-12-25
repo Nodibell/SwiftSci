@@ -18,17 +18,20 @@ import Foundation
 ///
 /// - Note: All methods mutate the writer in place. Call ``data`` to retrieve the
 ///   accumulated encoded bytes.
-internal struct ProtobufWriter {
+package struct ProtobufWriter {
+
+    /// Creates an empty writer.
+    package init() {}
 
     // MARK: - State
 
     /// The accumulated encoded bytes.
-    private(set) var data = Data()
+    package private(set) var data = Data()
 
     // MARK: - Primitive Encoding
 
     /// Encodes an unsigned 64-bit integer as a base-128 varint.
-    mutating func writeVarint(_ value: UInt64) {
+    package mutating func writeVarint(_ value: UInt64) {
         var v = value
         while v >= 0x80 {
             data.append(UInt8((v & 0x7F) | 0x80))
@@ -38,27 +41,27 @@ internal struct ProtobufWriter {
     }
 
     /// Writes a protobuf field tag (field number + wire type).
-    mutating func writeTag(fieldNumber: Int, wireType: Int) {
+    package mutating func writeTag(fieldNumber: Int, wireType: Int) {
         writeVarint(UInt64((fieldNumber << 3) | wireType))
     }
 
     // MARK: - Field Writers
 
     /// Encodes a varint field (wire type 0).
-    mutating func writeVarintField(fieldNumber: Int, value: UInt64) {
+    package mutating func writeVarintField(fieldNumber: Int, value: UInt64) {
         writeTag(fieldNumber: fieldNumber, wireType: 0)
         writeVarint(value)
     }
 
     /// Encodes a 64-bit fixed-width `Double` field (wire type 1).
-    mutating func writeDoubleField(fieldNumber: Int, value: Double) {
+    package mutating func writeDoubleField(fieldNumber: Int, value: Double) {
         writeTag(fieldNumber: fieldNumber, wireType: 1)
         var bitPattern = value.bitPattern
         withUnsafeBytes(of: &bitPattern) { data.append(contentsOf: $0) }
     }
 
     /// Encodes a length-delimited UTF-8 string field (wire type 2).
-    mutating func writeStringField(fieldNumber: Int, value: String) {
+    package mutating func writeStringField(fieldNumber: Int, value: String) {
         let utf8 = Data(value.utf8)
         writeTag(fieldNumber: fieldNumber, wireType: 2)
         writeVarint(UInt64(utf8.count))
@@ -66,7 +69,7 @@ internal struct ProtobufWriter {
     }
 
     /// Encodes a length-delimited bytes / embedded-message field (wire type 2).
-    mutating func writeBytesField(fieldNumber: Int, bytes: Data) {
+    package mutating func writeBytesField(fieldNumber: Int, bytes: Data) {
         writeTag(fieldNumber: fieldNumber, wireType: 2)
         writeVarint(UInt64(bytes.count))
         data.append(bytes)
@@ -80,7 +83,7 @@ internal struct ProtobufWriter {
     /// - Parameters:
     ///   - fieldNumber: The protobuf field number for the repeated field.
     ///   - values: The array of `Double` values to encode.
-    mutating func writePackedDoublesField(fieldNumber: Int, values: [Double]) {
+    package mutating func writePackedDoublesField(fieldNumber: Int, values: [Double]) {
         let byteCount = values.count * 8
         writeTag(fieldNumber: fieldNumber, wireType: 2)
         writeVarint(UInt64(byteCount))
@@ -91,21 +94,19 @@ internal struct ProtobufWriter {
     }
 
     /// Encodes a 32-bit fixed-width `Float` field (wire type 5).
-    mutating func writeFloatField(fieldNumber: Int, value: Float) {
+    package mutating func writeFloatField(fieldNumber: Int, value: Float) {
         writeTag(fieldNumber: fieldNumber, wireType: 5)
         var bitPattern = value.bitPattern
         withUnsafeBytes(of: &bitPattern) { data.append(contentsOf: $0) }
     }
 
     /// Encodes a packed repeated `Float` field (wire type 2).
-    mutating func writePackedFloatsField(fieldNumber: Int, values: [Float]) {
+    package mutating func writePackedFloatsField(fieldNumber: Int, values: [Float]) {
         let byteCount = values.count * 4
         writeTag(fieldNumber: fieldNumber, wireType: 2)
         writeVarint(UInt64(byteCount))
-        for v in values {
-            var bitPattern = v.bitPattern
-            withUnsafeBytes(of: &bitPattern) { data.append(contentsOf: $0) }
-        }
+        // Apple platforms are little-endian, as protobuf's fixed32 encoding requires.
+        values.withUnsafeBytes { data.append(contentsOf: $0) }
     }
 
     /// Encodes a packed repeated `UInt64` (varint) field (wire type 2).
@@ -113,7 +114,7 @@ internal struct ProtobufWriter {
     /// - Parameters:
     ///   - fieldNumber: The protobuf field number for the repeated field.
     ///   - values: The array of `UInt64` values to encode as varints.
-    mutating func writePackedVarintsField(fieldNumber: Int, values: [UInt64]) {
+    package mutating func writePackedVarintsField(fieldNumber: Int, values: [UInt64]) {
         var inner = ProtobufWriter()
         for v in values { inner.writeVarint(v) }
         writeBytesField(fieldNumber: fieldNumber, bytes: inner.data)

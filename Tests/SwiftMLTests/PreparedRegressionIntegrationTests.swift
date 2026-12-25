@@ -79,10 +79,10 @@ struct PreparedRegressionIntegrationTests {
         let erased: any RegressorEstimator = model
         await #expect(throws:(any Error).self) { _ = try await erased.predict(features:reversed) }
         await #expect(throws:(any Error).self) { try await pipeline.fit(features:batch.rowValues(),targets:[]) }
-        // Transformers may have changed before the estimator rejects a refit.
-        // Both prediction interfaces must stay unavailable until another fit succeeds.
-        await #expect(throws:(any Error).self) { _ = try await pipeline.predict(features:batch) }
-        await #expect(throws:(any Error).self) { _ = try await pipeline.predict(features:batch.rowValues()) }
+        // Fits run on copies of the value-type transformers and estimators commit atomically (R5-ML-3), so a
+        // rejected refit keeps the previous fit usable through both prediction interfaces.
+        #expect(try await pipeline.predict(features:batch) == original)
+        #expect(try await pipeline.predict(features:batch.rowValues()) == original)
         try await pipeline.fit(features:batch,targets:targets)
         #expect(try await pipeline.predict(features:batch) == original)
     }

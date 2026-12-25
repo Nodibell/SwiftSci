@@ -16,7 +16,7 @@ concurrency:
 
 env:
   SWIFT_PACKAGE_DIR: "."
-  MACOSX_DEPLOYMENT_TARGET: "14.0"
+  MACOSX_DEPLOYMENT_TARGET: "26.0"
 
 jobs:
   # ─────────────────────────────────────────────────────────────
@@ -24,7 +24,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   build:
     name: Build (Debug)
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -35,13 +36,17 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swiftsci-spm-v3-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftsci-spm-v3-
+            ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-
 
       - name: Build
         run: swift build -v
@@ -52,7 +57,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   build-release:
     name: Build (Release)
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -63,16 +69,182 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swiftsci-spm-v3-rel-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-swiftsci-spm-v3-rel-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftsci-spm-v3-rel-
+            ${{ runner.os }}-swiftsci-spm-v3-rel-${{ steps.xcode.outputs.version }}-
 
       - name: Build Release
         run: swift build -c release
+
+
+  # ─────────────────────────────────────────────────────────────
+  # 2b. iOS and visionOS builds (4.0 Phase 2-A)
+  # ─────────────────────────────────────────────────────────────
+  # Builds every library and test target for the device SDKs. iOS links MLX (decision D2, step 13); visionOS builds
+  # the CPU path until a device test. Since Phase 2-D every module builds without MLX: MLX-only types are behind
+  # `canImport(MLX)` and the rest has a CPU path.
+  build-apple-platforms:
+    name: Build (${{ matrix.platform }})
+    runs-on: macos-26
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: [iOS, visionOS]
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "latest"
+
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache SwiftPM source packages
+        uses: actions/cache@v6
+        with:
+          path: .build/SourcePackages
+          key: ${{ runner.os }}-swiftsci-srcpkg-${{ matrix.platform }}-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftsci-srcpkg-${{ matrix.platform }}-${{ steps.xcode.outputs.version }}-
+
+      - name: Build for ${{ matrix.platform }}
+        run: |
+          xcodebuild build-for-testing \
+            -scheme SwiftSci-Package \
+            -destination 'generic/platform=${{ matrix.platform }}' \
+            -clonedSourcePackagesDirPath .build/SourcePackages \
+            -skipPackagePluginValidation \
+            CODE_SIGNING_ALLOWED=NO
+
+
+  build-cpu-only:
+    name: Build & Test (macOS, MLX trait off)
+    runs-on: macos-26
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
+      - name: Setup Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: "latest"
+
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache SwiftPM build (CPU-only)
+        uses: actions/cache@v6
+        with:
+          path: .build
+          key: ${{ runner.os }}-swiftsci-spm-v3-cpu-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftsci-spm-v3-cpu-${{ steps.xcode.outputs.version }}-
+
+      - name: Build without MLX
+        run: swift build --build-tests --enable-code-coverage --disable-default-traits
+
+      - name: Run CPU-only unit tests
+        run: |
+          set -euo pipefail
+          COV_PARTS="/tmp/swiftsci-codecov-parts"
+          rm -rf "$COV_PARTS" && mkdir -p "$COV_PARTS"
+          rm -f .build/debug/codecov/*.profraw .build/debug/codecov/default.profdata
+          for target in \
+            SwiftSafeTensorsTests \
+            SwiftDataFrameTests \
+            SwiftStatsTests \
+            SwiftPreprocessingTests \
+            SwiftMLTests \
+            SwiftClusterTests \
+            SwiftNLPTests \
+            SwiftOptimizeTests \
+            SwiftForecastTests \
+            SwiftLLMTests \
+            SwiftExplainTests \
+            SwiftVisualizationTests \
+            SwiftVisionTests.LetterboxAndNMSTests \
+            SwiftVisionTests.YOLOXAugmentationTests \
+            SwiftVisionTests.DetectorFilteringTests \
+            SwiftVisionTests.YOLODatasetSamplingTests \
+            SwiftVisionTests.VisionDatasets3140Tests \
+            SwiftVisionTests.SwiftVisionTests \
+            SwiftDatabaseTests \
+            SwiftAgentTests \
+            SwiftWorkflowTests \
+            SwiftSciBenchmarkSupportTests; do
+            # Only TrainedVisionClassifier3140Tests and VisionImageClassifierTests invoke Apple Vision XPC
+            # (hangs on headless macOS VMs without GPU/ANE) and run on the local
+            # Apple Silicon release gate instead.
+            echo "=== Running $target ==="
+            EXTRA=""
+            if [ "$target" = "SwiftMLTests" ]; then
+              EXTRA="--no-parallel"
+            fi
+            perl -e 'alarm 300; exec @ARGV' swift test --skip-build --enable-code-coverage --disable-default-traits $EXTRA --filter "$target"
+            if [ -f .build/debug/codecov/default.profdata ]; then
+              cp .build/debug/codecov/default.profdata "$COV_PARTS/${target}.profdata"
+            fi
+          done
+          echo "=== Merging coverage profiles ==="
+          mkdir -p .build/debug/codecov
+          ls -lh "$COV_PARTS/"
+          xcrun llvm-profdata merge -sparse "$COV_PARTS"/*.profdata -o .build/debug/codecov/default.profdata
+          ls -lh .build/debug/codecov/default.profdata
+
+      - name: Validate ONNX exports with ONNX Runtime (A-072)
+        run: |
+          set -euo pipefail
+          python3 --version
+          ONNX_VENV="/tmp/swiftsci-onnx-venv"
+          python3 -m venv "$ONNX_VENV"
+          "$ONNX_VENV/bin/pip" install --quiet --upgrade pip
+          "$ONNX_VENV/bin/pip" install --quiet onnx onnxruntime numpy
+          PATH="$ONNX_VENV/bin:$PATH" STRICT_ONNX_CI=1 \
+            perl -e 'alarm 180; exec @ARGV' swift test --skip-build --disable-default-traits --filter SwiftMLTests.ExporterTests
+
+      - name: Export CPU-only coverage
+        run: |
+          BUILD_DIR=$(swift build --show-bin-path -c debug --disable-default-traits)
+          echo "BUILD_DIR=$BUILD_DIR"
+          if ! python3 scripts/export_coverage.py \
+            "$BUILD_DIR" ".build/debug/codecov/default.profdata" > coverage-cpu.lcov; then
+            echo "=== Diagnostic: profdata summary ==="
+            xcrun llvm-profdata show .build/debug/codecov/default.profdata | head -n 20 || true
+            ls -lh "$BUILD_DIR"/*.xctest || true
+            exit 1
+          fi
+          echo "=== Covered modules in coverage-cpu.lcov ==="
+          grep '^SF:' coverage-cpu.lcov | sed -E 's|.*Sources/([^/]+)/.*|\1|' | sort -u
+
+      - name: Upload CPU-only coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          files: coverage-cpu.lcov
+          flags: cpu-only
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
 
 
   # ─────────────────────────────────────────────────────────────
@@ -81,7 +253,8 @@ jobs:
   test:
     name: Unit Tests (Safe Mode)
     needs: build
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 40
 
     steps:
       - name: Checkout repository
@@ -92,13 +265,17 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swiftsci-spm-v3-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftsci-spm-v3-
+            ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-
 
       - name: Run safe unit tests
         run: |
@@ -109,8 +286,8 @@ jobs:
             --skip SwiftPreprocessingTests \
             --skip SwiftOptimizeTests \
             --skip SwiftLLMTests \
-            --skip SwiftVisionTests \
-            --skip 'SwiftDetectionTests\.YOLOX(Detector|FineTune|Optimization|Parity|Trainer|Training)Tests' \
+            --skip 'SwiftVisionTests\.(?!LetterboxAndNMSTests|YOLOXAugmentationTests)' \
+            --skip SwiftYOLOTests \
             --skip SwiftWorkflowTests
 
           # Two-Tier Testing Policy:
@@ -124,8 +301,8 @@ jobs:
           # do not provide the Metal GPU environment required by MLX:
           # - SwiftPreprocessingTests, SwiftMLTests, SwiftClusterTests,
           #   SwiftExplainTests, SwiftOptimizeTests, SwiftLLMTests,
-          #   SwiftVisionTests, SwiftWorkflowTests, and the SwiftDetectionTests suites that
-          #   run the YOLOX network (its CPU suites, such as augmentation and NMS, run here).
+          #   SwiftWorkflowTests, SwiftYOLOTests, and SwiftVisionTests except its CPU suites
+          #   (LetterboxAndNMSTests, YOLOXAugmentationTests), which run here.
 
       - name: Export coverage
         run: |
@@ -147,7 +324,8 @@ jobs:
   docc-check:
     name: DocC Documentation Coverage Check
     needs: build
-    runs-on: macos-latest
+    runs-on: macos-26
+    timeout-minutes: 35
 
     steps:
       - name: Checkout repository
@@ -158,13 +336,17 @@ jobs:
         with:
           xcode-version: "latest"
 
+      - name: Record Xcode version
+        id: xcode
+        run: echo "version=$(xcodebuild -version | head -n 1 | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
       - name: Cache SwiftPM build
         uses: actions/cache@v6
         with:
           path: .build
-          key: ${{ runner.os }}-swiftsci-spm-v3-${{ hashFiles('**/Package.resolved') }}
+          key: ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-${{ hashFiles('**/Package.resolved') }}
           restore-keys: |
-            ${{ runner.os }}-swiftsci-spm-v3-
+            ${{ runner.os }}-swiftsci-spm-v3-${{ steps.xcode.outputs.version }}-
 
       - name: Build DocC documentation
         run: |
@@ -181,8 +363,8 @@ jobs:
             --target SwiftExplain \
             --target SwiftVisualization \
             --target SwiftSafeTensors \
-            --target SwiftDetection \
             --target SwiftVision \
+            --target SwiftYOLO \
             --target SwiftDatabase \
             --target SwiftAgent \
             --target SwiftWorkflow
@@ -212,7 +394,8 @@ jobs:
   # ─────────────────────────────────────────────────────────────
   performance-check:
     name: Performance Regression Check (Disabled in CI)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
       - name: Skip due to GPU requirements
@@ -232,6 +415,7 @@ jobs:
       contents: read
       pages: write
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -255,6 +439,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Wait for artifact metadata indexing
         run: sleep 5

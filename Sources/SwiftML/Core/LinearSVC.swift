@@ -1,20 +1,23 @@
-#if os(macOS)
 import Foundation
+#if canImport(MLX)
 import MLX
+#endif
 import SwiftPreprocessing
 
 /// Linear Support Vector Classifier (LinearSVC) with L2 regularization and Hinge / Squared Hinge Loss.
-/// Supports both CPU execution and MLX Metal GPU acceleration on Apple Silicon.
+/// Runs on the CPU everywhere, and on the GPU through MLX where MLX is linked.
 ///
 /// `LinearSVC` is a binary classifier. `fit` treats every target greater than `0.5` as the positive class and
 /// every other target as negative, `predict` returns `0` or `1`, and `predictProbability` returns `[P(0), P(1)]`.
 /// Multiclass targets are accepted without an error but are collapsed to two classes; use
 /// ``LinearSVCOneVsRest`` or ``OneVsRestClassifier`` for more than two classes.
 public actor LinearSVC: ClassifierEstimator {
-    /// The weights array.
+    #if canImport(MLX)
+    /// The learned weights as an MLX column vector, for MLX callers.
     public private(set) var weights: MLXArray?
-    /// The bias array.
+    /// The learned bias as an MLX array, for MLX callers.
     public private(set) var bias: MLXArray?
+    #endif
     
     /// Regularization parameter C (inverse regularization strength).
     public let C: Double
@@ -72,11 +75,17 @@ public actor LinearSVC: ClassifierEstimator {
         learningRate lr: Float = 0.1,
         epochs: Int = 800
     ) async throws {
+        guard lr.isFinite && lr > 0 else {
+            throw SwiftMLError.invalidParameter("LinearSVC learningRate must be finite and > 0, got \(lr)")
+        }
         guard !features.isEmpty else {
             throw SwiftMLError.emptyInput
         }
         guard features.count == targets.count else {
             throw SwiftMLError.invalidInput("Features count (\(features.count)) != targets count (\(targets.count))")
+        }
+        guard targets.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("LinearSVC targets must be finite")
         }
         let classCount = Set(targets).count
         guard classCount <= 2 else {
@@ -93,7 +102,11 @@ public actor LinearSVC: ClassifierEstimator {
             guard row.count == numFeatures else {
                 throw SwiftMLError.dimensionMismatch(expected: numFeatures, got: row.count)
             }
+            guard row.allSatisfy(\.isFinite) else {
+                throw SwiftMLError.invalidInput("LinearSVC features must be finite")
+            }
         }
+        try Task.checkCancellation()
         
         let router = HardwareRouter.shared
         let deviceToUse = await router.resolveDevice(
@@ -102,24 +115,40 @@ public actor LinearSVC: ClassifierEstimator {
             featureCount: numFeatures,
             requestedDevice: requestedDevice
         )
-        self.resolvedDevice = deviceToUse
+        var effectiveDevice = deviceToUse
         
-        if deviceToUse == .gpu {
-            let flatX = features.flatMap { $0.map { Float($0) } }
+        #if canImport(MLX)
+        // Float32 cannot represent features above ~3.4e38: such inputs train on the CPU in Double precision (R5-ML-9).
+        let fitsFloat32 = features.allSatisfy { row in row.allSatisfy { abs($0) <= Double(Float.greatestFiniteMagnitude) } }
+        if deviceToUse == .gpu && fitsFloat32 {
+            let flatDouble = features.flatMap { $0 }
+            let reg = 1.0 / (C * Double(features.count))
+            // Same curvature-bounded step as the CPU path so unscaled features do not diverge on the GPU either.
+            let curvature = 2 * Self.largestGramEigenvalue(flatDouble, rows: features.count, columns: numFeatures) + reg
+            let baseLr = Double(lr) * curvature >= 2 ? 1 / curvature : Double(lr)
+            let flatX = flatDouble.map { Float($0) }
             let X = MLXArray(flatX).reshaped([features.count, numFeatures])
             
             // Map 0/1 targets to -1/+1 for SVM Hinge loss
             let svmTargets = targets.map { $0 > 0.5 ? Float(1.0) : Float(-1.0) }
             let y = MLXArray(svmTargets).reshaped([targets.count, 1])
             
-            try fitGPU(X: X, y: y, learningRate: lr, epochs: epochs)
+            try fitGPU(X: X, y: y, learningRate: Float(baseLr), epochs: epochs)
         } else {
+            effectiveDevice = .cpu
             try fitCPU(features: features, targets: targets, learningRate: Double(lr), epochs: epochs)
         }
+        #else
+        effectiveDevice = .cpu
+        try fitCPU(features: features, targets: targets, learningRate: Double(lr), epochs: epochs)
+        #endif
+        // Commit the resolved device only after training succeeded (R5-ML-5).
+        self.resolvedDevice = effectiveDevice
     }
     
     // MARK: - GPU Backend (MLX Metal)
-    
+    #if canImport(MLX)
+
     private func fitGPU(
         X: MLXArray,
         y: MLXArray,
@@ -146,10 +175,14 @@ public actor LinearSVC: ClassifierEstimator {
         
         let gradFn = valueAndGrad(lossFn, argumentNumbers: [0, 1])
         
-        for _ in 0..<max(0, epochs) {
+        for epoch in 0..<max(0, epochs) {
+            try Task.checkCancellation()
+            let currentLr = lr / (1 + 0.001 * Float(epoch + 1))
             let (_, grads) = gradFn([w, b])
-            w = w - lr * grads[0]
-            b = b - lr * grads[1]
+            w = w - currentLr * grads[0]
+            b = b - currentLr * grads[1]
+            // Evaluate periodically so the lazy graph does not grow across all epochs.
+            if epoch % 50 == 49 { eval(w, b) }
         }
         
         eval(w, b)
@@ -166,6 +199,7 @@ public actor LinearSVC: ClassifierEstimator {
         self.cpuWeights = wArray.map { Double($0) }
         self.cpuBias = Double(b.item(Float.self))
     }
+    #endif
     
     // MARK: - CPU Backend
 
@@ -222,9 +256,10 @@ public actor LinearSVC: ClassifierEstimator {
         let curvature = 2 * Self.largestGramEigenvalue(flatX, rows: numSamples, columns: numFeatures) + reg
         let baseLr = lr * curvature >= 2 ? 1 / curvature : lr
 
-        flatX.withUnsafeBufferPointer { xBuf in
+        try flatX.withUnsafeBufferPointer { xBuf in
             let xPtr = xBuf.baseAddress!
             for epoch in 0..<max(0, epochs) {
+                try Task.checkCancellation()
                 let currentLr = baseLr / (1.0 + 0.001 * Double(epoch + 1))
                 var gradW = [Double](repeating: 0.0, count: numFeatures)
                 var gradB = 0.0
@@ -263,8 +298,10 @@ public actor LinearSVC: ClassifierEstimator {
         }
         self.cpuWeights = w
         self.cpuBias = b
+        #if canImport(MLX)
         self.weights = MLXArray(w.map { Float($0) }).reshaped([numFeatures, 1])
         self.bias = MLXArray([Float(b)])
+        #endif
     }
     
     /// Predicts binary class labels (0 or 1) for feature matrix.
@@ -299,6 +336,7 @@ public actor LinearSVC: ClassifierEstimator {
             }
         }
         
+        #if canImport(MLX)
         guard let w = weights, let b = bias else {
             throw SwiftMLError.modelNotFitted
         }
@@ -314,6 +352,9 @@ public actor LinearSVC: ClassifierEstimator {
         let scores = matmul(X, w) + b
         eval(scores)
         return scores.asArray(Float.self).map { Double($0) }
+        #else
+        throw SwiftMLError.modelNotFitted
+        #endif
     }
     
     /// Predicts probabilities using sigmoid calibration over decision values.
@@ -330,4 +371,3 @@ public actor LinearSVC: ClassifierEstimator {
 
     }
 }
-#endif

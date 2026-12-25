@@ -52,7 +52,7 @@ During single-token decoding, the `offset` passed to `forward(_:caches:offset:)`
 `RoPEEmbedding` applies the rotation starting at its `offset` argument:
 
 <!-- docc-snippet-setup
-let rope = RoPEEmbedding(dimensions: 64)
+let rope = try RoPEEmbedding(dimensions: 64)
 let query = MLXRandom.normal([1, 8, 1, 64])   // [batch, heads, seq, headDim]
 let caches = [KVCache()]
 -->

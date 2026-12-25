@@ -1,4 +1,3 @@
-#if os(macOS)
 import Testing
 import Foundation
 @testable import SwiftCluster
@@ -85,4 +84,3 @@ struct TSNETests {
         #expect(projectedDf.columnNames.contains("tsne_2"))
     }
 }
-#endif

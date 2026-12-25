@@ -199,4 +199,52 @@ struct ReActAgent3140Tests {
         #expect(finished)
         #expect(await calls.prompts.isEmpty)
     }
+
+    private struct BoundedContextModel: ContextWindowReportingLLMModel {
+        let contextSize: Int
+        let calls: RecordedCalls
+        let responder: @Sendable (String, Int) -> String
+
+        func generate(prompt: String, options: LLMOptions) async throws -> AsyncStream<String> {
+            await calls.append(prompt: prompt, option: options)
+            let count = await calls.prompts.count
+            let reply = responder(prompt, count)
+            return AsyncStream { continuation in
+                continuation.yield(reply)
+                continuation.finish()
+            }
+        }
+    }
+
+    @Test("ReActAgent trims oldest history steps for ContextWindowReportingLLMModel")
+    func testContextWindowTrimming() async throws {
+        let calls = RecordedCalls()
+        // contextSize 400 with maxTokens 100 -> promptTokenBudget = 300 -> maxPromptCharacters = 900.
+        let model = BoundedContextModel(contextSize: 400, calls: calls) { _, stepIndex in
+            switch stepIndex {
+            case 1:
+                return "Thought: step1\nAction: Echo\nAction Input: UNIQUE_FIRST_STEP"
+            case 2:
+                return "Thought: step2\nAction: Echo\nAction Input: SECOND_STEP"
+            default:
+                return "Thought: done\nFinal Answer: Trimmed OK"
+            }
+        }
+        let echo = CustomAgentTool(name: "Echo", description: "Returns padded observation") { input in
+            "\(input)-" + String(repeating: "x", count: 500)
+        }
+        let agent = ReActAgent(tools: [echo], maxSteps: 4)
+        let result = try await agent.run(
+            query: "Summarize",
+            model: model,
+            options: LLMOptions(temperature: 0.0, maxTokens: 100)
+        )
+        #expect(result.finalAnswer == "Trimmed OK")
+
+        let prompts = await calls.prompts
+        #expect(prompts.count == 3)
+        #expect(prompts[1].count <= 900)
+        #expect(prompts[2].count <= 900)
+        #expect(!prompts[2].contains("UNIQUE_FIRST_STEP"))
+    }
 }

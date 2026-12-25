@@ -1,4 +1,8 @@
 import Foundation
+import SwiftDataFrame
+#if canImport(CoreML)
+import CoreML
+#endif
 
 // MARK: - Vision FeaturePrint Revision
 
@@ -18,16 +22,19 @@ public enum VisionScenePrintRevision: Int, Sendable, Equatable {
 ///
 /// | Method | Output | Status |
 /// |--------|--------|--------|
-/// | ``exportLinearModel(name:inputNames:outputName:weights:bias:)`` | JSON metadata | ⚠️ Deprecated |
 /// | ``exportBinaryLinearModel(name:inputNames:outputName:weights:bias:)`` | `.mlmodel` binary | ✅ Recommended |
 /// | ``exportBinaryLogisticModel(name:inputNames:outputName:weights:bias:classLabels:)`` | `.mlmodel` binary | ✅ |
+/// | ``exportBinaryLinearSVC(name:inputNames:outputName:weights:bias:classLabels:)`` | `.mlmodel` binary | ✅ |
 /// | ``exportBinaryDecisionTreeClassifier(state:featureNames:outputName:classLabels:)`` | `.mlmodel` binary | ✅ |
 /// | ``exportBinaryDecisionTreeRegressor(state:featureNames:outputName:)`` | `.mlmodel` binary | ✅ |
 /// | ``exportBinaryRandomForestClassifier(state:featureNames:outputName:classLabels:)`` | `.mlmodel` binary | ✅ |
 /// | ``exportBinaryRandomForestRegressor(state:featureNames:outputName:)`` | `.mlmodel` binary | ✅ |
 /// | ``exportBinaryGradientBoostedTreesRegressor(trees:initialPrediction:learningRate:featureNames:outputName:)`` | `.mlmodel` binary | ✅ |
+/// | ``exportBinaryHistGradientBoostingClassifier(state:featureNames:outputName:)`` | `.mlmodel` binary | ✅ |
+/// | ``exportBinaryHistGradientBoostingRegressor(state:featureNames:outputName:)`` | `.mlmodel` binary | ✅ |
 /// | ``exportBinaryMLPClassifier(name:inputNames:outputName:layers:activation:classLabels:)`` | `.mlmodel` binary | ✅ |
 /// | ``exportBinaryMLPRegressor(name:inputNames:outputName:layers:activation:)`` | `.mlmodel` binary | ✅ |
+/// | ``exportCompiledCoreML(modelData:to:author:description:)`` | `.mlmodelc` compiled bundle | ✅ |
 ///
 /// ## Binary format compatibility
 ///
@@ -53,42 +60,6 @@ public enum VisionScenePrintRevision: Int, Sendable, Equatable {
 public enum CoreMLExporter {
 
     // MARK: - Deprecated JSON export (legacy)
-
-    /// Serializes linear regression weights and bias into a CoreML JSON specification.
-    ///
-    /// - Important: This method produces a **JSON metadata blob**, not a loadable
-    ///   `.mlmodel` binary. Use ``exportBinaryLinearModel(name:inputNames:outputName:weights:bias:)``
-    ///   or ``CoreMLExportable/exportCoreML(featureNames:outputName:)`` for production deployments.
-    ///
-    /// - Parameters:
-    ///   - name: Display name embedded in the JSON payload.
-    ///   - inputNames: Input feature identifiers.
-    ///   - outputName: Output target feature identifier.
-    ///   - weights: Fitted regression coefficient array.
-    ///   - bias: Fitted intercept term.
-    /// - Throws: JSON encoding errors.
-    /// - Returns: JSON `Data` representing model metadata.
-    @available(*, deprecated, message: "Produces JSON metadata only — not a loadable .mlmodel. Use exportBinaryLinearModel or model.exportCoreML() instead.")
-    public static func exportLinearModel(
-        name: String = "SwiftSciLinearModel",
-        inputNames: [String],
-        outputName: String = "target",
-        weights: [Double],
-        bias: Double
-    ) throws -> Data {
-        let spec = CoreMLModelSpec(
-            modelName: name,
-            author: "SwiftSci Ecosystem",
-            license: "MIT",
-            inputFeatures: inputNames,
-            outputFeature: outputName,
-            weights: weights,
-            bias: bias
-        )
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        return try encoder.encode(spec)
-    }
 
     // MARK: - Binary Linear Regression (GLMRegressor)
 
@@ -147,11 +118,7 @@ public enum CoreMLExporter {
         bias: Double
     ) throws {
         let data = exportBinaryLinearModel(name: name, inputNames: inputNames, outputName: outputName, weights: weights, bias: bias)
-        do {
-            try data.write(to: url)
-        } catch {
-            throw SwiftMLError.exportFailed("Failed to write linear .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "linear")
     }
 
     // MARK: - Binary Logistic Regression (GLMClassifier)
@@ -201,11 +168,72 @@ public enum CoreMLExporter {
         classLabels: [Int64] = [0, 1]
     ) throws {
         let data = exportBinaryLogisticModel(name: name, inputNames: inputNames, outputName: outputName, weights: weights, bias: bias, classLabels: classLabels)
-        do {
-            try data.write(to: url)
-        } catch {
-            throw SwiftMLError.exportFailed("Failed to write logistic .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "logistic")
+    }
+
+    // MARK: - Binary LinearSVC (GLMClassifier)
+
+    /// Encodes a fitted binary ``LinearSVC`` model as a binary Apple Core ML `.mlmodel` artifact.
+    ///
+    /// Uses `GLMClassifier` (`ReferenceClass` with `Logit` post-evaluation transform) so Core ML
+    /// predicts the same decision boundary (`w^T x + b >= 0`) and sigmoid-calibrated probabilities
+    /// as ``LinearSVC/predict(features:)`` and ``LinearSVC/predictProbability(features:)``.
+    ///
+    /// - Parameters:
+    ///   - name: Model display name.
+    ///   - inputNames: Ordered input feature names.
+    ///   - outputName: Predicted class label output name (`Int64`).
+    ///   - weights: Fitted primal SVM coefficients.
+    ///   - bias: Fitted intercept term.
+    ///   - classLabels: Integer class label values (default `[0, 1]`).
+    /// - Returns: Binary `.mlmodel` `Data`.
+    public static func exportBinaryLinearSVC(
+        name: String = "SwiftSciLinearSVC",
+        inputNames: [String],
+        outputName: String = "label",
+        weights: [Double],
+        bias: Double,
+        classLabels: [Int64] = [0, 1]
+    ) -> Data {
+        buildGLMClassifierModel(
+            name: name,
+            inputNames: inputNames,
+            outputName: outputName,
+            weights: weights,
+            bias: bias,
+            classLabels: classLabels
+        )
+    }
+
+    /// Writes a fitted ``LinearSVC`` model as a binary `.mlmodel` file to disk.
+    ///
+    /// - Parameters:
+    ///   - url: Destination file URL.
+    ///   - name: Model display name.
+    ///   - inputNames: Ordered input feature names.
+    ///   - outputName: Predicted class label output name.
+    ///   - weights: Fitted primal SVM coefficients.
+    ///   - bias: Fitted intercept term.
+    ///   - classLabels: Integer class labels.
+    /// - Throws: `SwiftMLError.exportFailed` on I/O failure.
+    public static func writeLinearSVC(
+        to url: URL,
+        name: String = "SwiftSciLinearSVC",
+        inputNames: [String],
+        outputName: String = "label",
+        weights: [Double],
+        bias: Double,
+        classLabels: [Int64] = [0, 1]
+    ) throws {
+        let data = exportBinaryLinearSVC(
+            name: name,
+            inputNames: inputNames,
+            outputName: outputName,
+            weights: weights,
+            bias: bias,
+            classLabels: classLabels
+        )
+        try writeBinaryModel(data, to: url, label: "LinearSVC")
     }
 
     // MARK: - Binary Decision Tree Classifier (TreeEnsembleClassifier)
@@ -251,9 +279,7 @@ public enum CoreMLExporter {
         classLabels: [Int64] = [0, 1]
     ) throws {
         let data = exportBinaryDecisionTreeClassifier(state: state, featureNames: featureNames, outputName: outputName, classLabels: classLabels)
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write decision tree classifier .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "decision tree classifier")
     }
 
     // MARK: - Binary Decision Tree Regressor (TreeEnsembleRegressor)
@@ -293,9 +319,7 @@ public enum CoreMLExporter {
         outputName: String = "prediction"
     ) throws {
         let data = exportBinaryDecisionTreeRegressor(state: state, featureNames: featureNames, outputName: outputName)
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write decision tree regressor .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "decision tree regressor")
     }
 
     // MARK: - Binary Random Forest Classifier (TreeEnsembleClassifier, multi-tree)
@@ -343,9 +367,7 @@ public enum CoreMLExporter {
         classLabels: [Int64] = [0, 1]
     ) throws {
         let data = exportBinaryRandomForestClassifier(state: state, featureNames: featureNames, outputName: outputName, classLabels: classLabels)
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write random forest classifier .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "random forest classifier")
     }
 
     // MARK: - Binary Random Forest Regressor (TreeEnsembleRegressor, multi-tree)
@@ -388,9 +410,7 @@ public enum CoreMLExporter {
         outputName: String = "prediction"
     ) throws {
         let data = exportBinaryRandomForestRegressor(state: state, featureNames: featureNames, outputName: outputName)
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write random forest regressor .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "random forest regressor")
     }
 
     // MARK: - Binary Gradient Boosted Trees Regressor
@@ -449,9 +469,104 @@ public enum CoreMLExporter {
             featureNames: featureNames,
             outputName: outputName
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write GBDT regressor .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "GBDT regressor")
+    }
+
+    // MARK: - Binary Histogram Gradient Boosted Trees
+
+    /// Encodes a fitted ``HistGradientBoostingClassifier`` state as a binary Apple Core ML `.mlmodel` artifact.
+    ///
+    /// Both binary and multiclass ensembles are exported as `TreeEnsembleClassifier` using exact
+    /// continuous split thresholds (`HistTreeNode.continuousThreshold`), shrinkage-scaled leaf values,
+    /// initial log-odds, and `Classification_SoftMax` post-evaluation transform.
+    ///
+    /// - Parameters:
+    ///   - state: Fitted ``HistGradientBoostingClassifierModelState``.
+    ///   - featureNames: Input feature identifiers matching training column order.
+    ///   - outputName: Output predicted class label name (`Int64`).
+    /// - Returns: Binary `.mlmodel` `Data`.
+    public static func exportBinaryHistGradientBoostingClassifier(
+        state: HistGradientBoostingClassifierModelState,
+        featureNames: [String],
+        outputName: String = "label"
+    ) -> Data {
+        let labels = state.classes.map { Int64($0) }
+        let probsName = outputName == "classProbability" ? "classProbabilities" : "classProbability"
+        return buildHistGBDTClassifierModel(
+            name: "SwiftSciHistGradientBoostingClassifier",
+            input: .doubleScalars(featureNames),
+            outputName: outputName,
+            probabilitiesName: probsName,
+            state: state,
+            classLabels: .int64(labels)
+        )
+    }
+
+    /// Writes a fitted ``HistGradientBoostingClassifier`` state as a binary `.mlmodel` file to disk.
+    ///
+    /// - Parameters:
+    ///   - url: Destination file URL.
+    ///   - state: Fitted ``HistGradientBoostingClassifierModelState``.
+    ///   - featureNames: Input feature identifiers.
+    ///   - outputName: Output predicted class label name.
+    /// - Throws: `SwiftMLError.exportFailed` on I/O failure.
+    public static func writeHistGradientBoostingClassifier(
+        to url: URL,
+        state: HistGradientBoostingClassifierModelState,
+        featureNames: [String],
+        outputName: String = "label"
+    ) throws {
+        let data = exportBinaryHistGradientBoostingClassifier(
+            state: state,
+            featureNames: featureNames,
+            outputName: outputName
+        )
+        try writeBinaryModel(data, to: url, label: "HistGBDT classifier")
+    }
+
+    /// Encodes a fitted ``HistGradientBoostingRegressor`` state as a binary Apple Core ML `.mlmodel` artifact.
+    ///
+    /// Exported as `TreeEnsembleRegressor` using exact continuous split thresholds, baseline mean,
+    /// and shrinkage-scaled additive tree leaves.
+    ///
+    /// - Parameters:
+    ///   - state: Fitted ``HistGradientBoostingRegressorModelState``.
+    ///   - featureNames: Input feature identifiers matching training column order.
+    ///   - outputName: Output prediction column name (`Double`).
+    /// - Returns: Binary `.mlmodel` `Data`.
+    public static func exportBinaryHistGradientBoostingRegressor(
+        state: HistGradientBoostingRegressorModelState,
+        featureNames: [String],
+        outputName: String = "prediction"
+    ) -> Data {
+        buildHistGBDTRegressorModel(
+            name: "SwiftSciHistGradientBoostingRegressor",
+            inputNames: featureNames,
+            outputName: outputName,
+            state: state
+        )
+    }
+
+    /// Writes a fitted ``HistGradientBoostingRegressor`` state as a binary `.mlmodel` file to disk.
+    ///
+    /// - Parameters:
+    ///   - url: Destination file URL.
+    ///   - state: Fitted ``HistGradientBoostingRegressorModelState``.
+    ///   - featureNames: Input feature identifiers.
+    ///   - outputName: Output prediction column name.
+    /// - Throws: `SwiftMLError.exportFailed` on I/O failure.
+    public static func writeHistGradientBoostingRegressor(
+        to url: URL,
+        state: HistGradientBoostingRegressorModelState,
+        featureNames: [String],
+        outputName: String = "prediction"
+    ) throws {
+        let data = exportBinaryHistGradientBoostingRegressor(
+            state: state,
+            featureNames: featureNames,
+            outputName: outputName
+        )
+        try writeBinaryModel(data, to: url, label: "HistGBDT regressor")
     }
 
     // MARK: - Binary Scaler (StandardScaler)
@@ -511,9 +626,7 @@ public enum CoreMLExporter {
             shiftValues: shiftValues,
             scaleValues: scaleValues
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write standard scaler .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "standard scaler")
     }
 
     // MARK: - Binary Multi-Layer Perceptron (NeuralNetwork)
@@ -621,9 +734,7 @@ public enum CoreMLExporter {
             activation: activation,
             classLabels: classLabels
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write MLP classifier .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "MLP classifier")
     }
 
     /// Writes a binary `.mlmodel` file for a fitted MLP regressor.
@@ -650,9 +761,7 @@ public enum CoreMLExporter {
             layers: layers,
             activation: activation
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write MLP regressor .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "MLP regressor")
     }
 
     // MARK: - Binary Pipeline Exporter (PipelineClassifier / PipelineRegressor)
@@ -713,9 +822,7 @@ public enum CoreMLExporter {
             submodelNames: submodelNames,
             classLabels: classLabels
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write pipeline classifier .mlmodel to \(url.path): \(error.localizedDescription)")
-        }
+        try writeBinaryModel(data, to: url, label: "pipeline classifier")
     }
 
     /// Encodes a composite sequence of submodels into a single binary Apple Core ML `PipelineRegressor` `.mlmodel`.
@@ -768,8 +875,14 @@ public enum CoreMLExporter {
             submodelsData: submodelsData,
             submodelNames: submodelNames
         )
-        do { try data.write(to: url) } catch {
-            throw SwiftMLError.exportFailed("Failed to write pipeline regressor .mlmodel to \(url.path): \(error.localizedDescription)")
+        try writeBinaryModel(data, to: url, label: "pipeline regressor")
+    }
+
+    private static func writeBinaryModel(_ data: Data, to url: URL, label: String) throws {
+        do {
+            try SecurityScopedFileAccess.writeData(data, to: url)
+        } catch {
+            throw SwiftMLError.exportFailed("Failed to write \(label) .mlmodel to \(url.path): \(error.localizedDescription)")
         }
     }
 
@@ -880,7 +993,6 @@ public enum CoreMLExporter {
                 classLabels: resolvedLabels
             )
 
-        #if os(macOS)
         case let ovr as OneVsRestClassifier:
             let fittedClasses = await ovr.classes
             guard !fittedClasses.isEmpty else { throw SwiftMLError.modelNotFitted }
@@ -944,6 +1056,44 @@ public enum CoreMLExporter {
                 classLabels: resolvedLabels
             )
 
+        case let svc as LinearSVC:
+            let (wOpt, bOpt) = await svc.getWeightsAndBias()
+            guard let w = wOpt, let b = bOpt else { throw SwiftMLError.modelNotFitted }
+            guard w.count == expectedDim else {
+                throw SwiftMLError.dimensionMismatch(expected: expectedDim, got: w.count)
+            }
+            let resolvedLabels = try resolveVisionClassLabels(numericClasses: [0.0, 1.0], stringLabels: classLabels)
+            usesStringLabels = resolvedLabels.usesStringLabels
+            classifierStageData = buildGLMClassifierModel(
+                name: "VisionLinearSVCStage",
+                input: stage2Input,
+                outputName: outputLabelName,
+                probabilitiesName: probabilitiesName,
+                weightsList: [w],
+                biases: [b],
+                classEncoding: 0,
+                postTransform: 0,
+                classLabels: resolvedLabels
+            )
+
+        case let hgb as HistGradientBoostingClassifier:
+            let state = try await hgb.modelState()
+            let nf = state.binEdges.count
+            guard nf == expectedDim else {
+                throw SwiftMLError.dimensionMismatch(expected: expectedDim, got: nf)
+            }
+            let resolvedNumeric = state.classes.map { Double($0) }
+            let resolvedLabels = try resolveVisionClassLabels(numericClasses: resolvedNumeric, stringLabels: classLabels)
+            usesStringLabels = resolvedLabels.usesStringLabels
+            classifierStageData = buildHistGBDTClassifierModel(
+                name: "VisionHistGBDTStage",
+                input: stage2Input,
+                outputName: outputLabelName,
+                probabilitiesName: probabilitiesName,
+                state: state,
+                classLabels: resolvedLabels
+            )
+
         case let mlp as MLPClassifier:
             guard let layers = await mlp.trainedLayers, !layers.isEmpty else {
                 throw SwiftMLError.modelNotFitted
@@ -968,7 +1118,6 @@ public enum CoreMLExporter {
                 hiddenActivation: actRaw,
                 classLabels: resolvedLabels
             )
-        #endif
 
         default:
             throw SwiftMLError.unsupportedOperation(
@@ -1022,26 +1171,30 @@ public enum CoreMLExporter {
         let dataDir = packageURL.appendingPathComponent("Data/com.apple.CoreML", isDirectory: true)
 
         do {
-            try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
-            let modelURL = dataDir.appendingPathComponent("model.mlmodel")
-            try modelData.write(to: modelURL)
+            try SecurityScopedFileAccess.withWriteAccess(to: packageURL) {
+                try fm.createDirectory(at: dataDir, withIntermediateDirectories: true)
+                let modelURL = dataDir.appendingPathComponent("model.mlmodel")
+                try modelData.write(to: modelURL)
 
-            let manifestJSON = """
-            {
-                "fileFormatVersion": "1.0.0",
-                "itemInfoEntries": {
-                    "com.apple.CoreML/model.mlmodel": {
-                        "author": "\(author)",
-                        "description": "\(description)",
-                        "name": "model.mlmodel",
-                        "path": "com.apple.CoreML/model.mlmodel"
-                    }
-                },
-                "rootModelIdentifier": "com.apple.CoreML/model.mlmodel"
+                let manifestObject: [String: Any] = [
+                    "fileFormatVersion": "1.0.0",
+                    "itemInfoEntries": [
+                        "com.apple.CoreML/model.mlmodel": [
+                            "author": author,
+                            "description": description,
+                            "name": "model.mlmodel",
+                            "path": "com.apple.CoreML/model.mlmodel"
+                        ]
+                    ],
+                    "rootModelIdentifier": "com.apple.CoreML/model.mlmodel"
+                ]
+                let manifestData = try JSONSerialization.data(
+                    withJSONObject: manifestObject,
+                    options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+                )
+                let manifestURL = packageURL.appendingPathComponent("Manifest.json")
+                try manifestData.write(to: manifestURL, options: .atomic)
             }
-            """
-            let manifestURL = packageURL.appendingPathComponent("Manifest.json")
-            try manifestJSON.write(to: manifestURL, atomically: true, encoding: .utf8)
         } catch {
             throw SwiftMLError.exportFailed("Failed to generate .mlpackage at \(packageURL.path): \(error.localizedDescription)")
         }
@@ -1072,30 +1225,73 @@ public enum CoreMLExporter {
             description: description
         )
     }
-}
 
-// MARK: - Legacy JSON Spec (kept for backward compatibility)
-
-extension CoreMLExporter {
-    /// Represents a CoreML model specification metadata and parameter payload (JSON format).
+    #if canImport(CoreML)
+    /// Packages serialized `.mlmodel` data into a temporary `.mlpackage`, compiles it on-device
+    /// with `MLModel.compileModel(at:)`, and writes the resulting `.mlmodelc` bundle to `destinationURL`.
     ///
-    /// - Note: Retained for backward compatibility with ``exportLinearModel(name:inputNames:outputName:weights:bias:)``.
-    ///   New code should use binary export methods and ``CoreMLExportable`` protocol conformances.
-    @available(*, deprecated, message: "Use CoreMLExportable.exportCoreML() or CoreMLExporter.exportBinaryLinearModel() for loadable .mlmodel artifacts.")
-    public struct CoreMLModelSpec: Codable, Sendable {
-        /// Display name of the CoreML model.
-        public let modelName: String
-        /// Author metadata string.
-        public let author: String
-        /// License metadata string.
-        public let license: String
-        /// Array of input feature identifier names.
-        public let inputFeatures: [String]
-        /// Output target feature identifier name.
-        public let outputFeature: String
-        /// Feature weight coefficient array.
-        public let weights: [Double]
-        /// Intercept bias term.
-        public let bias: Double
+    /// - Parameters:
+    ///   - modelData: Serialized `.mlmodel` binary payload data.
+    ///   - destinationURL: Destination `.mlmodelc` directory URL.
+    ///   - author: Model author metadata string embedded in `Manifest.json`.
+    ///   - description: Model summary description string embedded in `Manifest.json`.
+    /// - Throws: ``SwiftMLError/exportFailed(_:)`` if packaging, compilation, or writing fails.
+    /// - Returns: `destinationURL` pointing to the compiled `.mlmodelc` bundle.
+    @discardableResult
+    public static func exportCompiledCoreML(
+        modelData: Data,
+        to destinationURL: URL,
+        author: String = "SwiftSci",
+        description: String = "Exported by SwiftSci"
+    ) async throws -> URL {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent(
+            "SwiftSciCoreML-\(UUID().uuidString)",
+            isDirectory: true
+        )
+        do {
+            try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        } catch {
+            throw SwiftMLError.exportFailed(
+                "Failed to create temporary Core ML staging directory: \(error.localizedDescription)"
+            )
+        }
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let packageURL = tempDir.appendingPathComponent("Model.mlpackage", isDirectory: true)
+        try writeMLPackage(
+            modelData: modelData,
+            to: packageURL,
+            author: author,
+            description: description
+        )
+
+        let compiledURL: URL
+        do {
+            compiledURL = try await MLModel.compileModel(at: packageURL)
+        } catch {
+            throw SwiftMLError.exportFailed(
+                "Core ML compilation failed: \(error.localizedDescription)"
+            )
+        }
+        defer { try? fm.removeItem(at: compiledURL) }
+
+        do {
+            let parentDir = destinationURL.deletingLastPathComponent()
+            try SecurityScopedFileAccess.withWriteAccess(to: destinationURL) {
+                try fm.createDirectory(at: parentDir, withIntermediateDirectories: true)
+                if fm.fileExists(atPath: destinationURL.path) {
+                    try fm.removeItem(at: destinationURL)
+                }
+                try fm.copyItem(at: compiledURL, to: destinationURL)
+            }
+        } catch {
+            throw SwiftMLError.exportFailed(
+                "Failed to write compiled .mlmodelc to \(destinationURL.path): \(error.localizedDescription)"
+            )
+        }
+
+        return destinationURL
     }
+    #endif
 }

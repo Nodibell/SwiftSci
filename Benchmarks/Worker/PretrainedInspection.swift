@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Foundation
 import MLX
 import MLXNN
@@ -61,7 +63,7 @@ extension Worker {
           tieWordEmbeddings: tied)
         let tokenizer = try BPETokenizer(llama3TokenizerJSON:
           Data(contentsOf: directory.appendingPathComponent("tokenizer.json")))
-        let model = TransformerDecoder(config: config, tokenizer: tokenizer)
+        let model = try TransformerDecoder(config: config, tokenizer: tokenizer)
         let parameters: [String: MLXArray] = Dictionary(uniqueKeysWithValues: model.parameters().flattened())
         var findings = [[String: Any]]()
         let suffixes = [
@@ -146,3 +148,4 @@ extension Worker {
     }
   }
 }
+#endif // canImport(MLX)

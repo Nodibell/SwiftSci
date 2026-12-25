@@ -386,4 +386,39 @@ struct TreePersistence3140Tests {
         #expect(abs(softFallbackProbs[0][0] - 0.5) < 1e-12)
         #expect(abs(softFallbackProbs[0][1] - 0.5) < 1e-12)
     }
+
+    @Test("GBDTLoss supports Codable round-trip, Hashable, and legacy 3.x enum JSON decoding")
+    func gbdtLossExtensibleCodable() throws {
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+
+        let losses: [GBDTLoss] = [.squaredError, .absoluteError, .quantile(alpha: 0.75)]
+        #expect(Set(losses).count == 3)
+        #expect(GBDTLoss.squaredError.alpha == nil)
+        #expect(GBDTLoss.absoluteError.alpha == nil)
+        #expect(GBDTLoss.quantile(alpha: 0.75).alpha == 0.75)
+
+        for loss in losses {
+            let encoded = try encoder.encode(loss)
+            let decoded = try decoder.decode(GBDTLoss.self, from: encoded)
+            #expect(decoded == loss)
+        }
+
+        // Legacy 3.x synthesized enum JSON payloads
+        let legacySquared = Data(#"{"squaredError":{}}"#.utf8)
+        let legacyAbsolute = Data(#"{"absoluteError":{}}"#.utf8)
+        let legacyQuantile = Data(#"{"quantile":{"alpha":0.75}}"#.utf8)
+
+        #expect(try decoder.decode(GBDTLoss.self, from: legacySquared) == .squaredError)
+        #expect(try decoder.decode(GBDTLoss.self, from: legacyAbsolute) == .absoluteError)
+        #expect(try decoder.decode(GBDTLoss.self, from: legacyQuantile) == .quantile(alpha: 0.75))
+
+        // Invalid payloads fail decoding
+        #expect(throws: DecodingError.self) {
+            _ = try decoder.decode(GBDTLoss.self, from: Data(#"{"kind":"quantile"}"#.utf8))
+        }
+        #expect(throws: DecodingError.self) {
+            _ = try decoder.decode(GBDTLoss.self, from: Data(#"{"unknown":{}}"#.utf8))
+        }
+    }
 }

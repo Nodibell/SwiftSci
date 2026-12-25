@@ -36,7 +36,7 @@ public struct StandardPreprocessingPlan: Sendable {
             throw SwiftMLError.invalidParameter("Preprocessing requires the fitted column names and order")
         }
         let (_, overflow) = input.rowCount.multipliedReportingOverflow(by: input.columnCount)
-        guard !overflow else { throw SwiftMLError.invalidParameter("Packed element count overflow") }
+        guard !overflow else { throw SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "Packed element count overflows Int") }
     }
 
     // Concrete module entry points preserve compiler specialization of the generic fill.

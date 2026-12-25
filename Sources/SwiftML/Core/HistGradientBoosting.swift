@@ -115,12 +115,14 @@ public actor HistGradientBoostingClassifier: ClassifierEstimator {
         l2Regularization: Double = 1.0,
         randomState: Int? = nil
     ) throws {
-        guard nEstimators > 0 else { throw SwiftMLError.invalidParameter("nEstimators must be > 0") }
-        guard learningRate > 0.0 else { throw SwiftMLError.invalidParameter("learningRate must be > 0") }
-        guard maxDepth > 0 else { throw SwiftMLError.invalidParameter("maxDepth must be > 0") }
-        guard maxBins >= 2 && maxBins <= 256 else { throw SwiftMLError.invalidParameter("maxBins must be in 2...256") }
-        guard minSamplesLeaf > 0 else { throw SwiftMLError.invalidParameter("minSamplesLeaf must be > 0") }
-        guard l2Regularization >= 0.0 else { throw SwiftMLError.invalidParameter("l2Regularization must be >= 0") }
+        try validateHistHyperparameters(
+            nEstimators: nEstimators,
+            learningRate: learningRate,
+            maxDepth: maxDepth,
+            maxBins: maxBins,
+            minSamplesLeaf: minSamplesLeaf,
+            l2Regularization: l2Regularization
+        )
 
         self.nEstimators = nEstimators
         self.learningRate = learningRate
@@ -212,6 +214,10 @@ public actor HistGradientBoostingClassifier: ClassifierEstimator {
         let numFeatures = features[0].count
         guard numFeatures > 0 else { throw SwiftMLError.invalidParameter("Features must have at least 1 column") }
         try validateHistRectangularFeatures(features, expectedWidth: numFeatures)
+        guard targets.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("HistGradientBoostingClassifier targets must be finite")
+        }
+        try requireIntRepresentableLabels(targets, context: "HistGradientBoostingClassifier")
 
         let uniqueClasses = Array(Set(targets.map { Int($0) })).sorted()
         guard uniqueClasses.count >= 2 else {
@@ -469,10 +475,7 @@ public actor HistGradientBoostingClassifier: ClassifierEstimator {
                         logits[k] += learningRate * delta
                     }
                 }
-                let maxLogit = logits.max() ?? 0.0
-                let exps = logits.map { exp($0 - maxLogit) }
-                let sumExp = exps.reduce(0.0, +)
-                results.append(exps.map { $0 / sumExp })
+                results.append(stableSoftmax(logits))
             }
         }
 
@@ -720,12 +723,14 @@ public actor HistGradientBoostingRegressor: RegressorEstimator {
         minSamplesLeaf: Int = 20,
         l2Regularization: Double = 1.0
     ) throws {
-        guard nEstimators > 0 else { throw SwiftMLError.invalidParameter("nEstimators must be > 0") }
-        guard learningRate > 0.0 else { throw SwiftMLError.invalidParameter("learningRate must be > 0") }
-        guard maxDepth > 0 else { throw SwiftMLError.invalidParameter("maxDepth must be > 0") }
-        guard maxBins >= 2 && maxBins <= 256 else { throw SwiftMLError.invalidParameter("maxBins must be in 2...256") }
-        guard minSamplesLeaf > 0 else { throw SwiftMLError.invalidParameter("minSamplesLeaf must be > 0") }
-        guard l2Regularization >= 0.0 else { throw SwiftMLError.invalidParameter("l2Regularization must be >= 0") }
+        try validateHistHyperparameters(
+            nEstimators: nEstimators,
+            learningRate: learningRate,
+            maxDepth: maxDepth,
+            maxBins: maxBins,
+            minSamplesLeaf: minSamplesLeaf,
+            l2Regularization: l2Regularization
+        )
 
         self.nEstimators = nEstimators
         self.learningRate = learningRate
@@ -786,6 +791,9 @@ public actor HistGradientBoostingRegressor: RegressorEstimator {
         let numFeatures = features[0].count
         guard numFeatures > 0 else { throw SwiftMLError.invalidParameter("Features must have at least 1 column") }
         try validateHistRectangularFeatures(features, expectedWidth: numFeatures)
+        guard targets.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("HistGradientBoostingRegressor targets must be finite")
+        }
 
         // 1. Build bin edges
         var computedEdges: [[Double]] = []
@@ -1077,6 +1085,9 @@ private func validateHistRectangularFeatures(_ features: [[Double]], expectedWid
     for row in features {
         guard row.count == expectedWidth else {
             throw SwiftMLError.dimensionMismatch(expected: expectedWidth, got: row.count)
+        }
+        guard row.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("HistGradientBoosting features must be finite")
         }
     }
 }

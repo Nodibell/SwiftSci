@@ -1,12 +1,10 @@
-#if os(macOS)
 import Foundation
 import Accelerate
-import MLX
 import SwiftPreprocessing
 @_exported import SwiftDataFrame
 
 /// SVD solver strategy for PCA on CPU.
-public enum SVDSolver: Sendable {
+public enum SVDSolver: String, Sendable, Codable {
     /// Full LAPACK divide-and-conquer SVD.
     case full
     /// Randomized SVD with the existing deterministic sketch and power iterations.
@@ -19,7 +17,7 @@ public enum SVDSolver: Sendable {
 /// Prepared inputs retain feature identity and return named, provenance-preserving scores.
 public actor PCA {
     /// Complete immutable projection state, including variance omitted by the selected components.
-    public struct Parameters: Sendable {
+    public struct Parameters: Sendable, Codable, Equatable {
         /// Per-feature empirical mean vector subtracted prior to projection.
         public let mean: [Double]
         /// Principal axes in feature space of shape `[nComponents, nFeatures]`.
@@ -60,6 +58,25 @@ public actor PCA {
             self.totalVariance = totalVariance
             self.featureNames = featureNames
         }
+
+        /// Decodes and validates persisted PCA projection parameters.
+        /// - Parameter decoder: Decoder reading serialized PCA parameter fields.
+        /// - Throws: A decoding error or `ClusterError.invalidParameter` if dimensions or variances are invalid.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let mean = try container.decode([Double].self, forKey: .mean)
+            let components = try container.decode([[Double]].self, forKey: .components)
+            let explainedVariance = try container.decode([Double].self, forKey: .explainedVariance)
+            let totalVariance = try container.decode(Double.self, forKey: .totalVariance)
+            let featureNames = try container.decodeIfPresent([String].self, forKey: .featureNames)
+            try self.init(
+                mean: mean,
+                components: components,
+                explainedVariance: explainedVariance,
+                totalVariance: totalVariance,
+                featureNames: featureNames
+            )
+        }
     }
 
     /// Number of components to retain.
@@ -75,6 +92,35 @@ public actor PCA {
         let featureNames: [String]?
     }
     private var fitted: FittedState?
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let nComponents: Int
+        let svdSolver: SVDSolver
+        let requestedDevice: ExecutionDevice
+        let resolvedDevice: ExecutionDevice
+        let parameters: Parameters
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ClusterPersistence.validateFormatVersion(state.formatVersion, modelName: "PCA")
+        guard state.nComponents > 0, state.parameters.components.count == state.nComponents else {
+            throw ClusterError.invalidParameter("PCA persisted component count does not match nComponents.")
+        }
+        self.nComponents = state.nComponents
+        self.svdSolver = state.svdSolver
+        self.requestedDevice = state.requestedDevice
+        self.fitted = FittedState(
+            result: PCAFitResult(
+                mean: state.parameters.mean,
+                components: state.parameters.components,
+                variance: state.parameters.explainedVariance,
+                totalVariance: state.parameters.totalVariance
+            ),
+            device: state.resolvedDevice,
+            featureNames: state.parameters.featureNames
+        )
+    }
 
     /// Restores a CPU projection. A subsequent fit uses the full CPU solver.
     public init(parameters: Parameters) {
@@ -157,7 +203,7 @@ public actor PCA {
         }
         guard input.rowCount <= Int32.max, input.columnCount <= Int32.max,
               !input.rowCount.multipliedReportingOverflow(by: input.columnCount).overflow else {
-            throw ClusterError.invalidParameter("PCA dimensions exceed backend limits.")
+            throw ClusterError.resourceLimitExceeded(resource: .backendWorkspace, detail: "PCA dimensions exceed the LAPACK limits")
         }
         try requireFinite(input)
         let device = await HardwareRouter.shared.resolveDevice(
@@ -211,7 +257,7 @@ public actor PCA {
         try requireSchema(input.columnNames, fitted: fitted)
         try requireFinite(input)
         let (count, overflow) = input.rowCount.multipliedReportingOverflow(by: nComponents)
-        guard !overflow else { throw ClusterError.invalidParameter("PCA score dimensions overflow Int.") }
+        guard !overflow else { throw ClusterError.resourceLimitExceeded(resource: .inputSize, detail: "PCA score element count overflows Int") }
         var values = [Double](repeating: 0, count: count)
         for row in 0..<input.rowCount {
             for component in 0..<nComponents {
@@ -282,4 +328,34 @@ public actor PCA {
         RandomizedSVD.svdFlip(u: &u, vt: &vt, uBasedDecision: uBasedDecision)
     }
 }
-#endif
+
+extension PCA: Fittable, Persistable {
+    /// The training input type used for `Fittable` conformance.
+    public typealias FitInput = [[Double]]
+
+    /// Saves the PCA configuration and fitted `Parameters` to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ClusterError.fittingRequired` if unfitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard let fitted else { throw ClusterError.fittingRequired }
+        let params = try parameters()
+        let state = PersistedState(
+            formatVersion: ClusterPersistence.currentFormatVersion,
+            nComponents: nComponents,
+            svdSolver: svdSolver,
+            requestedDevice: requestedDevice,
+            resolvedDevice: fitted.device,
+            parameters: params
+        )
+        try ClusterPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `PCA` model and its fitted projection parameters from `url`.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `PCA` ready to `transform` inputs without refitting.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> PCA {
+        let state = try ClusterPersistence.load(PersistedState.self, from: url)
+        return try PCA(persistedState: state)
+    }
+}

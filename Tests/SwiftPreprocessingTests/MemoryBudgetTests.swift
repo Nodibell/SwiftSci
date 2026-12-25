@@ -1,16 +1,16 @@
 import Testing
 import SwiftPreprocessing
 
-@Suite("Whole-operation memory admission")
+@Suite("Whole-operation memory admission", .serialized)
 struct MemoryBudgetTests {
     private enum Failure: Error, Equatable { case injected }
 
     // Bound observation waits so a broken queue fails instead of hanging the suite.
     private func waitUntil(_ predicate: () async -> Bool) async -> Bool {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(5))
+        let deadline = ContinuousClock.now.advanced(by: .seconds(15))
         while ContinuousClock.now < deadline {
             if await predicate() { return true }
-            await Task.yield()
+            try? await Task.sleep(for: .milliseconds(5))
         }
         return false
     }

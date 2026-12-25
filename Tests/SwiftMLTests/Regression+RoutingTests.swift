@@ -33,8 +33,10 @@ struct RegressionRoutingTests {
         let lrGPU = LinearRegression(device: .gpu)
         try await lrGPU.fit(features: features, targets: targets, learningRate: 0.05, epochs: 100)
         
+        // Audit A-085: a well-posed fit is solved exactly with OLS on the CPU, whichever device was requested.
         #expect(await lrCPU.resolvedDevice == .cpu)
-        #expect(await lrGPU.resolvedDevice == .gpu)
+        #expect(await lrGPU.resolvedDevice == .cpu)
+        #expect(await lrGPU.solverUsed == .analyticalOLS)
         
         let weightsCPU = await lrCPU.getWeights()
         let weightsGPU = await lrGPU.getWeights()
@@ -67,7 +69,7 @@ struct RegressionRoutingTests {
         try await lrGPU.fit(features: features, targets: targets, learningRate: 0.2, epochs: 100)
         
         #expect(await lrCPU.resolvedDevice == .cpu)
-        #expect(await lrGPU.resolvedDevice == .gpu)
+        #expect(await lrGPU.resolvedDevice == gpuRoute)
         
         let probsCPU = try await lrCPU.predictProbability(features: features)
         let probsGPU = try await lrGPU.predictProbability(features: features)

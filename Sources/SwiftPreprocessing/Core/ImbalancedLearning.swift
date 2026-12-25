@@ -64,9 +64,10 @@ public final class SMOTE: Sendable, ResamplingEstimator {
         
         var syntheticFeatures = features
         var syntheticTargets = targets
-        var rng = SeededRandom(seed: Int(self.seed))
+        var rng = SeededRandom(seed: Int(truncatingIfNeeded: self.seed))
         
-        for (cls, indices) in classIndices {
+        for cls in classIndices.keys.sorted() {
+            let indices = classIndices[cls] ?? []
             let count = indices.count
             guard count < maxCount else { continue }
             let samplesToGenerate = maxCount - count
@@ -142,10 +143,11 @@ public final class RandomUndersampler: Sendable, ResamplingEstimator {
             return ResampledDataset(features: features, targets: targets)
         }
         
-        var rng = SeededRandom(seed: Int(self.seed))
+        var rng = SeededRandom(seed: Int(truncatingIfNeeded: self.seed))
         var resampledIndices: [Int] = []
         
-        for (_, indices) in classIndices {
+        for cls in classIndices.keys.sorted() {
+            let indices = classIndices[cls] ?? []
             // Seeded Fisher-Yates shuffle
             var shuffled = indices
             for i in stride(from: shuffled.count - 1, through: 1, by: -1) {
@@ -208,10 +210,11 @@ public final class BorderlineSMOTE: Sendable, ResamplingEstimator {
         
         var syntheticFeatures = features
         var syntheticTargets = targets
-        var rng = SeededRandom(seed: Int(self.seed))
+        var rng = SeededRandom(seed: Int(truncatingIfNeeded: self.seed))
         let nTotal = features.count
         
-        for (cls, indices) in classIndices {
+        for cls in classIndices.keys.sorted() {
+            let indices = classIndices[cls] ?? []
             let count = indices.count
             guard count < maxCount, count > 1 else { continue }
             let samplesToGenerate = maxCount - count
@@ -318,10 +321,11 @@ public final class ADASYN: Sendable, ResamplingEstimator {
         
         var syntheticFeatures = features
         var syntheticTargets = targets
-        var rng = SeededRandom(seed: Int(self.seed))
+        var rng = SeededRandom(seed: Int(truncatingIfNeeded: self.seed))
         let nTotal = features.count
         
-        for (cls, indices) in classIndices {
+        for cls in classIndices.keys.sorted() {
+            let indices = classIndices[cls] ?? []
             let count = indices.count
             guard count < maxCount, count > 1 else { continue }
             let totalToGenerate = maxCount - count

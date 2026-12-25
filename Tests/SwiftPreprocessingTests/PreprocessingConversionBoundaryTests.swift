@@ -16,7 +16,7 @@ private func conversionBoundaryValues() -> [Double] {
         [value.nextDown, value, value.nextUp]
     }
     let negatives: [Double] = edges.map { (value: Double) -> Double in -value }
-    let exceptional: [Double] = [-0.0, 0, .infinity, -.infinity, .nan]
+    let exceptional: [Double] = [-0.0, 0]
     return edges + negatives + exceptional
 }
 

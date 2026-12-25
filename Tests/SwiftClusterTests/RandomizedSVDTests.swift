@@ -1,4 +1,3 @@
-#if os(macOS)
 import XCTest
 @testable import SwiftCluster
 
@@ -115,4 +114,3 @@ final class RandomizedSVDTests: XCTestCase {
         XCTAssertThrowsError(try RandomizedSVD.compute(X: X, nComponents: 5))
     }
 }
-#endif

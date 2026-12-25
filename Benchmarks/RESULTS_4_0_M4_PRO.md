@@ -22,7 +22,7 @@ uv run --project Benchmarks python Benchmarks/Tools/bench.py trial wave3 \
   --output Benchmarks/Runs/wave3-m4-pro-4.0.0
 ```
 
-> **Out-of-Scope Hardware Environments:** Physical Apple Vision Pro (`visionOS`, CPU-only path) and physical iPhone (`iPhone 15 Pro`, `Benchmarks/DeviceSmoke` + `Benchmarks/DeviceBench`) are not attached to this Mac run; their results are **not** extrapolated or fabricated here.
+> **Companion Physical Device Baselines:** Live Release measurements are recorded separately for physical iPhone 15 Pro (`iPhone16,1`, iOS 27.3.1, A17 Pro) in [Benchmarks/RESULTS_4_0_IPHONE_15_PRO.md](RESULTS_4_0_IPHONE_15_PRO.md) and physical iPad Pro 11″ M2 (`iPad14,3`, iPadOS 27.3.1, 120 Hz ProMotion) in [Benchmarks/RESULTS_4_0_IPAD_PRO_M2.md](RESULTS_4_0_IPAD_PRO_M2.md). Physical Apple Vision Pro (`visionOS`, CPU-only path) is not attached to this Mac run and is **not** extrapolated or fabricated here.
 
 ---
 

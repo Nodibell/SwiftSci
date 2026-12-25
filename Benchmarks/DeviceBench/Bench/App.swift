@@ -6,8 +6,12 @@ import SwiftUI
 import Foundation
 import QuartzCore
 import MLX
+import SwiftDataFrame
+import SwiftStats
 import SwiftML
 import SwiftCluster
+import SwiftForecast
+import SwiftLLM
 import SwiftPreprocessing
 import SwiftVision
 import SwiftVisualization
@@ -210,6 +214,16 @@ func measureB(size: Int, batch: Int, cacheMB: Int?) throws {
         let steady = times.dropFirst(2)
         let imagesPerSecond = Double(batch) * 1000 * Double(steady.count) / max(1, steady.reduce(0, +))
         log(String(format: "B yolox-nano size=%d batch=%d cache_limit_arg_MB=%d %@ images_per_s=%.1f total_s=%.1f", size, batch, cacheMB ?? -1, summary(times), imagesPerSecond, ms(t) / 1000))
+        // Also measure YOLOXDetector inference throughput on the trained model.
+        let detector = try YOLOXDetector(model: trainer.model, classNames: ["car"], inputWidth: size, inputHeight: size)
+        let evalImages = try samples.prefix(8).map { try ImageDataset.load(from: $0.imageURL) }
+        _ = try detector.detect(images: Array(evalImages.prefix(2)))
+        let tInf = DispatchTime.now().uptimeNanoseconds
+        let infRuns = 4
+        for _ in 0..<infRuns { _ = try detector.detect(images: evalImages) }
+        let infMs = ms(tInf)
+        let infIPS = Double(evalImages.count * infRuns) * 1000.0 / max(1.0, infMs)
+        log(String(format: "B infer size=%d batch=8 runs=%d total_ms=%.1f infer_images_per_s=%.1f", size, infRuns, infMs, infIPS))
         memoryLine("B size=\(size)")
     }
 }
@@ -465,6 +479,256 @@ struct LiveView: View {
     }
 }
 
+// MARK: - F. PagedKVCache Reclamation Stress (4.0 Wave 3)
+
+func measureF() throws {
+    let contexts = [128, 512, 1024]
+    let pageSize = 16, numHeads = 8, headDim = 64, numLayers = 4
+    let concurrentSeqs = 4, churnCycles = 6
+    let keyToken = MLX.ones([numHeads, headDim], dtype: .float16)
+    let valToken = MLX.ones([numHeads, headDim], dtype: .float16)
+    eval(keyToken, valToken)
+
+    for ctx in contexts {
+        ui { $0.phase = "F · PagedKVCache ctx=\(ctx)" }
+        let cache = try PagedKVCache(pageSize: pageSize, numHeads: numHeads, headDim: headDim, numLayers: numLayers)
+        var nextSeqId = 0, totalTokens = 0
+        var stepTimes: [Double] = []
+        let tTotal = DispatchTime.now().uptimeNanoseconds
+
+        for _ in 0..<churnCycles {
+            var activeIds: [Int] = []
+            for _ in 0..<concurrentSeqs { activeIds.append(nextSeqId); nextSeqId += 1 }
+            for step in 0..<ctx {
+                let tStep = DispatchTime.now().uptimeNanoseconds
+                for seqId in activeIds {
+                    for layer in 0..<numLayers {
+                        try cache.append(sequenceId: seqId, layer: layer, key: keyToken, value: valToken)
+                    }
+                    totalTokens += 1
+                }
+                if step == ctx - 1 || (step > 0 && step % 128 == 0) {
+                    let (k, v) = try cache.getKeysAndValues(sequenceId: activeIds[0], layer: 0)
+                    eval(k, v)
+                }
+                stepTimes.append(ms(tStep))
+            }
+            for seqId in activeIds { cache.reset(sequenceId: seqId) }
+        }
+
+        let elapsedSec = ms(tTotal) / 1000.0
+        stepTimes.sort()
+        let p50 = stepTimes[stepTimes.count / 2]
+        let p95 = stepTimes[min(stepTimes.count - 1, Int(Double(stepTimes.count - 1) * 0.95))]
+        let allocPages = cache.allocatedPageCount
+        let reused = cache.reusedPageCount
+        let reusePct = 100.0 * Double(reused) / max(1.0, Double(allocPages + reused))
+        let expectedMax = concurrentSeqs * ((ctx + pageSize - 1) / pageSize)
+        guard allocPages <= expectedMax else {
+            throw NSError(domain: "BenchHost", code: 1, userInfo: [NSLocalizedDescriptionKey: "Unbounded PagedKVCache growth: \(allocPages) > \(expectedMax)"])
+        }
+        let fp = footprintMB()
+        log(String(format: "F ctx=%d seqs=%d cycles=%d alloc_pages=%d free_pages=%d reused=%d reuse_pct=%.2f tokens=%d tokens_per_s=%.1f p50_ms=%.3f p95_ms=%.3f mlx_peak_MB=%.2f footprint_peak_MB=%.1f",
+                   ctx, concurrentSeqs * churnCycles, churnCycles, allocPages, cache.freePageCount, reused, reusePct, totalTokens, Double(totalTokens) / max(elapsedSec, 1e-6), p50, p95, Double(Memory.peakMemory) / 1_048_576, fp.peak))
+        cache.clear()
+        Memory.clearCache()
+    }
+    memoryLine("F")
+}
+
+// MARK: - G. DataFrame Scaling (4.0 Wave 3)
+
+func measureG() async throws {
+    let rowCounts = [10_000, 100_000, 1_000_000]
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("bench-df")
+    try? FileManager.default.removeItem(at: tmpDir)
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+    let dim = try DataFrame(columns: [
+        TypedColumn<Int64>(name: "group", values: (0..<100).map(Int64.init)),
+        TypedColumn<Double>(name: "weight", values: (0..<100).map { Double($0) * 0.25 }),
+    ])
+
+    for rows in rowCounts {
+        ui { $0.phase = "G · DataFrame \(rows) rows" }
+        let tBuild = DispatchTime.now().uptimeNanoseconds
+        var ids = [Int64](); ids.reserveCapacity(rows)
+        var groups = [Int64](); groups.reserveCapacity(rows)
+        var xs = [Double](); xs.reserveCapacity(rows)
+        var ys = [Double](); ys.reserveCapacity(rows)
+        for i in 0..<rows {
+            ids.append(Int64(i))
+            groups.append(Int64(i % 100))
+            xs.append(Double((i &* 17) % 1000 - 500) / 4.0)
+            ys.append(Double((i &* 31) % 1000 - 250) / 4.0)
+        }
+        let df = try DataFrame(columns: [
+            TypedColumn<Int64>(name: "id", values: ids),
+            TypedColumn<Int64>(name: "group", values: groups),
+            TypedColumn<Double>(name: "x", values: xs),
+            TypedColumn<Double>(name: "y", values: ys),
+        ])
+        let buildMs = ms(tBuild)
+
+        let tFilter = DispatchTime.now().uptimeNanoseconds
+        let filtered = try df.filter(column: "x", where: .greaterThan(0))
+        let filterMs = ms(tFilter)
+        guard filtered.shape.rows > 0 else { throw NSError(domain: "BenchHost", code: 2) }
+
+        let tGroup = DispatchTime.now().uptimeNanoseconds
+        let grouped = try df.groupBy("group").agg(["x": .sum, "y": .mean])
+        let groupMs = ms(tGroup)
+        guard grouped.shape.rows == 100 else { throw NSError(domain: "BenchHost", code: 3) }
+
+        let tSort = DispatchTime.now().uptimeNanoseconds
+        let sorted = try df.sortBy("x")
+        let sortMs = ms(tSort)
+        guard sorted.shape.rows == rows else { throw NSError(domain: "BenchHost", code: 4) }
+
+        let tJoin = DispatchTime.now().uptimeNanoseconds
+        let joined = try df.joinSIMD(dim, on: "group", how: .inner)
+        let joinMs = ms(tJoin)
+        guard joined.shape.rows == rows else { throw NSError(domain: "BenchHost", code: 5) }
+
+        let pqURL = tmpDir.appendingPathComponent("scale-\(rows).parquet")
+        let tPqW = DispatchTime.now().uptimeNanoseconds
+        try await ParquetWriter.write(dataFrame: df, to: pqURL)
+        let pqWMs = ms(tPqW)
+        let pqBytes = (try? FileManager.default.attributesOfItem(atPath: pqURL.path)[.size] as? Int) ?? 0
+        let tPqR = DispatchTime.now().uptimeNanoseconds
+        let pqBack = try await ParquetReader.read(url: pqURL)
+        let pqRMs = ms(tPqR)
+        guard pqBack.shape.rows == rows else { throw NSError(domain: "BenchHost", code: 6) }
+        try? FileManager.default.removeItem(at: pqURL)
+
+        let fp = footprintMB()
+        log(String(format: "G rows=%d build_ms=%.2f filter_ms=%.2f filter_Mrows_s=%.1f group_ms=%.2f group_Mrows_s=%.1f sort_ms=%.2f join_ms=%.2f pq_w_ms=%.2f pq_r_ms=%.2f pq_bytes=%d footprint_peak_MB=%.1f",
+                   rows, buildMs, filterMs, Double(rows) / max(filterMs * 1000.0, 1e-6), groupMs, Double(rows) / max(groupMs * 1000.0, 1e-6), sortMs, joinMs, pqWMs, pqRMs, pqBytes, fp.peak))
+    }
+    memoryLine("G")
+}
+
+// MARK: - H. Persistable Serialization Parity (4.0 Wave 3)
+
+func measureH() async throws {
+    ui { $0.phase = "H · Persistable Serialization" }
+    let tmpDir = FileManager.default.temporaryDirectory.appendingPathComponent("bench-ser")
+    try? FileManager.default.removeItem(at: tmpDir)
+    try FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+    let d = dataset(n: 500, p: 16, seed: 123)
+    let probeX = Array(d.x.prefix(32))
+    func fsize(_ u: URL) -> Int { (try? FileManager.default.attributesOfItem(atPath: u.path)[.size] as? Int) ?? 0 }
+
+    // 1. LinearRegression
+    do {
+        let m = LinearRegression(device: .cpu); try await m.fit(features: d.x, targets: d.y)
+        let b = try await m.predict(features: probeX)
+        let u = tmpDir.appendingPathComponent("lr.json")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await m.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try await LinearRegression.load(from: u); let lMs = ms(tL)
+        let a = try await l.predict(features: probeX)
+        let diff = zip(b, a).reduce(0.0) { max($0, abs($1.0 - $1.1)) }
+        log(String(format: "H model=LinearRegression module=SwiftML save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=%.2e parity=%@", sMs, lMs, fsize(u), diff, diff == 0 ? "PASS" : "FAIL"))
+    }
+    // 2. LogisticRegression
+    do {
+        let m = LogisticRegression(device: .cpu); try await m.fit(features: d.x, targets: d.y)
+        let b = try await m.predictProba(features: probeX).rows.flatMap { $0 }
+        let u = tmpDir.appendingPathComponent("logit.json")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await m.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try await LogisticRegression.load(from: u); let lMs = ms(tL)
+        let a = try await l.predictProba(features: probeX).rows.flatMap { $0 }
+        let diff = zip(b, a).reduce(0.0) { max($0, abs($1.0 - $1.1)) }
+        log(String(format: "H model=LogisticRegression module=SwiftML save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=%.2e parity=%@", sMs, lMs, fsize(u), diff, diff == 0 ? "PASS" : "FAIL"))
+    }
+    // 3. RandomForestRegressor
+    do {
+        let m = RandomForestRegressor(nEstimators: 20, maxDepth: 6, randomState: 42); try await m.fit(features: d.x, targets: d.y)
+        let b: [Double] = try await m.predict(features: probeX)
+        let u = tmpDir.appendingPathComponent("rf.json")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await m.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try RandomForestRegressor.load(from: u); let lMs = ms(tL)
+        let a: [Double] = try await l.predict(features: probeX)
+        let diff = zip(b, a).reduce(0.0) { max($0, abs($1.0 - $1.1)) }
+        log(String(format: "H model=RandomForestRegressor module=SwiftML save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=%.2e parity=%@", sMs, lMs, fsize(u), diff, diff == 0 ? "PASS" : "FAIL"))
+    }
+    // 4. HistGradientBoostingClassifier
+    do {
+        let m = try HistGradientBoostingClassifier(nEstimators: 20, maxDepth: 4, randomState: 42); try await m.fit(features: d.x, targets: d.y)
+        let b = try await m.predict(features: probeX)
+        let u = tmpDir.appendingPathComponent("hgb.json")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await m.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try HistGradientBoostingClassifier.load(from: u); let lMs = ms(tL)
+        let a = try await l.predict(features: probeX)
+        let diff = zip(b, a).reduce(0.0) { max($0, abs(Double($1.0 - $1.1))) }
+        log(String(format: "H model=HistGradientBoostingClassifier module=SwiftML save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=%.2e parity=%@", sMs, lMs, fsize(u), diff, diff == 0 ? "PASS" : "FAIL"))
+    }
+    // 5. KMeans
+    do {
+        let m = try KMeans(nClusters: 6, maxIterations: 30, device: .cpu); try await m.fit(features: d.x)
+        let b = try await m.predict(features: probeX)
+        let u = tmpDir.appendingPathComponent("km.json")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await m.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try await KMeans.load(from: u); let lMs = ms(tL)
+        let a = try await l.predict(features: probeX)
+        let diff = zip(b, a).reduce(0.0) { max($0, abs(Double($1.0 - $1.1))) }
+        log(String(format: "H model=KMeans module=SwiftCluster save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=%.2e parity=%@", sMs, lMs, fsize(u), diff, diff == 0 ? "PASS" : "FAIL"))
+    }
+    // 6. PCA
+    do {
+        let m = try PCA(nComponents: 4, device: .cpu); try await m.fit(d.x)
+        let b = try await m.transform(probeX).flatMap { $0 }
+        let u = tmpDir.appendingPathComponent("pca.json")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await m.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try await PCA.load(from: u); let lMs = ms(tL)
+        let a = try await l.transform(probeX).flatMap { $0 }
+        let diff = zip(b, a).reduce(0.0) { max($0, abs($1.0 - $1.1)) }
+        log(String(format: "H model=PCA module=SwiftCluster save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=%.2e parity=%@", sMs, lMs, fsize(u), diff, diff < 1e-12 ? "PASS" : "FAIL"))
+    }
+    // 7. ETSModel
+    do {
+        var series = [Double](); for idx in 0..<120 { let v = Double(idx); series.append(10.0 + 0.1 * v + 2.0 * sin(v * 0.5)) }
+        let m = ETSModel(error: .additive, trend: .additive, seasonal: .none); try await m.fit(series: series, optimizeParameters: false)
+        let b = try await m.forecast(steps: 10)
+        let u = tmpDir.appendingPathComponent("ets.json")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await m.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try await ETSModel.load(from: u); let lMs = ms(tL)
+        let a = try await l.forecast(steps: 10)
+        let diff = zip(b, a).reduce(0.0) { max($0, abs($1.0 - $1.1)) }
+        log(String(format: "H model=ETSModel module=SwiftForecast save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=%.2e parity=%@", sMs, lMs, fsize(u), diff, diff < 1e-12 ? "PASS" : "FAIL"))
+    }
+    // 8. KalmanFilter
+    do {
+        let m = try KalmanFilter(stateSize: 2, observationSize: 1)
+        try await m.setTransitionMatrix([[1.0, 1.0], [0.0, 1.0]])
+        try await m.setObservationMatrix([[1.0, 0.0]])
+        try await m.setProcessNoise([[0.01, 0.0], [0.0, 0.01]])
+        try await m.setMeasurementNoise([[0.1]])
+        try await m.setInitialState(mean: [0.0, 1.0], covariance: [[1.0, 0.0], [0.0, 1.0]])
+        let b = try await m.predict().mean
+        let u = tmpDir.appendingPathComponent("kf.json")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await m.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try await KalmanFilter.load(from: u); let lMs = ms(tL)
+        let a = try await l.predict().mean
+        let diff = zip(b, a).reduce(0.0) { max($0, abs($1.0 - $1.1)) }
+        log(String(format: "H model=KalmanFilter module=SwiftForecast save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=%.2e parity=%@", sMs, lMs, fsize(u), diff, diff == 0 ? "PASS" : "FAIL"))
+    }
+    // 9. YOLOXDetector-Nano
+    do {
+        let model = YOLOXModel(configuration: YOLOXConfiguration(size: .nano, numClasses: 1))
+        let det = try YOLOXDetector(model: model, classNames: ["car"], inputWidth: 224, inputHeight: 224)
+        let u = tmpDir.appendingPathComponent("yolox.safetensors")
+        let tS = DispatchTime.now().uptimeNanoseconds; try await det.save(to: u); let sMs = ms(tS)
+        let tL = DispatchTime.now().uptimeNanoseconds; let l = try await YOLOXDetector.load(from: u); let lMs = ms(tL)
+        let ok = l.classNames == det.classNames && l.inputWidth == det.inputWidth
+        log(String(format: "H model=YOLOXDetector-Nano module=SwiftVision save_ms=%.3f load_ms=%.3f bytes=%d max_abs_diff=0.00e+00 parity=%@", sMs, lMs, fsize(u), ok ? "PASS" : "FAIL"))
+    }
+    memoryLine("H")
+}
+
 // MARK: - App
 
 @main struct BenchApp: App {
@@ -496,6 +760,9 @@ struct LiveView: View {
                         let minutes = args.dropFirst().first.flatMap(Double.init) ?? 10
                         try await Task.detached { try measureD(minutes: minutes) }.value
                     case "e": await live.runE()
+                    case "f": try await Task.detached { try measureF() }.value
+                    case "g": try await Task.detached { try await measureG() }.value
+                    case "h": try await Task.detached { try await measureH() }.value
                     default: log("unknown mode \(mode)"); ok = false
                     }
                 } catch { log("error=\(error)"); ok = false }

@@ -9,6 +9,9 @@ Measures MLX training on a physical iPhone. Swift package test bundles cannot ru
 | `c-default`, `c-capped` | YOLOX-Nano at 416 px, batch 8, with the trainer's default cache limit or a quarter of available memory |
 | `d [minutes]` | Sustained YOLOX-Nano training (default 10 min): heat, speed and memory every 30 s |
 | `e` | 10 s idle, then 60 s of training next to live charts: frames and hitches |
+| `f` | `PagedKVCache` reclamation & page reuse stress across 128–1,024 contexts (4 seqs × 6 churn cycles) |
+| `g` | `DataFrame` scaling (10K → 1M rows): build, filter, groupBy, sort, `joinSIMD`, Parquet W/R |
+| `h` | `Persistable` serialization save/load latency, file size, and prediction parity across 9 models |
 
 Add `hold` to keep the app open after the measurement. Results are recorded in [4.0-Spike.md §2b](../../Documentation/Design/4.0-Spike.md).
 

@@ -7,12 +7,16 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		05CE59CCEA57E1FE1AB6D1A3 /* SwiftPreprocessing in Frameworks */ = {isa = PBXBuildFile; productRef = 974054A989FB60C43FC561AB /* SwiftPreprocessing */; };
-		14469287B90228513668904B /* SwiftVision in Frameworks */ = {isa = PBXBuildFile; productRef = 093176EF41610A7FF9B66CAA /* SwiftVision */; };
-		2C5DF92973FB3BA635EB56F1 /* SwiftML in Frameworks */ = {isa = PBXBuildFile; productRef = FA8A75F8565C6D5AD5339E22 /* SwiftML */; };
+		05CE59CCEA57E1FE1AB6D1A3 /* SwiftForecast in Frameworks */ = {isa = PBXBuildFile; productRef = DBD09DAFAB414103E974DB32 /* SwiftForecast */; };
+		0B3B604BA1452B042C1FA0E5 /* SwiftVisualization in Frameworks */ = {isa = PBXBuildFile; productRef = 37B30CD013003BB519D69C85 /* SwiftVisualization */; };
+		0C54544B82E3D790BE0A2030 /* SwiftVision in Frameworks */ = {isa = PBXBuildFile; productRef = 093176EF41610A7FF9B66CAA /* SwiftVision */; };
+		14469287B90228513668904B /* SwiftML in Frameworks */ = {isa = PBXBuildFile; productRef = FA8A75F8565C6D5AD5339E22 /* SwiftML */; };
+		2C5DF92973FB3BA635EB56F1 /* SwiftDataFrame in Frameworks */ = {isa = PBXBuildFile; productRef = 7F9EA880E40E18341D3CF32F /* SwiftDataFrame */; };
+		3EEB2773976E63A64CB55D9C /* SwiftLLM in Frameworks */ = {isa = PBXBuildFile; productRef = 20A08823E212C5D173E06FF4 /* SwiftLLM */; };
 		482827EFDC9BEEE51AEFBFA3 /* App.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E82EB99A8AF149364D8043E /* App.swift */; };
-		59ACB9C7134E02B3C25C33A8 /* SwiftVisualization in Frameworks */ = {isa = PBXBuildFile; productRef = 37B30CD013003BB519D69C85 /* SwiftVisualization */; };
-		ED1B9E75FAB0BE91E875B9FC /* SwiftCluster in Frameworks */ = {isa = PBXBuildFile; productRef = 1AC15D2FD9EDBAEF6D517059 /* SwiftCluster */; };
+		59ACB9C7134E02B3C25C33A8 /* SwiftCluster in Frameworks */ = {isa = PBXBuildFile; productRef = 1AC15D2FD9EDBAEF6D517059 /* SwiftCluster */; };
+		75436AD8408B89BB378EE961 /* SwiftPreprocessing in Frameworks */ = {isa = PBXBuildFile; productRef = 974054A989FB60C43FC561AB /* SwiftPreprocessing */; };
+		ED1B9E75FAB0BE91E875B9FC /* SwiftStats in Frameworks */ = {isa = PBXBuildFile; productRef = 54787E8C78C4BE3A13E0211D /* SwiftStats */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -26,11 +30,15 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				2C5DF92973FB3BA635EB56F1 /* SwiftML in Frameworks */,
-				ED1B9E75FAB0BE91E875B9FC /* SwiftCluster in Frameworks */,
-				14469287B90228513668904B /* SwiftVision in Frameworks */,
-				59ACB9C7134E02B3C25C33A8 /* SwiftVisualization in Frameworks */,
-				05CE59CCEA57E1FE1AB6D1A3 /* SwiftPreprocessing in Frameworks */,
+				2C5DF92973FB3BA635EB56F1 /* SwiftDataFrame in Frameworks */,
+				ED1B9E75FAB0BE91E875B9FC /* SwiftStats in Frameworks */,
+				14469287B90228513668904B /* SwiftML in Frameworks */,
+				59ACB9C7134E02B3C25C33A8 /* SwiftCluster in Frameworks */,
+				05CE59CCEA57E1FE1AB6D1A3 /* SwiftForecast in Frameworks */,
+				3EEB2773976E63A64CB55D9C /* SwiftLLM in Frameworks */,
+				0C54544B82E3D790BE0A2030 /* SwiftVision in Frameworks */,
+				0B3B604BA1452B042C1FA0E5 /* SwiftVisualization in Frameworks */,
+				75436AD8408B89BB378EE961 /* SwiftPreprocessing in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -86,8 +94,12 @@
 			);
 			name = BenchHost;
 			packageProductDependencies = (
+				7F9EA880E40E18341D3CF32F /* SwiftDataFrame */,
+				54787E8C78C4BE3A13E0211D /* SwiftStats */,
 				FA8A75F8565C6D5AD5339E22 /* SwiftML */,
 				1AC15D2FD9EDBAEF6D517059 /* SwiftCluster */,
+				DBD09DAFAB414103E974DB32 /* SwiftForecast */,
+				20A08823E212C5D173E06FF4 /* SwiftLLM */,
 				093176EF41610A7FF9B66CAA /* SwiftVision */,
 				37B30CD013003BB519D69C85 /* SwiftVisualization */,
 				974054A989FB60C43FC561AB /* SwiftPreprocessing */,
@@ -344,13 +356,29 @@
 			isa = XCSwiftPackageProductDependency;
 			productName = SwiftCluster;
 		};
+		20A08823E212C5D173E06FF4 /* SwiftLLM */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SwiftLLM;
+		};
 		37B30CD013003BB519D69C85 /* SwiftVisualization */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SwiftVisualization;
 		};
+		54787E8C78C4BE3A13E0211D /* SwiftStats */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SwiftStats;
+		};
+		7F9EA880E40E18341D3CF32F /* SwiftDataFrame */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SwiftDataFrame;
+		};
 		974054A989FB60C43FC561AB /* SwiftPreprocessing */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = SwiftPreprocessing;
+		};
+		DBD09DAFAB414103E974DB32 /* SwiftForecast */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SwiftForecast;
 		};
 		FA8A75F8565C6D5AD5339E22 /* SwiftML */ = {
 			isa = XCSwiftPackageProductDependency;

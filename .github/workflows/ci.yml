@@ -140,6 +140,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+
       - name: Setup Xcode
         uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -211,6 +216,7 @@ jobs:
       - name: Validate ONNX exports with ONNX Runtime (A-072)
         run: |
           set -euo pipefail
+          python3 --version
           ONNX_VENV="/tmp/swiftsci-onnx-venv"
           python3 -m venv "$ONNX_VENV"
           "$ONNX_VENV/bin/pip" install --quiet --upgrade pip

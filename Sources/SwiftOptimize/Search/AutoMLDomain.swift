@@ -140,7 +140,7 @@ extension AutoML {
                 if strategy == .modelSelection {
                     points = try factory.parameterSpace.gridPoints(limit: 1)
                 } else if strategy == .gridSearch {
-                    points = try factory.parameterSpace.gridPoints()
+                    points = try factory.parameterSpace.gridPoints(limit: budget.maxTrials)
                 } else {
                     let factorySeed = seed &+ UInt64(factoryIndex + 1) &* 0x9E37_79B9_7F4A_7C15
                     points = try factory.parameterSpace.samplePoints(count: iterations, seed: factorySeed)

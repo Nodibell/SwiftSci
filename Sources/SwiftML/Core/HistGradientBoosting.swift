@@ -217,6 +217,7 @@ public actor HistGradientBoostingClassifier: ClassifierEstimator {
         guard targets.allSatisfy(\.isFinite) else {
             throw SwiftMLError.invalidInput("HistGradientBoostingClassifier targets must be finite")
         }
+        try requireIntRepresentableLabels(targets, context: "HistGradientBoostingClassifier")
 
         let uniqueClasses = Array(Set(targets.map { Int($0) })).sorted()
         guard uniqueClasses.count >= 2 else {
@@ -474,10 +475,7 @@ public actor HistGradientBoostingClassifier: ClassifierEstimator {
                         logits[k] += learningRate * delta
                     }
                 }
-                let maxLogit = logits.max() ?? 0.0
-                let exps = logits.map { exp($0 - maxLogit) }
-                let sumExp = exps.reduce(0.0, +)
-                results.append(exps.map { $0 / sumExp })
+                results.append(stableSoftmax(logits))
             }
         }
 

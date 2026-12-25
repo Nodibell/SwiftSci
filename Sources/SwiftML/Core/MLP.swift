@@ -138,7 +138,7 @@ public actor MLPClassifier: ClassifierEstimator {
     ///   - requestedDevice: Preferred execution device for later training.
     /// - Throws: `SwiftMLError.invalidInput` if the layers or classes are inconsistent.
     public init(modelState state: MLPClassifierModelState, requestedDevice: ExecutionDevice = .auto) throws {
-        guard !state.classes.isEmpty, state.classes.allSatisfy(\.isFinite), state.classes == state.classes.sorted(),
+        guard !state.classes.isEmpty, state.classes.allSatisfy(isIntRepresentableLabel), state.classes == state.classes.sorted(),
               Set(state.classes).count == state.classes.count else {
             throw SwiftMLError.invalidInput("MLP state classes must be finite, unique and sorted")
         }
@@ -216,6 +216,7 @@ public actor MLPClassifier: ClassifierEstimator {
         )
 
         let uniqueClasses = Array(Set(targets)).sorted()
+        try requireIntRepresentableLabels(uniqueClasses, context: "MLPClassifier")
         let numClasses = max(1, uniqueClasses.count)
         let lossKind: MLPLossKind = numClasses <= 2
             ? .binaryCrossEntropy(positiveClass: uniqueClasses.last ?? 1.0)
@@ -782,10 +783,7 @@ where Values.Element == Double {
         let p1 = sigmoid(logits.first!)
         return [1.0 - p1, p1]
     }
-    let maxLogit = logits.max() ?? 0.0
-    let exps = logits.map { exp($0 - maxLogit) }
-    let sumExp = exps.reduce(0.0, +)
-    return exps.map { $0 / sumExp }
+    return stableSoftmax(Array(logits))
 }
 
 // MARK: - Mini-Batch BLAS Training Engine

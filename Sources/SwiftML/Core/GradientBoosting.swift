@@ -273,7 +273,6 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
         guard targets.allSatisfy(\.isFinite) else {
             throw SwiftMLError.containsNaN
         }
-        self.numFeatures = p
 
         if (validationFeatures != nil && validationTargets == nil) || (validationFeatures == nil && validationTargets != nil) {
             throw SwiftMLError.invalidParameter("Both validationFeatures and validationTargets must be provided together")
@@ -298,25 +297,26 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
         }
         
         let n = features.count
+        let newInitialPrediction: Double
         switch loss.kind {
         case .squaredError:
-            initialPrediction = targets.mean()
+            newInitialPrediction = targets.mean()
         case .absoluteError:
             let sorted = targets.sorted()
-            initialPrediction = GradientBoostedTreesRegressor.computeQuantile(sorted: sorted, alpha: 0.5)
+            newInitialPrediction = GradientBoostedTreesRegressor.computeQuantile(sorted: sorted, alpha: 0.5)
         case .quantile:
             let sorted = targets.sorted()
-            initialPrediction = GradientBoostedTreesRegressor.computeQuantile(sorted: sorted, alpha: loss.alpha!)
+            newInitialPrediction = GradientBoostedTreesRegressor.computeQuantile(sorted: sorted, alpha: loss.alpha!)
         }
         
-        var currentPredictions = [Double](repeating: initialPrediction, count: n)
+        var currentPredictions = [Double](repeating: newInitialPrediction, count: n)
         var trainedTrees = [[FlatTreeNode]]()
         trainedTrees.reserveCapacity(nEstimators)
         
         let presorted = createPresortedIndices(X: features)
         var es = earlyStopping
         var bestTrees: [[FlatTreeNode]]? = nil
-        var valPredictions: [Double] = (validationFeatures != nil) ? [Double](repeating: initialPrediction, count: validationFeatures!.count) : []
+        var valPredictions: [Double] = (validationFeatures != nil) ? [Double](repeating: newInitialPrediction, count: validationFeatures!.count) : []
         
         for treeIdx in 0..<nEstimators {
             let rawResiduals = zip(targets, currentPredictions).map { $0 - $1 }
@@ -401,6 +401,9 @@ public actor GradientBoostedTreesRegressor: RegressorEstimator {
             }
         }
         
+        // Commit all fitted state atomically only after training completes successfully.
+        self.numFeatures = p
+        self.initialPrediction = newInitialPrediction
         self.trees = trainedTrees
     }
     

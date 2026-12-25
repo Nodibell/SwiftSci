@@ -196,36 +196,47 @@ public actor LinearRegression: RegressorEstimator {
         let device = await HardwareRouter.shared.resolveDevice(for: "LinearRegression", sampleCount: numSamples,
             featureCount: numFeatures, requestedDevice: requestedDevice)
         // Audit A-085: the exact solution first, on every device. Gradient descent on the GPU stopped short of it.
+        let previousDevice = resolvedDevice
+        let previousFallbackReason = fallbackReason
+        let analyticalFailure: String
         do {
             try fitCPUAnalytical(features: features, targets: targets)
             resolvedDevice = .cpu
             return
         } catch {
-            fallbackReason = "\(error)"
+            analyticalFailure = "\(error)"
         }
-        resolvedDevice = device
-        #if canImport(MLX)
-        switch device {
-        case .cpu:
-            try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
-        case .gpu, .ane, .auto:
-            try Device.withDefaultDevice(.gpu) {
-                if numFeatures == 0 {
-                    let X = MLXArray([Float]()).reshaped([numSamples, 0])
-                    let y = MLXArray(targets.map { Float($0) })
-                    try fitGPU(X: X, y: y, learningRate: learningRate, epochs: epochs)
-                    return
-                }
-                try ScopedGPURead.withMatrix(rows:numSamples,columns:numFeatures,value: { features[$0,$1] }) { X in
-                    let y = MLXArray(targets.map { Float($0) })
-                    try fitGPU(X: X, y: y, learningRate: learningRate, epochs: epochs)
+        // Device and fallback diagnostics are committed only after the fallback training succeeds (R5-ML-5).
+        do {
+            fallbackReason = analyticalFailure
+            resolvedDevice = device
+            #if canImport(MLX)
+            switch device {
+            case .cpu:
+                try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
+            case .gpu, .ane, .auto:
+                try Device.withDefaultDevice(.gpu) {
+                    if numFeatures == 0 {
+                        let X = MLXArray([Float]()).reshaped([numSamples, 0])
+                        let y = MLXArray(targets.map { Float($0) })
+                        try fitGPU(X: X, y: y, learningRate: learningRate, epochs: epochs)
+                        return
+                    }
+                    try ScopedGPURead.withMatrix(rows:numSamples,columns:numFeatures,value: { features[$0,$1] }) { X in
+                        let y = MLXArray(targets.map { Float($0) })
+                        try fitGPU(X: X, y: y, learningRate: learningRate, epochs: epochs)
+                    }
                 }
             }
+            #else
+            resolvedDevice = .cpu
+            try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
+            #endif
+        } catch {
+            resolvedDevice = previousDevice
+            fallbackReason = previousFallbackReason
+            throw error
         }
-        #else
-        resolvedDevice = .cpu
-        try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
-        #endif
     }
 
     // MARK: - CPU Backend (LAPACK OLS & Fallback GD)
@@ -395,6 +406,7 @@ public actor LinearRegression: RegressorEstimator {
         var b = 0.0
         
         for _ in 0..<epochs {
+            try Task.checkCancellation()
             var predictions = [Double](repeating: 0.0, count: numSamples)
             for i in 0..<numSamples {
                 var sum = 0.0
@@ -431,6 +443,10 @@ public actor LinearRegression: RegressorEstimator {
                 w[j] -= lr * gradW[j]
             }
             b -= lr * gradB
+        }
+        
+        guard b.isFinite, w.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.trainingFailed("Gradient descent diverged: weights or bias overflowed to NaN or Infinity. Try a lower learning rate.")
         }
         
         self.cpuWeights = w

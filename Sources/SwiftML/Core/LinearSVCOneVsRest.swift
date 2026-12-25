@@ -37,6 +37,7 @@ public actor LinearSVCOneVsRest: Sendable {
         guard targets.allSatisfy(\.isFinite) else {
             throw SwiftMLError.invalidInput("LinearSVCOneVsRest targets must be finite")
         }
+        try requireIntRepresentableLabels(targets, context: "LinearSVCOneVsRest")
         
         var newEstimators: [LinearSVC] = []
         for c in 0..<numClasses {

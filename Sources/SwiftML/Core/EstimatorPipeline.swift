@@ -41,8 +41,11 @@ final class PipelineExecutionState: @unchecked Sendable {
                 throw SwiftMLError.invalidParameter("Pipeline fitting requires no active fit or predictions")
             }
             state.fitting = true
+            // A failed refit must not brick an already fitted pipeline: estimators commit atomically, so the
+            // previous fit stays valid unless this fit actually commits or its configuration changes.
+            let wasFitted = state.hasStartedFit && !state.needsSuccessfulFit
             state.hasStartedFit = true
-            state.needsSuccessfulFit = true
+            if !wasFitted { state.needsSuccessfulFit = true }
             return (state.transformers, state.configurationGeneration)
         }
     }
@@ -51,6 +54,8 @@ final class PipelineExecutionState: @unchecked Sendable {
                    generation: UInt64) throws {
         try lock.withLock {
             guard state.configurationGeneration == generation else {
+                // The estimator is already refitted while the transformers are not: require another fit.
+                state.needsSuccessfulFit = true
                 throw SwiftMLError.invalidParameter("Pipeline configuration changed during fitting; fit again")
             }
             state.transformers = transformers

@@ -2,7 +2,7 @@
 
 Real, uninstrumented Release-mode measurements executed live on a physical **iPhone 15 Pro (`iPhone16,1`)** via `Benchmarks/DeviceBench` (`BenchHost.app`, bundle ID `dev.swiftsci.bench.BenchHost`) launched with `xcrun devicectl`. Each mode runs in a fresh isolated app launch so `ledger_phys_footprint_peak`, `os_proc_available_memory`, and `MLX.Memory.peakMemory` belong exclusively to that mode.
 
-Companion Apple Silicon desktop baseline: [Benchmarks/RESULTS_4_0_M4_PRO.md](RESULTS_4_0_M4_PRO.md).
+Companion baselines: [Benchmarks/RESULTS_4_0_M4_PRO.md](RESULTS_4_0_M4_PRO.md) (Apple M4 Pro macOS) · [Benchmarks/RESULTS_4_0_IPAD_PRO_M2.md](RESULTS_4_0_IPAD_PRO_M2.md) (iPad Pro 11″ M2 iPadOS).
 
 ## Environment & Provenance
 

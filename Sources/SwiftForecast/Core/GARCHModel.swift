@@ -42,6 +42,7 @@ public actor GARCHModel {
         guard state.alpha.count == state.q,
               state.beta.count == state.p,
               !state.series.isEmpty,
+              state.series.count >= max(state.p, state.q, 1),
               state.residuals.count == state.series.count,
               state.omega > 0,
               state.initialVar > 0 else {
@@ -50,6 +51,10 @@ public actor GARCHModel {
         try ForecastValidation.ensureFinite(state.omega)
         try ForecastValidation.ensureFinite(state.alpha)
         try ForecastValidation.ensureFinite(state.beta)
+        guard state.alpha.allSatisfy({ $0 >= 0.0 }),
+              state.beta.allSatisfy({ $0 >= 0.0 }) else {
+            throw ForecastError.invalidParameter("GARCHModel persisted alpha and beta coefficients must be non-negative.")
+        }
         try ForecastValidation.ensureFinite(state.mu)
         try ForecastValidation.ensureFinite(state.series)
         try ForecastValidation.ensureFinite(state.residuals)

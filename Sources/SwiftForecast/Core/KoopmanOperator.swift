@@ -234,6 +234,25 @@ public actor KoopmanOperator {
             try ForecastValidation.ensureFinite(row)
         }
 
+        func validateRBFCenters(_ dict: ObservableDictionary, dim: Int) throws {
+            switch dict {
+            case .rbf(let centers, _):
+                guard centers.allSatisfy({ $0.count == dim }) else {
+                    throw ForecastError.invalidParameter("KoopmanOperator persisted RBF center dimensions do not match stateDimension.")
+                }
+            case .combined(let dicts):
+                for sub in dicts {
+                    try validateRBFCenters(sub, dim: dim)
+                }
+            default:
+                break
+            }
+        }
+        try validateRBFCenters(state.dictionary, dim: state.stateDimension)
+        guard state.dictionary.evaluate(x: state.lastFittedState).count == state.observableDimension else {
+            throw ForecastError.invalidParameter("KoopmanOperator persisted observableDimension does not match dictionary output size.")
+        }
+
         self.dictionary = state.dictionary
         self.regularization = state.regularization
         self.embeddingLags = state.embeddingLags

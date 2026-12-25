@@ -57,14 +57,18 @@ public actor KalmanFilter {
         }
         let n = state.stateSize
         let m = state.observationSize
-        guard state.F.count == n * n,
-              state.H.count == m * n,
-              state.Q.count == n * n,
-              state.R.count == m * m,
+        let (nn, nnOverflow) = n.multipliedReportingOverflow(by: n)
+        let (mn, mnOverflow) = m.multipliedReportingOverflow(by: n)
+        let (mm, mmOverflow) = m.multipliedReportingOverflow(by: m)
+        guard !nnOverflow, !mnOverflow, !mmOverflow,
+              state.F.count == nn,
+              state.H.count == mn,
+              state.Q.count == nn,
+              state.R.count == mm,
               state.x.count == n,
-              state.P.count == n * n,
+              state.P.count == nn,
               state.x0.count == n,
-              state.P0.count == n * n else {
+              state.P0.count == nn else {
             throw ForecastError.invalidParameter("KalmanFilter persisted matrix or vector dimensions do not match stateSize/observationSize.")
         }
         try ForecastValidation.ensureFinite(state.F)
@@ -75,6 +79,18 @@ public actor KalmanFilter {
         try ForecastValidation.ensureFinite(state.P)
         try ForecastValidation.ensureFinite(state.x0)
         try ForecastValidation.ensureFinite(state.P0)
+        for i in 0..<n {
+            guard state.Q[i * n + i] >= 0.0,
+                  state.P[i * n + i] >= 0.0,
+                  state.P0[i * n + i] >= 0.0 else {
+                throw ForecastError.invalidParameter("KalmanFilter persisted covariance matrix diagonals must be non-negative.")
+            }
+        }
+        for i in 0..<m {
+            guard state.R[i * m + i] >= 0.0 else {
+                throw ForecastError.invalidParameter("KalmanFilter persisted measurement covariance matrix diagonal must be non-negative.")
+            }
+        }
 
         self.stateSize = n
         self.observationSize = m

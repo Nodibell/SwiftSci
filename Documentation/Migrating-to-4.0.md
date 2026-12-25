@@ -175,17 +175,17 @@ See [4.0-ModelLifecycle.md](Design/4.0-ModelLifecycle.md) for the full design no
 
 In 3.x, `StandardScaler` could silently propagate `NaN` values through scaling. In 4.0, `StandardScaler` strictly rejects `NaN` and `±Infinity` with `SwiftMLError.invalidInput` across all `fit` and `transform` overloads (`[[Double]]`, `PreparedNumericBatch`, `PreparedNumericMatrix`, `transform(consuming:)`, and `DataFrame`).
 
-If your inputs may contain missing or non-finite values, impute them before scaling (for example, by placing `SimpleImputer` ahead of `StandardScaler`):
+If your inputs may contain missing or non-finite values, impute them before scaling (for example, by placing `Imputer` ahead of `StandardScaler`):
 
 ```swift
-var imputer = SimpleImputer(strategy: .mean)
+var imputer = Imputer(strategy: .mean)
 let imputed = try imputer.fitTransform(features)
 
 var scaler = StandardScaler()
 let scaled = try scaler.fitTransform(imputed)
 ```
 
-In `ClassificationPipeline` / `RegressionPipeline`, list `SimpleImputer()` before `StandardScaler()` in `transformers`.
+In `ClassificationPipeline` / `RegressionPipeline`, list `Imputer()` before `StandardScaler()` in `transformers`.
 
 ## `SwiftDatabase` limitations (`MySQLConnection` & TLS)
 

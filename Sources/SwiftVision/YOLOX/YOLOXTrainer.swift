@@ -122,6 +122,56 @@ public struct YOLOXTrainingConfiguration: Sendable, Equatable {
     /// The epoch (0-based) from which Mosaic and MixUp stop and the L1 loss starts. YOLOX's
     /// trainer switches when `epoch + 1 == epochs − noAugmentationEpochs`.
     var closingEpoch: Int { max(epochs - noAugmentationEpochs - 1, 0) }
+
+    /// Validates all structural, numeric, probability, and scale range configuration parameters.
+    /// - Throws: `VisionError.invalidInput` if any parameter is non-finite or out of range.
+    public func validate() throws {
+        guard inputSize > 0, inputSize % 32 == 0, epochs > 0, batchSize > 0,
+              warmupEpochs >= 0, noAugmentationEpochs >= 0, evaluationInterval >= 0,
+              multiscaleRange.map({ $0.lowerBound > 0 && $0.lowerBound <= $0.upperBound }) ?? true else {
+            throw VisionError.invalidInput(
+                "YOLOXTrainer: the input size must be a positive multiple of 32, epochs and batch size positive, "
+                    + "and the multiscale range positive.")
+        }
+        guard learningRatePerImage.isFinite, learningRatePerImage > 0 else {
+            throw VisionError.invalidInput("YOLOXTrainingConfiguration: learningRatePerImage must be finite and > 0.")
+        }
+        guard minimumLearningRateRatio.isFinite, minimumLearningRateRatio >= 0, minimumLearningRateRatio <= 1 else {
+            throw VisionError.invalidInput("YOLOXTrainingConfiguration: minimumLearningRateRatio must be finite and in [0, 1].")
+        }
+        guard momentum.isFinite, momentum >= 0, momentum < 1 else {
+            throw VisionError.invalidInput("YOLOXTrainingConfiguration: momentum must be finite and in [0, 1).")
+        }
+        guard weightDecay.isFinite, weightDecay >= 0 else {
+            throw VisionError.invalidInput("YOLOXTrainingConfiguration: weightDecay must be finite and >= 0.")
+        }
+        if let emaDecay {
+            guard emaDecay.isFinite, emaDecay >= 0, emaDecay < 1 else {
+                throw VisionError.invalidInput("YOLOXTrainingConfiguration: emaDecay must be finite and in [0, 1).")
+            }
+        }
+        for (name, p) in [
+            ("mosaicProbability", mosaicProbability),
+            ("mixupProbability", mixupProbability),
+            ("hsvProbability", hsvProbability),
+            ("flipProbability", flipProbability),
+        ] {
+            guard p.isFinite, p >= 0, p <= 1 else {
+                throw VisionError.invalidInput("YOLOXTrainingConfiguration: \(name) must be finite and in [0, 1].")
+            }
+        }
+        for (name, v) in [("degrees", degrees), ("translate", translate), ("shear", shear)] {
+            guard v.isFinite, v >= 0 else {
+                throw VisionError.invalidInput("YOLOXTrainingConfiguration: \(name) must be finite and >= 0.")
+            }
+        }
+        for (name, range) in [("mosaicScale", mosaicScale), ("mixupScale", mixupScale)] {
+            guard range.lowerBound.isFinite, range.upperBound.isFinite,
+                  range.lowerBound > 0, range.lowerBound <= range.upperBound else {
+                throw VisionError.invalidInput("YOLOXTrainingConfiguration: \(name) bounds must be finite, > 0, and ordered.")
+            }
+        }
+    }
 }
 
 /// One training iteration, reported to ``YOLOXTrainer/train(on:validation:progress:evaluated:)``.
@@ -449,14 +499,7 @@ public final class YOLOXTrainer: @unchecked Sendable {
             throw VisionError.invalidInput(
                 "YOLOXTrainer: \(classNames.count) class names for a network with \(model.configuration.numClasses) classes.")
         }
-        let c = configuration
-        guard c.inputSize > 0, c.inputSize % 32 == 0, c.epochs > 0, c.batchSize > 0,
-              c.warmupEpochs >= 0, c.noAugmentationEpochs >= 0, c.evaluationInterval >= 0,
-              c.multiscaleRange.map({ $0.lowerBound > 0 }) ?? true else {
-            throw VisionError.invalidInput(
-                "YOLOXTrainer: the input size must be a positive multiple of 32, epochs and batch size positive, "
-                    + "and the multiscale range positive.")
-        }
+        try configuration.validate()
         self.model = model
         self.classNames = classNames
         self.configuration = configuration
@@ -488,6 +531,7 @@ public final class YOLOXTrainer: @unchecked Sendable {
         defer { stateLock.withLock { isTraining = false } }
 
         let c = configuration
+        try c.validate()
         let dataset = try YOLOXTrainingDataset(samples: samples, classNames: classNames, inputSize: c.inputSize)
         guard dataset.boxes.contains(where: { !$0.isEmpty }) else {
             throw VisionError.invalidInput("YOLOXTrainer: no training sample has a box.")

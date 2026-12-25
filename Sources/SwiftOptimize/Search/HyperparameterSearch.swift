@@ -102,21 +102,27 @@ public struct HyperparameterSearch: Sendable {
         evaluator: @Sendable @escaping (ParameterPoint) async throws -> [Double]
     ) async throws -> HyperparameterSearchResult {
         try validateBudget(budget)
-        let fullGrid = try space.gridPoints()
-        guard !fullGrid.isEmpty else {
+        let probeLimit: Int?
+        if let maxTrials = budget.maxTrials {
+            let (plusOne, overflow) = maxTrials.addingReportingOverflow(1)
+            probeLimit = overflow ? maxTrials : plusOne
+        } else {
+            probeLimit = nil
+        }
+        let probePoints = try space.gridPoints(limit: probeLimit)
+        guard !probePoints.isEmpty else {
             throw ValidationError.invalidParameter("ParameterSpace produced no grid points to evaluate.")
         }
 
-        let cappedCount: Int
-        if let maxTrials = budget.maxTrials {
-            cappedCount = min(maxTrials, fullGrid.count)
+        let points: [ParameterPoint]
+        if let maxTrials = budget.maxTrials, probePoints.count > maxTrials {
+            points = Array(probePoints.prefix(maxTrials))
         } else {
-            cappedCount = fullGrid.count
+            points = probePoints
         }
-        let points = Array(fullGrid.prefix(cappedCount))
         return try await runSearch(
             points: points,
-            totalRequested: fullGrid.count,
+            totalRequested: probePoints.count,
             budget: budget,
             evaluator: evaluator
         )

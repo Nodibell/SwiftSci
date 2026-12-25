@@ -45,6 +45,11 @@ public actor PiecewiseTrendDecomposition {
             throw ForecastError.invalidParameter("PiecewiseTrendDecomposition persisted state has inconsistent dimensions.")
         }
         try ForecastValidation.ensureFinite(state.capacity)
+        if state.growth == .logistic {
+            guard state.capacity > 0.0 else {
+                throw ForecastError.invalidParameter("PiecewiseTrendDecomposition persisted logistic capacity must be > 0, got \(state.capacity).")
+            }
+        }
         try ForecastValidation.ensureFinite(state.baseGrowth)
         try ForecastValidation.ensureFinite(state.baseOffset)
         try ForecastValidation.ensureFinite(state.deltaSlopes)

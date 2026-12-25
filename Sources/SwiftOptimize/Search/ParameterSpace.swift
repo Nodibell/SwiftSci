@@ -136,6 +136,11 @@ public enum ParameterDimension: Sendable, Equatable, Codable {
                     "Parameter '\(name)' double range requires lower (\(lower)) <= upper (\(upper))."
                 )
             }
+            guard (upper - lower).isFinite else {
+                throw ValidationError.invalidParameter(
+                    "Parameter '\(name)' double range span (upper - lower) must be finite."
+                )
+            }
             guard gridPoints >= 2 else {
                 throw ValidationError.invalidParameter(
                     "Parameter '\(name)' gridPoints must be >= 2, got \(gridPoints)."
@@ -204,9 +209,23 @@ public enum ParameterDimension: Sendable, Equatable, Codable {
     internal func sample(using rng: inout SplitMix64) -> ParameterValue {
         switch self {
         case .int(let lower, let upper, let step):
-            let count = (upper - lower) / step + 1
-            let offset = rng.nextInt(upperBound: count)
-            return .int(lower + offset * step)
+            let lowerBits = UInt64(UInt(bitPattern: lower))
+            let upperBits = UInt64(UInt(bitPattern: upper))
+            let span = upperBits &- lowerBits
+            let stepBits = UInt64(step)
+            let stepsCount = span / stepBits
+            if stepsCount == UInt64.max {
+                let offset = rng.next()
+                return .int(Int(bitPattern: UInt(truncatingIfNeeded: lowerBits &+ offset &* stepBits)))
+            }
+            let bound = stepsCount + 1
+            let threshold = (0 &- bound) % bound
+            var value = rng.next()
+            while value < threshold {
+                value = rng.next()
+            }
+            let offset = value % bound
+            return .int(Int(bitPattern: UInt(truncatingIfNeeded: lowerBits &+ offset &* stepBits)))
         case .double(let lower, let upper, _):
             if lower == upper { return .double(lower) }
             let u = rng.nextDouble()

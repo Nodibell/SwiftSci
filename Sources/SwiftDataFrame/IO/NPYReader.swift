@@ -27,47 +27,112 @@ public struct NPYArray: Sendable {
         return total
     }
 
+    private static func elementSize(for descr: String) -> Int? {
+        switch descr {
+        case "<f8", "=f8", "f8", "<i8", "=i8", "i8":
+            return 8
+        case "<f4", "=f4", "f4", "<i4", "=i4", "i4":
+            return 4
+        case "|u1", "<u1", "=u1", "u1", "|b1", "<b1", "=b1", "b1":
+            return 1
+        default:
+            return nil
+        }
+    }
+
+    private enum DTypeKind {
+        case f8, f4, i8, i4, u1
+    }
+
+    private static func dtypeKind(for descr: String) -> DTypeKind? {
+        switch descr {
+        case "<f8", "=f8", "f8": return .f8
+        case "<f4", "=f4", "f4": return .f4
+        case "<i8", "=i8", "i8": return .i8
+        case "<i4", "=i4", "i4": return .i4
+        case "|u1", "<u1", "=u1", "u1", "|b1", "<b1", "=b1", "b1": return .u1
+        default: return nil
+        }
+    }
+
+    /// Validates that `descr` is a supported little-endian/native dtype and that `data.count`
+    /// matches `elementCount * elementSize` exactly (no truncation or padding).
+    internal static func validatePayload(descr: String, shape: [Int], data: Data) throws {
+        guard let itemSize = elementSize(for: descr) else {
+            throw SwiftMLError.unsupportedFormat(
+                "Unsupported or big-endian NPY dtype '\(descr)'; supported dtypes are little-endian/native f8, f4, i8, i4, u1, b1."
+            )
+        }
+        var total = 1
+        for dim in shape {
+            guard dim >= 0 else {
+                throw SwiftMLError.parseError(line: 0, description: "Negative NPY shape dimension \(dim)")
+            }
+            let (prod, overflow) = total.multipliedReportingOverflow(by: dim)
+            guard !overflow else {
+                throw SwiftMLError.parseError(line: 0, description: "NPY shape element count overflows Int")
+            }
+            total = prod
+        }
+        let (expectedBytes, byteOverflow) = total.multipliedReportingOverflow(by: itemSize)
+        guard !byteOverflow else {
+            throw SwiftMLError.parseError(line: 0, description: "NPY payload byte count overflows Int")
+        }
+        guard data.count == expectedBytes else {
+            throw SwiftMLError.parseError(
+                line: 0,
+                description: "NPY payload length mismatch: expected \(expectedBytes) bytes for shape \(shape) and dtype '\(descr)', got \(data.count)."
+            )
+        }
+    }
+
     /// Converts the binary payload into an array of `Double` values.
     /// - Returns: Array of computed numeric values.
     public func toDoubles() -> [Double] {
+        guard let kind = Self.dtypeKind(for: descr) else { return [] }
         let total = elementCount
         guard total > 0, !data.isEmpty else { return [] }
 
         return data.withUnsafeBytes { rawBuf in
             guard let basePtr = rawBuf.baseAddress else { return [] }
 
-            if descr.contains("f8") {
-                let count = min(total, rawBuf.count / 8)
-                var result = [Double](repeating: 0.0, count: count)
+            switch kind {
+            case .f8:
+                let (expected, overflow) = total.multipliedReportingOverflow(by: 8)
+                guard !overflow, rawBuf.count == expected else { return [] }
+                var result = [Double](repeating: 0.0, count: total)
                 _ = result.withUnsafeMutableBytes { dst in
-                    memcpy(dst.baseAddress!, basePtr, count * 8)
+                    memcpy(dst.baseAddress!, basePtr, expected)
                 }
                 return result
-            } else if descr.contains("f4") {
-                let count = min(total, rawBuf.count / 4)
-                var floats = [Float](repeating: 0.0, count: count)
+            case .f4:
+                let (expected, overflow) = total.multipliedReportingOverflow(by: 4)
+                guard !overflow, rawBuf.count == expected else { return [] }
+                var floats = [Float](repeating: 0.0, count: total)
                 _ = floats.withUnsafeMutableBytes { dst in
-                    memcpy(dst.baseAddress!, basePtr, count * 4)
+                    memcpy(dst.baseAddress!, basePtr, expected)
                 }
                 return floats.map { Double($0) }
-            } else if descr.contains("i8") {
-                let count = min(total, rawBuf.count / 8)
-                var ints = [Int64](repeating: 0, count: count)
+            case .i8:
+                let (expected, overflow) = total.multipliedReportingOverflow(by: 8)
+                guard !overflow, rawBuf.count == expected else { return [] }
+                var ints = [Int64](repeating: 0, count: total)
                 _ = ints.withUnsafeMutableBytes { dst in
-                    memcpy(dst.baseAddress!, basePtr, count * 8)
+                    memcpy(dst.baseAddress!, basePtr, expected)
                 }
                 return ints.map { Double($0) }
-            } else if descr.contains("i4") {
-                let count = min(total, rawBuf.count / 4)
-                var ints = [Int32](repeating: 0, count: count)
+            case .i4:
+                let (expected, overflow) = total.multipliedReportingOverflow(by: 4)
+                guard !overflow, rawBuf.count == expected else { return [] }
+                var ints = [Int32](repeating: 0, count: total)
                 _ = ints.withUnsafeMutableBytes { dst in
-                    memcpy(dst.baseAddress!, basePtr, count * 4)
+                    memcpy(dst.baseAddress!, basePtr, expected)
                 }
                 return ints.map { Double($0) }
-            } else {
-                let count = min(total, rawBuf.count)
+            case .u1:
+                guard rawBuf.count == total else { return [] }
                 let bytes = rawBuf.bindMemory(to: UInt8.self)
-                return bytes.prefix(count).map { Double($0) }
+                return bytes.prefix(total).map { Double($0) }
             }
         }
     }
@@ -75,44 +140,50 @@ public struct NPYArray: Sendable {
     /// Converts the binary payload into an array of `Int64` values.
     /// - Returns: The computed [Int64] result instance.
     public func toInt64s() -> [Int64] {
+        guard let kind = Self.dtypeKind(for: descr) else { return [] }
         let total = elementCount
         guard total > 0, !data.isEmpty else { return [] }
 
         return data.withUnsafeBytes { rawBuf in
             guard let basePtr = rawBuf.baseAddress else { return [] }
 
-            if descr.contains("i8") {
-                let count = min(total, rawBuf.count / 8)
-                var result = [Int64](repeating: 0, count: count)
+            switch kind {
+            case .i8:
+                let (expected, overflow) = total.multipliedReportingOverflow(by: 8)
+                guard !overflow, rawBuf.count == expected else { return [] }
+                var result = [Int64](repeating: 0, count: total)
                 _ = result.withUnsafeMutableBytes { dst in
-                    memcpy(dst.baseAddress!, basePtr, count * 8)
+                    memcpy(dst.baseAddress!, basePtr, expected)
                 }
                 return result
-            } else if descr.contains("i4") {
-                let count = min(total, rawBuf.count / 4)
-                var ints = [Int32](repeating: 0, count: count)
+            case .i4:
+                let (expected, overflow) = total.multipliedReportingOverflow(by: 4)
+                guard !overflow, rawBuf.count == expected else { return [] }
+                var ints = [Int32](repeating: 0, count: total)
                 _ = ints.withUnsafeMutableBytes { dst in
-                    memcpy(dst.baseAddress!, basePtr, count * 4)
+                    memcpy(dst.baseAddress!, basePtr, expected)
                 }
                 return ints.map { Int64($0) }
-            } else if descr.contains("f8") {
-                let count = min(total, rawBuf.count / 8)
-                var doubles = [Double](repeating: 0.0, count: count)
+            case .f8:
+                let (expected, overflow) = total.multipliedReportingOverflow(by: 8)
+                guard !overflow, rawBuf.count == expected else { return [] }
+                var doubles = [Double](repeating: 0.0, count: total)
                 _ = doubles.withUnsafeMutableBytes { dst in
-                    memcpy(dst.baseAddress!, basePtr, count * 8)
+                    memcpy(dst.baseAddress!, basePtr, expected)
                 }
                 return doubles.map { Self.safeDoubleToInt64($0) }
-            } else if descr.contains("f4") {
-                let count = min(total, rawBuf.count / 4)
-                var floats = [Float](repeating: 0.0, count: count)
+            case .f4:
+                let (expected, overflow) = total.multipliedReportingOverflow(by: 4)
+                guard !overflow, rawBuf.count == expected else { return [] }
+                var floats = [Float](repeating: 0.0, count: total)
                 _ = floats.withUnsafeMutableBytes { dst in
-                    memcpy(dst.baseAddress!, basePtr, count * 4)
+                    memcpy(dst.baseAddress!, basePtr, expected)
                 }
                 return floats.map { Self.safeDoubleToInt64(Double($0)) }
-            } else {
-                let count = min(total, rawBuf.count)
+            case .u1:
+                guard rawBuf.count == total else { return [] }
                 let bytes = rawBuf.bindMemory(to: UInt8.self)
-                return bytes.prefix(count).map { Int64($0) }
+                return bytes.prefix(total).map { Int64($0) }
             }
         }
     }
@@ -127,6 +198,7 @@ public struct NPYArray: Sendable {
     /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: A new `DataFrame` containing the transformed columns and computed results.
     public func toDataFrame(columnPrefix: String = "col") throws -> DataFrame {
+        try Self.validatePayload(descr: descr, shape: shape, data: data)
         guard !shape.isEmpty else { return DataFrame.empty }
 
         if shape.count == 1 {
@@ -247,8 +319,9 @@ public enum NPYReader: Sendable {
         let fortranOrder = parseFortranOrder(from: headerStr)
         let shape = try parseShape(from: headerStr)
 
-        // 3. Payload
+        // 3. Payload — validate supported dtype and exact byte length before returning.
         let payload = data.subdata(in: headerEnd..<data.count)
+        try NPYArray.validatePayload(descr: descr, shape: shape, data: payload)
 
         return NPYArray(shape: shape, descr: descr, fortranOrder: fortranOrder, data: payload)
     }

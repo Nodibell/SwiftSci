@@ -362,11 +362,23 @@ public actor AutoARIMA {
     /// - Returns: An `ARIMAResult` containing the winning model's in-sample fit and diagnostics.
     /// - Throws: `ForecastError` if series is too short or all candidate configurations fail to converge.
     public func fit(series: [Double], exog: [[Double]]? = nil) async throws -> ARIMAResult {
-        resetFittedState()
+        let snapshot = (
+            bestOrder: self.bestOrder,
+            bestScore: self.bestScore,
+            leaderboard: self.leaderboard,
+            fittedModel: self.fittedModel,
+            fittedSARIMAModel: self.fittedSARIMAModel,
+            fittedSeries: self.fittedSeries
+        )
         do {
             return try await performFit(series: series, exog: exog)
         } catch {
-            resetFittedState()
+            self.bestOrder = snapshot.bestOrder
+            self.bestScore = snapshot.bestScore
+            self.leaderboard = snapshot.leaderboard
+            self.fittedModel = snapshot.fittedModel
+            self.fittedSARIMAModel = snapshot.fittedSARIMAModel
+            self.fittedSeries = snapshot.fittedSeries
             throw error
         }
     }

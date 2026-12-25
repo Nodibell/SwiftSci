@@ -92,6 +92,24 @@ public actor ETSModel {
         try ForecastValidation.ensureFinite(state.beta)
         try ForecastValidation.ensureFinite(state.gamma)
         try ForecastValidation.ensureFinite(state.phi)
+        guard state.alpha > 0.0 && state.alpha < 1.0 else {
+            throw ForecastError.invalidParameter("ETS persisted alpha must be in (0, 1), got \(state.alpha)")
+        }
+        if state.trendType != .none {
+            guard state.beta > 0.0 && state.beta < 1.0 else {
+                throw ForecastError.invalidParameter("ETS persisted beta must be in (0, 1), got \(state.beta)")
+            }
+        }
+        if state.seasonalType != .none {
+            guard state.gamma > 0.0 && state.gamma < 1.0 else {
+                throw ForecastError.invalidParameter("ETS persisted gamma must be in (0, 1), got \(state.gamma)")
+            }
+        }
+        if state.trendType == .damped {
+            guard state.phi > 0.0 && state.phi <= 1.0 else {
+                throw ForecastError.invalidParameter("ETS persisted phi must be in (0, 1], got \(state.phi)")
+            }
+        }
         try ForecastValidation.ensureFinite(state.fittedSeries)
         try ForecastValidation.ensureFinite(state.lastLevel)
         try ForecastValidation.ensureFinite(state.lastTrend)

@@ -23,7 +23,7 @@ class UnifiedBenchCLITests(unittest.TestCase):
         self.assertEqual(catalog["scientific_validation"]["workloads_count"], 39)
         self.assertEqual(
             set(catalog["trials"].keys()),
-            {"coreml", "bounded", "fused", "fused-coreml", "mixed", "persistent"},
+            {"coreml", "bounded", "fused", "fused-coreml", "mixed", "persistent", "wave3"},
         )
 
     def test_cli_list_and_doctor_json(self):

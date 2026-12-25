@@ -507,7 +507,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "SwiftSciBenchmarkWorker",
-            dependencies: ["SwiftSciBenchmarkSupport", "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftOptimize", "SwiftNLP", "SwiftDatabase", "SwiftAgent", "SwiftVision", "SwiftYOLO", "SwiftML", "SwiftCluster", "SwiftForecast", "SwiftExplain", "SwiftLLM", "SwiftWorkflow",
+            dependencies: ["SwiftSciBenchmarkSupport", "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftOptimize", "SwiftNLP", "SwiftDatabase", "SwiftAgent", "SwiftVision", "SwiftYOLO", "SwiftML", "SwiftCluster", "SwiftForecast", "SwiftExplain", "SwiftLLM", "SwiftVisualization", "SwiftWorkflow",
                 .product(name: "MLX", package: "mlx-swift", condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition)],
             path: "Benchmarks/Worker",

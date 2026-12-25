@@ -187,6 +187,11 @@ let scaled = try scaler.fitTransform(imputed)
 
 In `ClassificationPipeline` / `RegressionPipeline`, list `SimpleImputer()` before `StandardScaler()` in `transformers`.
 
+## `SwiftDatabase` limitations (`MySQLConnection` & TLS)
+
+- Native TLS is not yet implemented for `PostgreSQLConnection` or `MySQLConnection`; `sslMode: .require` fails closed by throwing rather than connecting in plaintext (use `.disable` only over trusted networks or an SSH tunnel).
+- `MySQLConnection` currently supports `mysql_native_password` and does **not** yet implement `caching_sha2_password` (MySQL 8.0+'s default authentication plugin).
+
 ## Still to come
 
 Later 4.0 pull requests add their entries here. [Preparing for 4.0](Preparing-for-4.0.md) lists them in advance.

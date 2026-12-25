@@ -1,10 +1,16 @@
 #if canImport(SwiftUI)
+#if canImport(CoreGraphics)
+import CoreGraphics
+#endif
 import Foundation
+#if canImport(ImageIO)
+import ImageIO
+#endif
 import SwiftUI
 import Testing
 @testable import SwiftVisualization
 
-@Suite("SwiftVisualization Regression Coverage Tests")
+@Suite("SwiftVisualization Regression Coverage Tests", .serialized)
 @MainActor
 struct VisualizationRegressionTests {
 
@@ -15,6 +21,40 @@ struct VisualizationRegressionTests {
             #expect(Array(data.prefix(4)) == [0x89, 0x50, 0x4E, 0x47])
         }
     }
+
+    #if canImport(CoreGraphics) && canImport(ImageIO)
+    private static func decodeRGBAPixels(_ data: Data?) -> (width: Int, height: Int, pixels: [UInt8])? {
+        guard let data,
+              let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let cgImage = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
+            return nil
+        }
+        let width = cgImage.width
+        let height = cgImage.height
+        guard width > 0, height > 0 else { return nil }
+        var pixels = [UInt8](repeating: 0, count: width * height * 4)
+        let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+        let drew: Bool = pixels.withUnsafeMutableBytes { buf in
+            guard let baseAddress = buf.baseAddress,
+                  let ctx = CGContext(
+                    data: baseAddress,
+                    width: width,
+                    height: height,
+                    bitsPerComponent: 8,
+                    bytesPerRow: width * 4,
+                    space: colorSpace,
+                    bitmapInfo: bitmapInfo
+                  ) else {
+                return false
+            }
+            ctx.draw(cgImage, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return true
+        }
+        guard drew else { return nil }
+        return (width, height, pixels)
+    }
+    #endif
 
     @Test("SwiftSciChartView renders valid PNG across all 11 chart types")
     func testAllChartTypesPNGExport() {
@@ -399,8 +439,38 @@ struct VisualizationRegressionTests {
         Self.assertValidPNG(autoPNG)
         Self.assertValidPNG(skPNG)
         Self.assertValidPNG(canvasPNG)
+
+        #if canImport(CoreGraphics) && canImport(ImageIO)
+        // Compare decoded RGBA pixel buffers rather than raw PNG container bytes:
+        // AppKit's NSBitmapImageRep PNG encoder can emit small zlib/metadata byte
+        // differences across renders even when the rasterized pixels are identical.
+        let autoRGBA = Self.decodeRGBAPixels(autoPNG)
+        let skRGBA = Self.decodeRGBAPixels(skPNG)
+        let canvasRGBA = Self.decodeRGBAPixels(canvasPNG)
+        #expect(autoRGBA != nil)
+        #expect(skRGBA != nil)
+        #expect(canvasRGBA != nil)
+        if let autoRGBA, let skRGBA, let canvasRGBA {
+            #expect(autoRGBA.width == canvasRGBA.width && autoRGBA.height == canvasRGBA.height)
+            #expect(skRGBA.width == canvasRGBA.width && skRGBA.height == canvasRGBA.height)
+            #expect(autoRGBA.pixels == canvasRGBA.pixels)
+            #expect(skRGBA.pixels == canvasRGBA.pixels)
+            // Verify non-blank rasterized plot content (pixels distinct from top-left background).
+            let bgR = canvasRGBA.pixels[0]
+            let bgG = canvasRGBA.pixels[1]
+            let bgB = canvasRGBA.pixels[2]
+            var nonBackgroundPixels = 0
+            for idx in stride(from: 0, to: canvasRGBA.pixels.count, by: 4) {
+                if canvasRGBA.pixels[idx] != bgR || canvasRGBA.pixels[idx + 1] != bgG || canvasRGBA.pixels[idx + 2] != bgB {
+                    nonBackgroundPixels += 1
+                }
+            }
+            #expect(nonBackgroundPixels > 100)
+        }
+        #else
         #expect(autoPNG == canvasPNG)
         #expect(skPNG == canvasPNG)
+        #endif
     }
     #endif
 }

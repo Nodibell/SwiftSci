@@ -33,34 +33,54 @@ public enum NPZReader: Sendable {
     /// - Throws: `SwiftMLError.unsupportedFormat` naming the entry when an entry is truncated, uses a compression
     ///   method other than stored or deflate, or is not a readable `.npy` array. No entry is skipped silently.
     /// - Returns: A dictionary mapping array names (without `.npy` suffix) to `NPYArray` objects.
+    private static let maxArchiveEntryCount = 4_096
+    private static let maxTotalDecompressedBytes = 256 * 1024 * 1024
+
     public static func read(data: Data) throws -> [String: NPYArray] {
         var arrays: [String: NPYArray] = [:]
+        let base = data.startIndex
         let byteCount = data.count
         var offset = 0
+        var entryCount = 0
+        var totalDecompressedBytes = 0
 
         while offset + 30 <= byteCount {
             // Check for Local File Header signature: PK\x03\x04 (0x04034B50)
-            let sig0 = data[offset]
-            let sig1 = data[offset + 1]
-            let sig2 = data[offset + 2]
-            let sig3 = data[offset + 3]
+            let sig0 = data[base + offset]
+            let sig1 = data[base + offset + 1]
+            let sig2 = data[base + offset + 2]
+            let sig3 = data[base + offset + 3]
 
             if sig0 == 0x50 && sig1 == 0x4B && sig2 == 0x03 && sig3 == 0x04 {
-                let compMethod = UInt16(data[offset + 8]) | (UInt16(data[offset + 9]) << 8)
-                var compSize = Int(UInt32(data[offset + 18]) | (UInt32(data[offset + 19]) << 8) | (UInt32(data[offset + 20]) << 16) | (UInt32(data[offset + 21]) << 24))
-                var uncompSize = Int(UInt32(data[offset + 22]) | (UInt32(data[offset + 23]) << 8) | (UInt32(data[offset + 24]) << 16) | (UInt32(data[offset + 25]) << 24))
-                let fileNameLen = Int(UInt16(data[offset + 26]) | (UInt16(data[offset + 27]) << 8))
-                let extraLen = Int(UInt16(data[offset + 28]) | (UInt16(data[offset + 29]) << 8))
+                entryCount += 1
+                guard entryCount <= maxArchiveEntryCount else {
+                    throw SwiftMLError.resourceLimitExceeded(
+                        resource: .inputSize,
+                        detail: "NPZ archive entry count exceeds safety limit (\(maxArchiveEntryCount))"
+                    )
+                }
+                let flags = UInt16(data[base + offset + 6]) | (UInt16(data[base + offset + 7]) << 8)
+                let compMethod = UInt16(data[base + offset + 8]) | (UInt16(data[base + offset + 9]) << 8)
+                var compSize = Int(UInt32(data[base + offset + 18]) | (UInt32(data[base + offset + 19]) << 8) | (UInt32(data[base + offset + 20]) << 16) | (UInt32(data[base + offset + 21]) << 24))
+                var uncompSize = Int(UInt32(data[base + offset + 22]) | (UInt32(data[base + offset + 23]) << 8) | (UInt32(data[base + offset + 24]) << 16) | (UInt32(data[base + offset + 25]) << 24))
+                let fileNameLen = Int(UInt16(data[base + offset + 26]) | (UInt16(data[base + offset + 27]) << 8))
+                let extraLen = Int(UInt16(data[base + offset + 28]) | (UInt16(data[base + offset + 29]) << 8))
 
                 offset += 30
                 guard fileNameLen <= byteCount - offset else {
                     throw SwiftMLError.unsupportedFormat("NPZ archive is truncated inside a local file header")
                 }
 
-                let nameBytes = data.subdata(in: offset..<(offset + fileNameLen))
+                let nameBytes = data.subdata(in: (base + offset)..<(base + offset + fileNameLen))
                 let rawName = String(decoding: nameBytes, as: UTF8.self)
                 let cleanName = rawName.replacingOccurrences(of: ".npy", with: "")
                 offset += fileNameLen
+
+                if (flags & 0x0008) != 0 {
+                    throw SwiftMLError.unsupportedFormat(
+                        "NPZ entry '\(rawName)' uses streaming ZIP data descriptors (flag bit 3), which are unsupported"
+                    )
+                }
 
                 guard extraLen <= byteCount - offset else {
                     throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' has truncated extra field")
@@ -68,7 +88,7 @@ public enum NPZReader: Sendable {
 
                 // Parse ZIP64 extra field if sizes are 0xFFFFFFFF
                 if extraLen >= 4 {
-                    let extraData = data.subdata(in: offset..<(offset + extraLen))
+                    let extraData = data.subdata(in: (base + offset)..<(base + offset + extraLen))
                     var extraIdx = 0
                     while extraIdx + 4 <= extraData.count {
                         let tag = UInt16(extraData[extraIdx]) | (UInt16(extraData[extraIdx + 1]) << 8)
@@ -116,17 +136,33 @@ public enum NPZReader: Sendable {
                     throw SwiftMLError.unsupportedFormat("NPZ entry '\(rawName)' is truncated: \(compSize) bytes "
                                                          + "declared, \(byteCount - offset) available")
                 }
-                let entryPayload = data.subdata(in: offset..<(offset + compSize))
+                let entryPayload = data.subdata(in: (base + offset)..<(base + offset + compSize))
                 offset += compSize
 
                 // Decompress payload
                 let npyBytes: Data
                 if compMethod == 0 {
                     // Stored (uncompressed)
+                    let (nextTotal, totalOverflow) = totalDecompressedBytes.addingReportingOverflow(entryPayload.count)
+                    guard !totalOverflow, nextTotal <= maxTotalDecompressedBytes else {
+                        throw SwiftMLError.resourceLimitExceeded(
+                            resource: .inputSize,
+                            detail: "NPZ archive aggregate decompressed size exceeds safety limit (\(maxTotalDecompressedBytes) bytes)"
+                        )
+                    }
+                    totalDecompressedBytes = nextTotal
                     npyBytes = entryPayload
                 } else if compMethod == 8 {
                     // Deflate compressed
+                    let (nextTotal, totalOverflow) = totalDecompressedBytes.addingReportingOverflow(max(0, uncompSize))
+                    guard !totalOverflow, nextTotal <= maxTotalDecompressedBytes else {
+                        throw SwiftMLError.resourceLimitExceeded(
+                            resource: .inputSize,
+                            detail: "NPZ archive aggregate decompressed size exceeds safety limit (\(maxTotalDecompressedBytes) bytes)"
+                        )
+                    }
                     npyBytes = try decompressDeflate(data: entryPayload, expectedSize: uncompSize)
+                    totalDecompressedBytes += npyBytes.count
                 } else {
                     throw SwiftMLError.unsupportedFormat(
                         "NPZ entry '\(rawName)' uses unsupported ZIP compression method \(compMethod); "

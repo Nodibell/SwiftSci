@@ -187,9 +187,14 @@ extension HyperparameterSearch {
             r = nextR.overflow ? maxResource : min(maxResource, nextR.partialValue)
         }
 
-        let initialPoints = try space.samplePoints(count: initialCandidates, seed: seed)
-        let schedule = [MultiFidelityBracketSchedule(bracket: 0, initialPoints: initialPoints, rungResources: resources)]
+        let schedule = [MultiFidelityBracketSchedule(
+            bracket: 0,
+            plannedInitialCount: initialCandidates,
+            sampleSeed: seed,
+            rungResources: resources
+        )]
         return try await executeMultiFidelitySchedule(
+            space: space,
             schedule: schedule,
             reductionFactor: reductionFactor,
             budget: budget,
@@ -230,9 +235,14 @@ extension HyperparameterSearch {
 
         for s in stride(from: sMax, through: 0, by: -1) {
             let etaPowS = pow(Double(reductionFactor), Double(s))
-            let n0 = max(1, Int(ceil((Double(sMax + 1) / Double(s + 1)) * etaPowS)))
+            let rawN0 = ceil((Double(sMax + 1) / Double(s + 1)) * etaPowS)
+            let n0: Int
+            if rawN0.isFinite && rawN0 < Double(Int.max) {
+                n0 = max(1, Int(rawN0))
+            } else {
+                n0 = Int.max
+            }
             let bracketSeed = seed &+ UInt64(s + 1) &* 0x9E37_79B9_7F4A_7C15
-            let initialPoints = try space.samplePoints(count: n0, seed: bracketSeed)
 
             var rungResources: [Int] = []
             rungResources.reserveCapacity(s + 1)
@@ -250,13 +260,15 @@ extension HyperparameterSearch {
             schedule.append(
                 MultiFidelityBracketSchedule(
                     bracket: s,
-                    initialPoints: initialPoints,
+                    plannedInitialCount: n0,
+                    sampleSeed: bracketSeed,
                     rungResources: rungResources
                 )
             )
         }
 
         return try await executeMultiFidelitySchedule(
+            space: space,
             schedule: schedule,
             reductionFactor: reductionFactor,
             budget: budget,
@@ -266,7 +278,8 @@ extension HyperparameterSearch {
 
     private struct MultiFidelityBracketSchedule: Sendable {
         let bracket: Int
-        let initialPoints: [ParameterPoint]
+        let plannedInitialCount: Int
+        let sampleSeed: UInt64
         let rungResources: [Int]
     }
 
@@ -291,6 +304,7 @@ extension HyperparameterSearch {
     }
 
     private static func executeMultiFidelitySchedule(
+        space: ParameterSpace,
         schedule: [MultiFidelityBracketSchedule],
         reductionFactor: Int,
         budget: SearchBudget,
@@ -307,7 +321,23 @@ extension HyperparameterSearch {
         var hitTrialLimit = false
 
         bracketLoop: for bracketSpec in schedule {
-            var activeCandidates = bracketSpec.initialPoints
+            let initialSampleCount: Int
+            if let maxTrials = budget.maxTrials {
+                let remaining = maxTrials - allTrials.count
+                if remaining <= 0 {
+                    hitTrialLimit = true
+                    break bracketLoop
+                }
+                if remaining < bracketSpec.plannedInitialCount {
+                    hitTrialLimit = true
+                    initialSampleCount = remaining
+                } else {
+                    initialSampleCount = bracketSpec.plannedInitialCount
+                }
+            } else {
+                initialSampleCount = bracketSpec.plannedInitialCount
+            }
+            var activeCandidates = try space.samplePoints(count: initialSampleCount, seed: bracketSpec.sampleSeed)
             for (rungIndex, resource) in bracketSpec.rungResources.enumerated() {
                 if Task.isCancelled {
                     sawCancellation = true

@@ -294,12 +294,47 @@ public struct AutoMLEnsemble: Persistable, Sendable {
         guard envelope.taskType == .classification || envelope.taskType == .regression else {
             throw AutoMLError.invalidInput("AutoMLEnsemble archive has unsupported taskType '\(envelope.taskType.rawValue)'.")
         }
+        guard envelope.strategy == .weightedAverage || envelope.strategy == .stacking else {
+            throw AutoMLError.invalidInput("AutoMLEnsemble archive has unsupported strategy '\(envelope.strategy.rawValue)'.")
+        }
+        guard envelope.weights.allSatisfy({ $0.isFinite && $0 >= 0.0 }) else {
+            throw AutoMLError.invalidInput("AutoMLEnsemble archive weights must be finite and non-negative.")
+        }
+        if envelope.taskType == .classification {
+            guard let classes = envelope.classes, !classes.isEmpty, Set(classes).count == classes.count else {
+                throw AutoMLError.invalidInput("Classification AutoMLEnsemble archive must provide non-empty unique classes.")
+            }
+        }
         if envelope.strategy == .stacking && envelope.metaLearnerArchive == nil {
             throw AutoMLError.invalidInput("Stacking AutoMLEnsemble archive is missing metaLearner.")
         }
 
         let members = try envelope.memberArchives.map { try AutoMLFittedModel.decodeSerializedArchiveData($0) }
         let metaLearner = try envelope.metaLearnerArchive.map { try AutoMLFittedModel.decodeSerializedArchiveData($0) }
+
+        if envelope.taskType == .classification {
+            for member in members {
+                guard case .classifier = member else {
+                    throw AutoMLError.invalidInput("Classification AutoMLEnsemble archive contains a non-classifier member.")
+                }
+            }
+            if let metaLearner {
+                guard case .classifier = metaLearner else {
+                    throw AutoMLError.invalidInput("Classification AutoMLEnsemble archive metaLearner must be a classifier.")
+                }
+            }
+        } else {
+            for member in members {
+                guard case .regressor = member else {
+                    throw AutoMLError.invalidInput("Regression AutoMLEnsemble archive contains a non-regressor member.")
+                }
+            }
+            if let metaLearner {
+                guard case .regressor = metaLearner else {
+                    throw AutoMLError.invalidInput("Regression AutoMLEnsemble archive metaLearner must be a regressor.")
+                }
+            }
+        }
 
         return AutoMLEnsemble(
             taskType: envelope.taskType,

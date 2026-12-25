@@ -194,11 +194,36 @@ internal struct GaussianProcessSurrogate: Sendable {
         }
 
         let n = x.count
-        let mean = y.reduce(0.0, +) / Double(n)
-        let variance = y.reduce(0.0) { $0 + ($1 - mean) * ($1 - mean) } / Double(n)
-        let std = sqrt(variance)
-        let scale = std > 1e-12 ? std : 1.0
-        let yNorm = y.map { ($0 - mean) / scale }
+        guard y.allSatisfy(\.isFinite) else {
+            throw ValidationError.invalidParameter("GP surrogate targets must be finite.")
+        }
+        let maxAbs = y.reduce(0.0) { max($0, abs($1)) }
+        let mean: Double
+        let scale: Double
+        let yNorm: [Double]
+        if maxAbs > 0.0 {
+            let yScaled = y.map { $0 / maxAbs }
+            let meanScaled = yScaled.reduce(0.0, +) / Double(n)
+            let varScaled = yScaled.reduce(0.0) { $0 + ($1 - meanScaled) * ($1 - meanScaled) } / Double(n)
+            let stdScaled = sqrt(varScaled)
+            let candidateMean = meanScaled * maxAbs
+            let candidateScale = stdScaled * maxAbs
+            mean = candidateMean.isFinite ? candidateMean : 0.0
+            if stdScaled > 1e-12 && candidateScale.isFinite && candidateScale > 0.0 {
+                scale = candidateScale
+                yNorm = yScaled.map { ($0 - meanScaled) / stdScaled }
+            } else {
+                scale = 1.0
+                yNorm = yScaled.map { ($0 - meanScaled) * maxAbs }
+            }
+        } else {
+            mean = 0.0
+            scale = 1.0
+            yNorm = Array(repeating: 0.0, count: n)
+        }
+        guard yNorm.allSatisfy(\.isFinite) else {
+            throw ValidationError.invalidParameter("GP surrogate target normalization produced non-finite values.")
+        }
 
         var kernelMatrix = Array(repeating: Array(repeating: 0.0, count: n), count: n)
         for i in 0..<n {

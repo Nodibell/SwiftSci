@@ -208,6 +208,16 @@ jobs:
           xcrun llvm-profdata merge -sparse "$COV_PARTS"/*.profdata -o .build/debug/codecov/default.profdata
           ls -lh .build/debug/codecov/default.profdata
 
+      - name: Validate ONNX exports with ONNX Runtime (A-072)
+        run: |
+          set -euo pipefail
+          ONNX_VENV="/tmp/swiftsci-onnx-venv"
+          python3 -m venv "$ONNX_VENV"
+          "$ONNX_VENV/bin/pip" install --quiet --upgrade pip
+          "$ONNX_VENV/bin/pip" install --quiet onnx onnxruntime numpy
+          PATH="$ONNX_VENV/bin:$PATH" STRICT_ONNX_CI=1 \
+            perl -e 'alarm 180; exec @ARGV' swift test --skip-build --disable-default-traits --filter SwiftMLTests.ExporterTests
+
       - name: Export CPU-only coverage
         run: |
           BUILD_DIR=$(swift build --show-bin-path -c debug --disable-default-traits)

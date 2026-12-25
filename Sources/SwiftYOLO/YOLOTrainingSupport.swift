@@ -574,7 +574,12 @@ enum YOLOTrainingCheckpoint {
               let bestFitnessStr = meta["bestFitness"], let bestFitness = Double(bestFitnessStr), bestFitness.isFinite,
               let bestEpochStr = meta["bestEpoch"], let bestEpoch = Int(bestEpochStr), bestEpoch >= 0,
               let rngJSON = meta["rngState"], let rngData = rngJSON.data(using: .utf8),
-              let rngState = try? JSONDecoder().decode(RNGState.self, from: rngData) else {
+              let rngState = try? JSONDecoder().decode(RNGState.self, from: rngData),
+              rngState.accumulate > 0,
+              rngState.lastStep >= -1,
+              rngState.momentum.isFinite,
+              rngState.momentum >= 0,
+              rngState.momentum < 1 else {
             throw VisionError.invalidInput("Corrupt or incomplete YOLO training checkpoint metadata at \(url.path).")
         }
 

@@ -238,7 +238,7 @@ public enum ParquetReader: Sendable {
             return rawSize
         }
         let extended = try reader.readVarint()
-        guard let size = Int(exactly: extended), size <= reader.bytes.count - reader.offset else {
+        guard let size = Int(exactly: extended), size <= reader.remaining else {
             throw SwiftMLError.parseError(line: 0, description: "Invalid or oversized Thrift list size \(extended)")
         }
         return size
@@ -514,7 +514,7 @@ public enum ParquetReader: Sendable {
                 guard let dictOffset = Int(exactly: dictOffsetRaw), dictOffset < fileData.count else {
                     throw SwiftMLError.parseError(line: 0, description: "Dictionary page offset \(dictOffsetRaw) out of bounds")
                 }
-                let dictReader = ThriftCompact.Reader(data: fileData.subdata(in: dictOffset..<fileData.count))
+                let dictReader = ThriftCompact.Reader(data: fileData, offset: dictOffset)
                 let header = try parsePageHeader(reader: dictReader)
                 guard header.compressedPageSize >= 0, header.numValues >= 0 else {
                     throw SwiftMLError.parseError(line: 0, description: "Negative dictionary page size or value count")
@@ -555,7 +555,7 @@ public enum ParquetReader: Sendable {
             var currentOffset = dataOffset
 
             while currentOffset < chunkEnd && allValues.count < numRows && fileData[currentOffset] == 0x15 {
-                let pageReader = ThriftCompact.Reader(data: fileData.subdata(in: currentOffset..<fileData.count))
+                let pageReader = ThriftCompact.Reader(data: fileData, offset: currentOffset)
                 let header = try parsePageHeader(reader: pageReader)
                 guard header.compressedPageSize >= 0, header.numValues >= 0 else {
                     throw SwiftMLError.parseError(line: 0, description: "Negative Parquet data page size or value count")
@@ -604,7 +604,7 @@ public enum ParquetReader: Sendable {
         }
     }
 
-    private static func decodeDataPagePayload(
+    internal static func decodeDataPagePayload(
         payload: Data,
         schema: SchemaElem,
         numValues: Int,
@@ -657,8 +657,11 @@ public enum ParquetReader: Sendable {
             }
 
             // 3. Values
-            if (encoding == 8 || encoding == 7) && !dictionary.isEmpty {
+            if encoding == 8 || encoding == 7 {
                 // RLE_DICTIONARY or PLAIN_DICTIONARY
+                guard !dictionary.isEmpty else {
+                    throw SwiftMLError.parseError(line: 0, description: "Parquet dictionary-encoded page has an empty or missing dictionary")
+                }
                 guard offset < byteCount else { return [] }
                 let bitWidth = Int(ptr[offset])
                 offset += 1
@@ -870,7 +873,7 @@ public enum ParquetReader: Sendable {
         return indices
     }
 
-    private static func decodePlainValues(
+    internal static func decodePlainValues(
         payload: Data,
         schema: SchemaElem,
         count: Int,
@@ -879,7 +882,7 @@ public enum ParquetReader: Sendable {
     ) throws -> [Any?] {
         guard !payload.isEmpty && count > 0 else { return [] }
 
-        return payload.withUnsafeBytes { rawBuf in
+        return try payload.withUnsafeBytes { rawBuf in
             guard let ptr = rawBuf.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
                 return []
             }
@@ -897,7 +900,9 @@ public enum ParquetReader: Sendable {
 
                 switch schema.type {
                 case 1: // INT32
-                    guard 4 <= byteCount - offset else { results.append(nil); continue }
+                    guard 4 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN INT32 payload")
+                    }
                     let val = Int32(ptr[offset]) | (Int32(ptr[offset + 1]) << 8) | (Int32(ptr[offset + 2]) << 16) | (Int32(ptr[offset + 3]) << 24)
                     offset += 4
                     if schema.convertedType == 6 { // DATE (days since 1970-01-01)
@@ -907,7 +912,9 @@ public enum ParquetReader: Sendable {
                     }
 
                 case 2: // INT64
-                    guard offset + 8 <= byteCount else { results.append(nil); continue }
+                    guard 8 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN INT64 payload")
+                    }
                     var raw: UInt64 = 0
                     for b in 0..<8 {
                         raw |= UInt64(ptr[offset + b]) << (b * 8)
@@ -916,13 +923,17 @@ public enum ParquetReader: Sendable {
                     results.append(Int64(bitPattern: raw))
 
                 case 4: // FLOAT
-                    guard offset + 4 <= byteCount else { results.append(nil); continue }
+                    guard 4 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN FLOAT payload")
+                    }
                     let raw = UInt32(ptr[offset]) | (UInt32(ptr[offset + 1]) << 8) | (UInt32(ptr[offset + 2]) << 16) | (UInt32(ptr[offset + 3]) << 24)
                     offset += 4
                     results.append(Float(bitPattern: raw))
 
                 case 5: // DOUBLE
-                    guard offset + 8 <= byteCount else { results.append(nil); continue }
+                    guard 8 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN DOUBLE payload")
+                    }
                     var raw: UInt64 = 0
                     for b in 0..<8 {
                         raw |= UInt64(ptr[offset + b]) << (b * 8)
@@ -932,21 +943,29 @@ public enum ParquetReader: Sendable {
 
                 case 0: // BOOLEAN
                     if legacyBooleanBytes {
-                        guard offset < byteCount else { results.append(nil); continue }
+                        guard offset < byteCount else {
+                            throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN BOOLEAN payload")
+                        }
                         results.append(ptr[offset] != 0)
                         offset += 1
                     } else {
                         let byte = booleanBit / 8
-                        guard byte < byteCount else { results.append(nil); continue }
+                        guard byte < byteCount else {
+                            throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN BOOLEAN bit-packed payload")
+                        }
                         results.append((ptr[byte] & UInt8(1 << (booleanBit % 8))) != 0)
                         booleanBit += 1
                     }
 
                 case 6: // BYTE_ARRAY
-                    guard 4 <= byteCount - offset else { results.append(nil); continue }
+                    guard 4 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN BYTE_ARRAY length")
+                    }
                     let strLenU32 = UInt32(ptr[offset]) | (UInt32(ptr[offset + 1]) << 8) | (UInt32(ptr[offset + 2]) << 16) | (UInt32(ptr[offset + 3]) << 24)
                     offset += 4
-                    guard let strLen = Int(exactly: strLenU32), strLen <= byteCount - offset else { results.append(nil); continue }
+                    guard let strLen = Int(exactly: strLenU32), strLen <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN BYTE_ARRAY payload")
+                    }
                     let strBytes = UnsafeBufferPointer(start: ptr + offset, count: strLen)
                     let str = String(decoding: strBytes, as: UTF8.self)
                     offset += strLen

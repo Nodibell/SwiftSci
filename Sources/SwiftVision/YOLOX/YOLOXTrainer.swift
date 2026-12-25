@@ -644,10 +644,11 @@ public final class YOLOXTrainer: @unchecked Sendable {
             inputs.useL1 = true
             evaluationInterval = c.evaluationInterval > 0 ? 1 : 0
         }
-        let total = iterationsPerEpoch * c.epochs
+        let total = startIteration + (c.epochs - startEpoch) * iterationsPerEpoch
         let queue = DispatchQueue(label: "SwiftSci.YOLOXTrainer.prefetch")
         let pending = YOLOXBatchSlot()
         let group = DispatchGroup()
+        defer { group.wait() }
         func prefetch(_ iteration: Int) {
             guard iteration < total else { return }
             let indices = nextIndices()

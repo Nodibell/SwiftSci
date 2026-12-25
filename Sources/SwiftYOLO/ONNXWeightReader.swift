@@ -20,8 +20,13 @@ public struct ONNXWeightReader {
         (try? parseValidated(data: data)) ?? [:]
     }
 
-    /// Strict throwing parser used by validation tests and internal callers to reject malformed Protobuf payloads.
-    internal static func parseValidated(data: Data) throws -> [String: MLXArray] {
+    /// Parses an ONNX model file Data payload into a dictionary of `[String: MLXArray]` weights,
+    /// throwing `VisionError.invalidInput` if the Protobuf wire format or tensor dimensions are malformed.
+    /// - Parameter data: Raw `.onnx` binary Protobuf data.
+    /// - Returns: Dictionary of mapped tensor arrays keyed by parameter name.
+    /// - Throws: `VisionError.invalidInput` when the payload contains malformed varints, out-of-bounds lengths,
+    ///   unsupported wire types, or overflowing tensor dimensions.
+    public static func parseValidated(data: Data) throws -> [String: MLXArray] {
         var results = [String: MLXArray]()
         var index = 0
         

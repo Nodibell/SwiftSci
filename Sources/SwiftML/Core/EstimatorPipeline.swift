@@ -26,7 +26,18 @@ final class PipelineExecutionState: @unchecked Sendable {
             lock.withLock {
                 state.transformers = newValue
                 state.configurationGeneration &+= 1
-                if state.hasStartedFit { state.needsSuccessfulFit = true }
+                if state.hasStartedFit || state.fitting || state.fittedFeatureNames != nil {
+                    state.needsSuccessfulFit = true
+                }
+            }
+        }
+    }
+
+    func verifyGeneration(_ generation: UInt64) throws {
+        try lock.withLock {
+            guard state.configurationGeneration == generation else {
+                state.needsSuccessfulFit = true
+                throw SwiftMLError.invalidParameter("Pipeline configuration changed during fitting; fit again")
             }
         }
     }
@@ -127,6 +138,7 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
                 throw SwiftMLError.dimensionMismatch(expected: features.count, got: current.count)
             }
         }
+        try executionState.verifyGeneration(configuration.generation)
         try await estimator.fit(features: current, targets: targets)
         try executionState.commitFit(transformers: configuration.transformers, featureNames: nil,
                                      generation: configuration.generation)
@@ -190,6 +202,7 @@ public final class ClassificationPipeline: ClassifierEstimator, @unchecked Senda
             current = try configuration.transformers[i].transform(consuming: consume current)
             try Self.requireRows(current, count: rowCount, mapping: mapping)
         }
+        try executionState.verifyGeneration(configuration.generation)
         try await estimator.fit(features: current, targets: targets)
         try executionState.commitFit(transformers: configuration.transformers, featureNames: featureNames,
                                      generation: configuration.generation)
@@ -321,6 +334,7 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
             try configuration.transformers[i].fit(current)
             current = try configuration.transformers[i].transform(current)
         }
+        try executionState.verifyGeneration(configuration.generation)
         try await estimator.fit(features: current, targets: targets)
         try executionState.commitFit(transformers: configuration.transformers, featureNames: nil,
                                      generation: configuration.generation)
@@ -364,6 +378,7 @@ public final class RegressionPipeline: RegressorEstimator, @unchecked Sendable {
             try configuration.transformers[i].fit(current)
             current = try configuration.transformers[i].transform(consuming: consume current)
         }
+        try executionState.verifyGeneration(configuration.generation)
         try await estimator.fit(features: current, targets: targets)
         try executionState.commitFit(transformers: configuration.transformers, featureNames: featureNames,
                                      generation: configuration.generation)

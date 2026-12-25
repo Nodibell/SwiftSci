@@ -253,6 +253,11 @@ public enum AutoMLFittedModel: Persistable, CoreMLExportable {
     internal static func decodeSerializedArchiveData(_ data: Data) throws -> AutoMLFittedModel {
         let decoder = JSONDecoder()
         if let archive = try? decoder.decode(AutoMLPipelineArchive.self, from: data) {
+            guard archive.autoMLPipelineVersion == 1 else {
+                throw SwiftMLError.unsupportedFormat(
+                    "Unsupported AutoMLPipelineArchive version \(archive.autoMLPipelineVersion); expected 1."
+                )
+            }
             let transformers = try archive.steps.map { try $0.makeTransformer() }
             switch archive.kind {
             case .classification:
@@ -488,6 +493,50 @@ public actor AutoML {
 
         let startTime = Date()
         let deadline = startTime.addingTimeInterval(timeBudgetSeconds)
+        let priorState = (
+            leaderboard: self.leaderboard,
+            failedCandidates: self.failedCandidates,
+            bestModelName: self.bestModelName,
+            bestScore: self.bestScore,
+            bestCandidateSpec: self.bestCandidateSpec,
+            rankedCandidateSpecs: self.rankedCandidateSpecs,
+            fittedBestModel: self.fittedBestModel,
+            searchTerminationReason: self.searchTerminationReason,
+            lastDataProfile: self.lastDataProfile,
+            resolvedTaskType: self.resolvedTaskType
+        )
+        do {
+            return try await performFitInternal(
+                features: features,
+                targets: targets,
+                dataProfile: dataProfile,
+                forcePreprocessingSearch: forcePreprocessingSearch,
+                startTime: startTime,
+                deadline: deadline
+            )
+        } catch {
+            self.leaderboard = priorState.leaderboard
+            self.failedCandidates = priorState.failedCandidates
+            self.bestModelName = priorState.bestModelName
+            self.bestScore = priorState.bestScore
+            self.bestCandidateSpec = priorState.bestCandidateSpec
+            self.rankedCandidateSpecs = priorState.rankedCandidateSpecs
+            self.fittedBestModel = priorState.fittedBestModel
+            self.searchTerminationReason = priorState.searchTerminationReason
+            self.lastDataProfile = priorState.lastDataProfile
+            self.resolvedTaskType = priorState.resolvedTaskType
+            throw error
+        }
+    }
+
+    private func performFitInternal(
+        features: [[Double]],
+        targets: [Double],
+        dataProfile: AutoMLDataProfile?,
+        forcePreprocessingSearch: Bool,
+        startTime: Date,
+        deadline: Date
+    ) async throws -> EvaluationReport {
         leaderboard = []
         failedCandidates = []
         bestModelName = nil

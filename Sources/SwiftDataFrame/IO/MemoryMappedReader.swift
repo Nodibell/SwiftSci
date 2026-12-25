@@ -84,12 +84,14 @@ public final class MemoryMappedReader: @unchecked Sendable {
     /// - Returns: An array of byte ranges suitable for parallel or streaming parsing.
     public func partitionByLines(targetChunkByteSize: Int = 16 * 1024 * 1024) -> [Range<Int>] {
         guard size > 0, let ptr = mappedPointer else { return [] }
+        let chunkSize = max(1, targetChunkByteSize)
         let buffer = UnsafeRawBufferPointer(start: ptr, count: size)
         var ranges: [Range<Int>] = []
         var currentStart = 0
 
         while currentStart < size {
-            var targetEnd = min(currentStart + targetChunkByteSize, size)
+            let (rawEnd, overflow) = currentStart.addingReportingOverflow(chunkSize)
+            var targetEnd = overflow ? size : min(rawEnd, size)
             if targetEnd < size {
                 // Find next newline character '\n' (0x0A) to ensure boundary falls on a complete line
                 while targetEnd < size && buffer[targetEnd] != 0x0A {
@@ -111,9 +113,11 @@ public final class MemoryMappedReader: @unchecked Sendable {
     /// - Parameter range: The byte range to copy.
     /// - Returns: `Data` containing the requested bytes.
     public func data(in range: Range<Int>) -> Data {
-        guard let ptr = mappedPointer else { return Data() }
-        let clamped = max(0, range.lowerBound)..<min(size, range.upperBound)
-        guard clamped.count > 0 else { return Data() }
-        return Data(bytes: ptr.advanced(by: clamped.lowerBound), count: clamped.count)
+        guard let ptr = mappedPointer, size > 0 else { return Data() }
+        let lo = min(size, max(0, range.lowerBound))
+        let hi = max(lo, min(size, range.upperBound))
+        let count = hi - lo
+        guard count > 0 else { return Data() }
+        return Data(bytes: ptr.advanced(by: lo), count: count)
     }
 }

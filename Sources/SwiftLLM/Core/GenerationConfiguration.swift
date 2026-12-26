@@ -59,11 +59,7 @@ public struct GenerationConfiguration: Sendable, Equatable {
     /// - Throws: ``LLMModelLoadingError/invalidConfig(_:)`` when the payload is not a JSON object.
     public init(huggingFaceGenerationConfigJSON data: Data) throws {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            #if os(macOS)
             throw LLMModelLoadingError.invalidConfig("generation_config.json is not a JSON object")
-            #else
-            throw CocoaError(.coderReadCorrupt)
-            #endif
         }
 
         func number(_ key: String) -> Double? {
@@ -111,12 +107,14 @@ public struct GenerationConfiguration: Sendable, Equatable {
     /// - Throws: An error if the file exists but cannot be read or parsed.
     /// - Returns: The parsed `GenerationConfiguration`, or `nil` when `generation_config.json` is absent.
     public static func loadIfPresent(in directory: URL) throws -> GenerationConfiguration? {
-        let url = directory.appendingPathComponent("generation_config.json")
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            return nil
+        try SecurityScopedFileAccess.withAccess(to: directory) {
+            let url = directory.appendingPathComponent("generation_config.json")
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                return nil
+            }
+            let data = try SecurityScopedFileAccess.readData(from: url)
+            return try GenerationConfiguration(huggingFaceGenerationConfigJSON: data)
         }
-        let data = try Data(contentsOf: url)
-        return try GenerationConfiguration(huggingFaceGenerationConfigJSON: data)
     }
 
     /// Builds an ``LLMOptions`` value applying this configuration's non-nil overrides on top of standard defaults.

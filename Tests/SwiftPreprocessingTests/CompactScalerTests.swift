@@ -38,15 +38,18 @@ struct CompactScalerTests {
         let names = frame.columnNames, batch = try frame.prepareNumericBatch(frame.columnNames)
         var reference = StandardScaler(), direct = StandardScaler()
         var minReference = MinMaxScaler(), minDirect = MinMaxScaler()
-        let expected = try reference.fitTransform(frame.toFeatureMatrix(names))
-        let actual = try direct.fitTransform(batch)
+        #expect(throws: SwiftMLError.self) {
+            _ = try reference.fitTransform(frame.toFeatureMatrix(names))
+        }
+        #expect(throws: SwiftMLError.self) {
+            _ = try direct.fitTransform(batch)
+        }
         let minExpected = try minReference.fitTransform(frame.toFeatureMatrix(names))
         let minActual = try minDirect.fitTransform(batch)
         for c in 0..<3 {
-            #expect(actual.nullCount(inColumn: c) == 0 && minActual.nullCount(inColumn: c) == 0)
+            #expect(minActual.nullCount(inColumn: c) == 0)
             for r in 0..<4 {
-                let a = actual[r,c]!, b = minActual[r,c]!
-                #expect(a.bitPattern == expected[r][c].bitPattern || (a.isNaN && expected[r][c].isNaN))
+                let b = minActual[r,c]!
                 #expect(b.bitPattern == minExpected[r][c].bitPattern || (b.isNaN && minExpected[r][c].isNaN))
             }
         }

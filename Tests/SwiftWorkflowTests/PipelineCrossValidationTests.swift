@@ -179,6 +179,11 @@ struct PipelineCrossValidationTests {
         await #expect(throws: SwiftMLError.self) {
             _ = try await PipelineCrossValidation.evaluate(classifiers: [tree], data: fractional, folds: 2)
         }
+        let overflowing = try PreparedSupervisedBatch(
+            try PreparedNumericBatch(columnNames: ["x", "y"], columns: [[1, 2, 3, 4], [0, 1e100, 1, 1]]), targetColumn: "y")
+        await #expect(throws: SwiftMLError.self) {
+            _ = try await PipelineCrossValidation.evaluate(classifiers: [tree], data: overflowing, folds: 2)
+        }
     }
 
     @Test("CandidateReport computes mean and sample standard deviation")

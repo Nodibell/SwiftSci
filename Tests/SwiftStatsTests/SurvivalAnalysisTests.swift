@@ -31,7 +31,7 @@ final class SurvivalAnalysisTests: XCTestCase {
         let durations = [10.0, 20.0, 5.0, 30.0]
         let events = [1, 1, 1, 1]
         
-        let cox = CoxProportionalHazards()
+        var cox = CoxProportionalHazards()
         XCTAssertFalse(cox.isFitted)
         
         cox.fit(features: features, durations: durations, events: events, maxIterations: 20, lr: 0.05)
@@ -40,5 +40,23 @@ final class SurvivalAnalysisTests: XCTestCase {
         
         let hazard = cox.predictPartialHazard(features: [1.0, 0.5])
         XCTAssertGreaterThan(hazard, 0.0)
+    }
+
+    func testCoxProportionalHazardsValueSemantics() {
+        var original = CoxProportionalHazards()
+        original.fit(features: [[0.1], [1.8]], durations: [10.0, 1.0], events: [1, 1], maxIterations: 20, lr: 0.05)
+        let originalCoeffs = original.coefficients
+
+        var copy = original
+        copy.fit(features: [[1.8], [0.1]], durations: [10.0, 1.0], events: [1, 1], maxIterations: 20, lr: 0.05)
+
+        XCTAssertEqual(original.coefficients, originalCoeffs)
+        XCTAssertNotEqual(copy.coefficients, originalCoeffs)
+
+        let unfitted = CoxProportionalHazards()
+        var fittedCopy = unfitted
+        fittedCopy.fit(features: [[0.1], [1.8]], durations: [10.0, 1.0], events: [1, 1], maxIterations: 20, lr: 0.05)
+        XCTAssertFalse(unfitted.isFitted)
+        XCTAssertTrue(fittedCopy.isFitted)
     }
 }

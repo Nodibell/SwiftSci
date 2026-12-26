@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Foundation
 import SwiftCluster
 import SwiftExplain
@@ -112,3 +114,4 @@ func canonicalCosineFixtureValues(
     $0.1 == $1.1 ? $0.0 < $1.0 : $0.1 > $1.1
   }.flatMap { [Double($0.0), $0.1] }
 }
+#endif // canImport(MLX)

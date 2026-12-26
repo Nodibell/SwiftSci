@@ -63,22 +63,16 @@ struct TiledScalerCompatibilityTests {
         try source.updateColumn(at: 0, rows: [0, 2047, 2048, 4095, 6000], values: [nil, .nan, .infinity, -.infinity, 1e90])
         let selection = Array((0..<6001).reversed()) + [0, 2048, 2048]
         let snapshot = try source.selectingRows(selection)
-        let rows = snapshot.rowValues()
         var scaler = StandardScaler()
         try scaler.fit([[1, 2, 0], [3, 2, 0], [5, 2, 0]])
-        let expected = try scaler.transform(rows)
-        let actual = try scaler.transform(snapshot)
-        let consumed = try scaler.transform(consuming: snapshot)
-        try source.updateColumn(at: 0, rows: [1], values: [999])
-        for actual in [actual, consumed] {
-            #expect(actual.originalRowIndices == selection)
-            for c in 0..<3 {
-                #expect(actual.nullCount(inColumn: c) == 0)
-                #expect((0..<actual.rowCount).allSatisfy { r in
-                    let value = actual[r,c]!, reference = expected[r][c]
-                    return value.bitPattern == reference.bitPattern || (value.isNaN && reference.isNaN)
-                })
-            }
+        #expect(throws: SwiftMLError.self) {
+            _ = try scaler.transform(snapshot.rowValues())
+        }
+        #expect(throws: SwiftMLError.self) {
+            _ = try scaler.transform(snapshot)
+        }
+        #expect(throws: SwiftMLError.self) {
+            _ = try scaler.transform(consuming: snapshot)
         }
         #expect(snapshot[5999,0] == 1)
         #expect(snapshot[6000,0] == nil && snapshot.nullCount(inColumn: 0) == 2)

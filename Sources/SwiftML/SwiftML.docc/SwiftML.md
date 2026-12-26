@@ -1,5 +1,12 @@
 # ``SwiftML``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Supervised Machine Learning Estimators & Neural Networks.
 
 ## Overview
@@ -44,6 +51,7 @@ try await rf.writeCoreML(to: exportURL, featureNames: ["f1", "f2"], outputName: 
 - <doc:SupervisedRegressors>
 - <doc:PreparedRegression>
 - <doc:PreparedClassification>
+- <doc:DeployingWithCoreML>
 - <doc:CoreMLInference>
 - <doc:BoundedInference>
 - <doc:EnsembleLearning>

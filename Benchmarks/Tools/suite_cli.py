@@ -31,6 +31,7 @@ TRIAL_SCRIPTS = {
     "fused-coreml": "Benchmarks/FusedPreprocessingTrial/run_coreml.py",
     "mixed": "Benchmarks/MixedWorkloads/run.py",
     "persistent": "Benchmarks/PersistentModelTrial/run.py",
+    "wave3": "Benchmarks/Wave3/run.py",
 }
 
 PRETRAINED_TOOLS = {

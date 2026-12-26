@@ -59,6 +59,9 @@ public enum AgentStreamEvent: Sendable, Equatable {
     /// Trajectory terminated with a final answer and complete audit trail.
     case completed(finalAnswer: String, trajectory: [AgentStep])
 
+    /// Non-fatal diagnostic warning emitted during execution (for example when memory read/write fails).
+    case warning(String)
+
     /// An unrecoverable error occurred during reasoning or tool execution.
     case error(AgentError)
 }

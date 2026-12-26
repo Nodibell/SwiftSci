@@ -61,7 +61,7 @@ Prepared column inputs pack directly into the centered solver buffer. They do no
 | `.cpu`, solver `.full` | Double centering and LAPACK divide-and-conquer SVD. |
 | `.cpu`, solver `.randomized` | The existing deterministic randomized SVD, with its unchanged sketch and power-iteration defaults. PCA omits unused left-vector back-projection. |
 | `.cpu`, solver `.auto` | Randomized when `k < 0.8 * min(rows, columns)`, otherwise full. |
-| `.gpu` | Float conversion, MLX centering, and the existing SVD on the CPU stream. Exported state is widened to Double. This is not an FP64 GPU SVD. |
+| `.gpu` | Float conversion, MLX centering, the p × p covariance matrix on the GPU, and a Double eigen-decomposition with LAPACK. Exported state is widened to Double. This is not an FP64 GPU fit. |
 | Device `.auto` or `.ane` | Existing hardware-routing rules apply. `resolvedDevice` reports the last successful fit. |
 
 Projection uses the same ascending-feature Double accumulation for training and held-out observations. Explained variances use `max(1, samples - 1)` normalization. Ratios use total input variance, including omitted components. Randomized fitting is approximate.

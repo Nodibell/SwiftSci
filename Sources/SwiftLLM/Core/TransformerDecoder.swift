@@ -1,318 +1,21 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
 import SwiftNLP
 
-// MARK: - LLM Configuration
-
-/// Configuration for the TransformerDecoder model architecture.
-///
-/// Use predefined presets or supply custom values for research purposes.
-///
-/// ```swift
-/// // Llama-3.2-1B compatible config:
-/// let config = LLMConfig(
-///     vocabSize: 128256,
-///     numLayers: 16,
-///     hiddenDim: 2048,
-///     numHeads: 32,
-///     numKVHeads: 8,
-///     intermediateSize: 8192,
-///     maxSeqLen: 8192
-/// )
-/// ```
-/// Scheme defining how positional information is encoded into tokens.
-public enum PositionalEncodingScheme: Sendable, Equatable {
-    /// Rotary Positional Embedding (RoPE) applied to Q and K with configurable base frequency.
-    case rope(base: Float = 10_000.0)
-    /// Llama 3.1/3.2 rotary encoding with explicit checkpoint scaling parameters.
-    case llama3RoPE(base: Float = 500_000.0, scaling: Llama3RoPEScaling)
-    /// Classical learned additive positional embeddings.
-    case learned
-}
-
-/// Affine group quantization parameters of an MLX-format checkpoint.
-///
-/// These match the `quantization` block of an MLX `config.json`
-/// (`{"group_size": 64, "bits": 4}`). Quantized tensors are stored as bit-packed
-/// `uint32` weights plus per-group `scales` and `biases`.
-public struct AffineQuantizationConfig: Sendable, Equatable {
-    struct ModuleOverride: Sendable, Equatable {
-        var groupSize: Int
-        var bits: Int
-    }
-
-    /// Number of consecutive input features sharing one scale and bias.
-    public var groupSize: Int
-    /// Bits per stored weight (for example 2, 3, 4, 6 or 8).
-    public var bits: Int
-    var moduleOverrides: [String: ModuleOverride] = [:]
-    var allowPerModuleInference: Bool = false
-
-    /// Creates quantization parameters.
-    public init(groupSize: Int = 64, bits: Int = 4) {
-        self.groupSize = groupSize
-        self.bits = bits
-    }
-
-    public static func == (lhs: AffineQuantizationConfig, rhs: AffineQuantizationConfig) -> Bool {
-        lhs.groupSize == rhs.groupSize && lhs.bits == rhs.bits && lhs.moduleOverrides == rhs.moduleOverrides
-    }
-
-    /// Reads `quantization` (or `quantization_config`) from a checkpoint `config.json`.
-    /// - Parameter data: Raw `config.json` bytes.
-    /// - Returns: The parameters, or `nil` when the checkpoint is not quantized.
-    public init?(configJSON data: Data) {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let block = (root["quantization"] ?? root["quantization_config"]) as? [String: Any],
-              let group = block["group_size"] as? Int, let bits = block["bits"] as? Int,
-              group > 0, bits > 0 else { return nil }
-        self.init(groupSize: group, bits: bits)
-        self.allowPerModuleInference = true
-        var overrides: [String: ModuleOverride] = [:]
-        for (rawKey, rawValue) in block {
-            guard let sub = rawValue as? [String: Any],
-                  let subGroup = sub["group_size"] as? Int,
-                  let subBits = sub["bits"] as? Int,
-                  subGroup > 0, subBits > 0,
-                  let normalized = CheckpointKeyNormalizer.normalizeKey(rawKey) else { continue }
-            let key = normalized.hasPrefix("layers.") ? "model." + normalized : normalized
-            overrides[key] = ModuleOverride(groupSize: subGroup, bits: subBits)
-        }
-        self.moduleOverrides = overrides
-    }
-}
-
-/// Checkpoint architectures implemented by the native SwiftSci decoder.
-public enum DecoderArchitecture: String, Sendable {
-    /// Llama 2/3 style decoder (the legacy default).
-    case llama
-    /// Dense Mistral decoder; Mixtral and Mistral multimodal models are separate architectures.
-    case mistral
-    /// Gemma 2 text decoder, including alternating local attention and logit softcaps.
-    case gemma2
-    /// Gemma 3 text decoder, including QK-normalization, dual RoPE frequencies, and linear long-context scaling.
-    case gemma3
-    /// Gemma 4 text decoder, including proportional RoPE, KV-sharing, per-layer inputs, and sparse MoE experts.
-    case gemma4
-
-    /// Returns the default `ChatTemplate` for this decoder architecture.
-    /// - Parameter date: Date text supplied to date-aware templates such as Llama 3.2 Instruct (default `"26 Nov 2026"`).
-    /// - Returns: The matching `ChatTemplate` for this architecture.
-    public func defaultChatTemplate(date: String = "26 Nov 2026") -> ChatTemplate {
-        switch self {
-        case .llama:
-            return .llama32Instruct(date: date)
-        case .mistral:
-            return .mistral
-        case .gemma2, .gemma3:
-            return .gemma
-        case .gemma4:
-            return .gemma4
-        }
-    }
-}
-
-/// Architectural hyperparameter configuration for a decoder-only Transformer language model.
-public struct LLMConfig: Sendable {
-    /// Architecture inferred from a Hugging Face config. Existing initializers default to Llama.
-    public internal(set) var architecture: DecoderArchitecture = .llama
-    var checkpointHeadDim: Int?
-    var slidingWindow: Int?
-    var slidingWindowPattern: Int = 6
-    var attentionSoftcap: Float?
-    var finalSoftcap: Float?
-    var queryScale: Float?
-    var linearRoPEScale: Float?
-    var gemma3LocalRopeTheta: Float = 10_000
-    var gemma3GlobalRopeTheta: Float = 1_000_000
-    var gemma3GlobalRopeScale: Float = 1.0
-    var gemma4: Gemma4Config?
-    var headDim: Int { checkpointHeadDim ?? hiddenDim / numHeads }
-
-    /// Token vocabulary size.
-    public var vocabSize: Int
-    /// Number of stacked transformer decoder layers.
-    public var numLayers: Int
-    /// Hidden (embedding) dimensionality.
-    public var hiddenDim: Int
-    /// Number of query attention heads.
-    public var numHeads: Int
-    /// Number of key/value heads. `nil` follows `numHeads`, preserving multi-head attention.
-    /// A supplied count must be positive and divide `numHeads` exactly.
-    public var numKVHeads: Int?
-    /// Feed-forward network intermediate dimension (SwiGLU gate/up projection size).
-    public var intermediateSize: Int
-    /// Configured sequence capacity. Generation counts prompt and output tokens together.
-    /// Generation rejects nonpositive limits with `GenerationError.invalidContextLimit`.
-    public var maxSeqLen: Int
-    /// RMSNorm epsilon for numerical stability (default `1e-5`).
-    public var rmsNormEps: Float
-    /// Positional encoding scheme (default `.rope(base: 10_000.0)`).
-    public var positionalEncoding: PositionalEncodingScheme
-    /// Use the token embedding matrix for output logits instead of a separate head.
-    public var tieWordEmbeddings: Bool
-    /// Token IDs that end generation without being emitted.
-    /// When nonempty, decoded text never acts as a stop signal. An empty set retains
-    /// legacy stopping on empty decoded text or the literal `<unk>`.
-    public var eosTokenIDs: Set<Int>
-
-    /// Creates an LLM configuration.
-    /// - Parameters:
-    ///   - vocabSize: Vocabulary size.
-    ///   - numLayers: Number of decoder layers (e.g. 16 for 1B, 32 for 7B).
-    ///   - hiddenDim: Model hidden dimension (e.g. 2048 for 1B, 4096 for 7B).
-    ///   - numHeads: Number of query attention heads.
-    ///   - numKVHeads: Key/value head count. `nil` uses the current query-head count.
-    ///   - intermediateSize: SwiGLU FFN inner projection size (typically `hiddenDim * 4`).
-    ///   - maxSeqLen: Maximum token sequence length (default `2048`).
-    ///   - rmsNormEps: RMSNorm epsilon (default `1e-5`).
-    ///   - positionalEncoding: Positional encoding scheme (default `.rope(base: 10_000.0)`).
-    ///   - tieWordEmbeddings: Share input and output weights. Defaults to `false`.
-    ///   - eosTokenIDs: Checkpoint stop-token IDs. Defaults to an empty set.
-    public init(
-        vocabSize: Int,
-        numLayers: Int,
-        hiddenDim: Int,
-        numHeads: Int,
-        numKVHeads: Int? = nil,
-        intermediateSize: Int? = nil,
-        maxSeqLen: Int = 2048,
-        rmsNormEps: Float = 1e-5,
-        positionalEncoding: PositionalEncodingScheme = .rope(base: 10_000.0),
-        tieWordEmbeddings: Bool = false,
-        eosTokenIDs: Set<Int> = []
-    ) {
-        self.vocabSize          = vocabSize
-        self.numLayers          = numLayers
-        self.hiddenDim          = hiddenDim
-        self.numHeads           = numHeads
-        self.numKVHeads         = numKVHeads
-        self.intermediateSize   = intermediateSize ?? (hiddenDim * 4)
-        self.maxSeqLen          = maxSeqLen
-        self.rmsNormEps         = rmsNormEps
-        self.positionalEncoding = positionalEncoding
-        self.tieWordEmbeddings = tieWordEmbeddings
-        self.eosTokenIDs = eosTokenIDs
-        _ = validatedKVHeadCount()
-    }
-
-    init(
-        vocabSize: Int,
-        numLayers: Int,
-        hiddenDim: Int,
-        numHeads: Int,
-        numKVHeads: Int?,
-        intermediateSize: Int,
-        maxSeqLen: Int,
-        rmsNormEps: Float,
-        positionalEncoding: PositionalEncodingScheme,
-        tieWordEmbeddings: Bool,
-        eosTokenIDs: Set<Int>,
-        checkpointHeadDim: Int?
-    ) {
-        self.vocabSize          = vocabSize
-        self.numLayers          = numLayers
-        self.hiddenDim          = hiddenDim
-        self.numHeads           = numHeads
-        self.numKVHeads         = numKVHeads
-        self.intermediateSize   = intermediateSize
-        self.maxSeqLen          = maxSeqLen
-        self.rmsNormEps         = rmsNormEps
-        self.positionalEncoding = positionalEncoding
-        self.tieWordEmbeddings  = tieWordEmbeddings
-        self.eosTokenIDs        = eosTokenIDs
-        self.checkpointHeadDim  = checkpointHeadDim
-        _ = validatedKVHeadCount()
-    }
-
-    func validatedKVHeadCount() -> Int {
-        precondition(numHeads > 0 && hiddenDim > 0 && (checkpointHeadDim != nil || hiddenDim % numHeads == 0),
-                     "hiddenDim must be positive and divisible by a positive numHeads")
-        let count = numKVHeads ?? numHeads
-        precondition(count > 0 && numHeads % count == 0,
-                     "numKVHeads must be positive and divide numHeads")
-        return count
-    }
-
-    func isSlidingLayer(at layerIndex: Int) -> Bool {
-        switch architecture {
-        case .llama:
-            return false
-        case .mistral:
-            return slidingWindow != nil
-        case .gemma2:
-            return layerIndex % 2 == 0
-        case .gemma3:
-            guard slidingWindowPattern > 1 else { return false }
-            return (layerIndex + 1) % slidingWindowPattern != 0
-        case .gemma4:
-            guard let types = gemma4?.layerTypes, types.indices.contains(layerIndex) else { return false }
-            return types[layerIndex] == "sliding_attention"
-        }
-    }
-
-    func headDim(forLayer layerIndex: Int) -> Int {
-        if architecture == .gemma4, !isSlidingLayer(at: layerIndex), let global = gemma4?.globalHeadDim {
-            return global
-        }
-        return headDim
-    }
-
-    func kvHeadCount(forLayer layerIndex: Int) -> Int {
-        if architecture == .gemma4,
-           !isSlidingLayer(at: layerIndex),
-           gemma4?.attentionKEqV == true,
-           let globalKV = gemma4?.numGlobalKVHeads {
-            return globalKV
-        }
-        return validatedKVHeadCount()
-    }
-
-    func hasKV(forLayer layerIndex: Int) -> Bool {
-        guard architecture == .gemma4, let g4 = gemma4, g4.numKVSharedLayers > 0 else { return true }
-        return layerIndex < numLayers - g4.numKVSharedLayers
-    }
-
-    func usesKEqV(forLayer layerIndex: Int) -> Bool {
-        architecture == .gemma4 && !isSlidingLayer(at: layerIndex) && (gemma4?.attentionKEqV == true)
-    }
-
-    func intermediateSize(forLayer layerIndex: Int) -> Int {
-        guard architecture == .gemma4, let g4 = gemma4 else { return intermediateSize }
-        let firstShared = numLayers - g4.numKVSharedLayers
-        let isDoubleWide = g4.useDoubleWideMLP && layerIndex >= firstShared && firstShared > 0
-        return intermediateSize * (isDoubleWide ? 2 : 1)
-    }
-
-    func previousKVLayerIndices() -> [Int] {
-        var result = Array(0..<numLayers)
-        guard architecture == .gemma4, let g4 = gemma4, g4.numKVSharedLayers > 0 else { return result }
-        let firstShared = max(0, numLayers - g4.numKVSharedLayers)
-        var lastByType: [String: Int] = [:]
-        for i in 0..<firstShared {
-            lastByType[g4.layerTypes[i]] = i
-        }
-        for j in firstShared..<numLayers {
-            if let source = lastByType[g4.layerTypes[j]] {
-                result[j] = source
-            }
-        }
-        return result
-    }
-
+extension LLMConfig {
     func ropeForLayer(at layerIndex: Int) -> RoPEEmbedding? {
         let dims = headDim(forLayer: layerIndex)
         switch architecture {
         case .gemma3:
             if isSlidingLayer(at: layerIndex) {
-                return RoPEEmbedding(dimensions: dims, base: gemma3LocalRopeTheta)
+                return RoPEEmbedding(validatedDimensions: dims, base: gemma3LocalRopeTheta)
             } else {
-                return RoPEEmbedding(dimensions: dims, base: gemma3GlobalRopeTheta, scale: gemma3GlobalRopeScale)
+                return RoPEEmbedding(validatedDimensions: dims, base: gemma3GlobalRopeTheta, scale: gemma3GlobalRopeScale)
             }
         case .gemma4:
-            guard let g4 = gemma4 else { return RoPEEmbedding(dimensions: dims, base: 10_000) }
+            guard let g4 = gemma4 else { return RoPEEmbedding(validatedDimensions: dims, base: 10_000) }
             let params = isSlidingLayer(at: layerIndex) ? g4.slidingRoPE : g4.fullRoPE
             if params.ropeType == "proportional" {
                 let rawRotated = Int((Float(dims) * params.partialRotaryFactor).rounded())
@@ -324,48 +27,18 @@ public struct LLMConfig: Sendable {
                     scale: params.scale
                 )
             }
-            return RoPEEmbedding(dimensions: dims, base: params.ropeTheta, scale: params.scale)
+            return RoPEEmbedding(validatedDimensions: dims, base: params.ropeTheta, scale: params.scale)
         case .llama, .mistral, .gemma2:
             switch positionalEncoding {
             case .rope(let base):
-                return RoPEEmbedding(dimensions: dims, base: base, scale: linearRoPEScale ?? 1.0)
+                return RoPEEmbedding(validatedDimensions: dims, base: base, scale: linearRoPEScale ?? 1.0)
             case .llama3RoPE(let base, let scaling):
-                return RoPEEmbedding(dimensions: dims, base: base, scaling: scaling)
+                return RoPEEmbedding(validatedDimensions: dims, base: base, scaling: scaling)
             case .learned:
                 return nil
             }
         }
     }
-
-    // MARK: - Presets
-
-    /// Minimal debug configuration (fast, not useful for inference).
-    public static var debug: LLMConfig {
-        LLMConfig(vocabSize: 1024, numLayers: 2, hiddenDim: 128, numHeads: 4, maxSeqLen: 256, positionalEncoding: .rope(base: 10_000.0))
-    }
-
-    /// Llama 3.2-1B configuration with an 8,192-token default context capacity.
-    /// The checkpoint declares 131,072 positions. The smaller default limits
-    /// context resource demands and is distinct from its factor-32 RoPE scaling.
-    /// Set `maxSeqLen` before model construction to opt into a larger capacity.
-    /// Validate memory use, latency, and model quality for the intended workload.
-    public static var llama1B: LLMConfig {
-        LLMConfig(vocabSize: 128_256, numLayers: 16, hiddenDim: 2048, numHeads: 32, numKVHeads: 8,
-                  intermediateSize: 8192, maxSeqLen: 8192,
-                  positionalEncoding: .llama3RoPE(scaling: Llama3RoPEScaling(factor: 32)),
-                  tieWordEmbeddings: true, eosTokenIDs: [128001, 128008, 128009])
-    }
-
-    /// Approximate Llama 3-8B compatible configuration.
-    public static var llama8B: LLMConfig {
-        LLMConfig(vocabSize: 128_256, numLayers: 32, hiddenDim: 4096, numHeads: 32, numKVHeads: 8,
-                  intermediateSize: 14336, maxSeqLen: 8192, positionalEncoding: .rope(base: 500_000.0))
-    }
-
-    /// Alias for Llama 3-8B compatible configuration.
-    public static var llama3_8B: LLMConfig { llama8B }
-    /// Alias for Llama 3.2-1B compatible configuration.
-    public static var llama3_1B: LLMConfig { llama1B }
 }
 
 // MARK: - SwiGLU Feed-Forward Network
@@ -711,7 +384,7 @@ public final class TransformerBlock: Module, UnaryLayer {
 /// ## Loading weights
 /// ```swift
 /// let config = LLMConfig.llama1B
-/// let decoder = TransformerDecoder(config: config, tokenizer: myTokenizer)
+/// let decoder = try TransformerDecoder(config: config, tokenizer: myTokenizer)
 /// let loader  = YOLOWeightLoader(weights: SafeTensorsParser.parse(url: modelURL))
 /// try decoder.loadWeights(loader)
 /// ```
@@ -726,6 +399,7 @@ public final class TransformerBlock: Module, UnaryLayer {
 /// MLX compiles and caches the forward graph per sequence-length bucket
 /// (16 / 32 / 64 / 128 / 256 / 512 / 1024 / 2048) to amortize Metal
 /// graph-build cost — analogous to `torch.compile`.
+// SAFETY: Inherits non-Sendable MLXNN.Module; acyclic lock hierarchy (outer moduleLock -> leaf cacheLock / configLock) serializes weight loading, forward/prefill, compile cache, and generationConfiguration.
 public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unchecked Sendable {
 
     // MARK: Sub-modules
@@ -741,17 +415,26 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     @ModuleInfo var perLayerModelProjection: Linear?
     @ModuleInfo var perLayerProjectionNorm: RMSNorm?
 
+    // MARK: Synchronization (outer moduleLock -> leaf cacheLock / configLock)
+
+    private let moduleLock = NSLock()
+    private let cacheLock = NSLock()
+    private let configLock = NSLock()
+
     // MARK: Configuration
 
     /// Full LLM configuration used to build this model.
     public let config: LLMConfig
     /// Tokenizer used to encode/decode text.
     public let tokenizer: any Tokenizer
+    private var _generationConfiguration: GenerationConfiguration?
     /// Generation configuration loaded from `generation_config.json`, when present.
-    public private(set) var generationConfiguration: GenerationConfiguration?
+    public var generationConfiguration: GenerationConfiguration? {
+        configLock.withLock { _generationConfiguration }
+    }
 
     func setGenerationConfiguration(_ configuration: GenerationConfiguration?) {
-        self.generationConfiguration = configuration
+        configLock.withLock { _generationConfiguration = configuration }
     }
 
     // MARK: Compile cache
@@ -764,8 +447,12 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     private var quantizedModulePaths: Set<String> = []
     private var activeQuantization: AffineQuantizationConfig?
 
-    var hasPendingQuantizedTensors: Bool { !pendingQuantizedTensors.isEmpty }
-    var pendingQuantizedKeys: [String] { pendingQuantizedTensors.keys.sorted() }
+    var hasPendingQuantizedTensors: Bool {
+        moduleLock.withLock { !pendingQuantizedTensors.isEmpty }
+    }
+    var pendingQuantizedKeys: [String] {
+        moduleLock.withLock { pendingQuantizedTensors.keys.sorted() }
+    }
 
     // MARK: - Init
 
@@ -774,8 +461,9 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     /// - Parameters:
     ///   - config: Model architecture configuration.
     ///   - tokenizer: Tokenizer for text ↔ token-ID conversion.
-    public init(config: LLMConfig, tokenizer: any Tokenizer) {
-        _ = config.validatedKVHeadCount()
+    /// - Throws: `SwiftMLError.invalidParameter` when ``LLMConfig/validate()`` rejects `config`.
+    public init(config: LLMConfig, tokenizer: any Tokenizer) throws {
+        try config.validate()
         self.config    = config
         self.tokenizer = tokenizer
 
@@ -800,14 +488,15 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         super.init()
     }
 
-    /// Convenience initializer for backwards compatibility.
+    /// Creates a small two-layer decoder for experiments and tests.
+    /// - Throws: `SwiftMLError.invalidParameter` when `dimensions` is not divisible by `numHeads`.
     public convenience init(
         vocabSize: Int,
         tokenizer: any Tokenizer,
         dimensions: Int = 128,
         numHeads: Int = 4,
         maxSeqLen: Int = 256
-    ) {
+    ) throws {
         let config = LLMConfig(
             vocabSize: vocabSize,
             numLayers: 2,
@@ -815,7 +504,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
             numHeads: numHeads,
             maxSeqLen: maxSeqLen
         )
-        self.init(config: config, tokenizer: tokenizer)
+        try self.init(config: config, tokenizer: tokenizer)
     }
 
     // MARK: - Forward pass
@@ -832,10 +521,12 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         caches: [KVCache]? = nil,
         offset: Int = 0
     ) -> MLXArray {
-        project(hiddenStates(x, caches: caches, offset: offset))
+        moduleLock.withLock {
+            unlockedProject(unlockedHiddenStates(x, caches: caches, offset: offset))
+        }
     }
 
-    private func hiddenStates(_ x: MLXArray, caches: [KVCache]?, offset: Int) -> MLXArray {
+    private func unlockedHiddenStates(_ x: MLXArray, caches: [KVCache]?, offset: Int) -> MLXArray {
         var input = x
         if input.ndim == 1 {
             input = input.expandedDimensions(axis: 0)
@@ -899,7 +590,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         return h
     }
 
-    private func project(_ hidden: MLXArray) -> MLXArray {
+    private func unlockedProject(_ hidden: MLXArray) -> MLXArray {
         let h = finalNorm(hidden)
         let logits = lmHead.map { $0(h) } ?? embedding.asLinear(h)
         if let cap = config.finalSoftcap { return tanh(logits / cap) * cap }
@@ -913,19 +604,21 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     /// (`chunk × cachedLength × heads`) that dominated peak unified memory at `2048` (G-056).
     func prefill(_ tokens: [Int], caches: [KVCache], chunkSize: Int = 512) -> MLXArray? {
         precondition(!tokens.isEmpty && chunkSize > 0)
-        for start in stride(from: 0, to: tokens.count, by: chunkSize) {
-            if Task.isCancelled { return nil }
-            let end = min(start + chunkSize, tokens.count)
-            let input = MLXArray(Array(tokens[start..<end]), [1, end - start])
-            let h = hiddenStates(input, caches: caches, offset: start)
-            if end == tokens.count {
-                let logits = project(h[0, end - start - 1].reshaped([1, 1, config.hiddenDim]))[0, 0]
-                eval(logits)
-                return logits
+        return moduleLock.withLock {
+            for start in stride(from: 0, to: tokens.count, by: chunkSize) {
+                if Task.isCancelled { return nil }
+                let end = min(start + chunkSize, tokens.count)
+                let input = MLXArray(Array(tokens[start..<end]), [1, end - start])
+                let h = unlockedHiddenStates(input, caches: caches, offset: start)
+                if end == tokens.count {
+                    let logits = unlockedProject(h[0, end - start - 1].reshaped([1, 1, config.hiddenDim]))[0, 0]
+                    eval(logits)
+                    return logits
+                }
+                eval(caches.flatMap { [$0.keys, $0.values].compactMap { $0 } })
             }
-            eval(caches.flatMap { [$0.keys, $0.values].compactMap { $0 } })
+            return nil
         }
-        return nil
     }
 
     /// Executes the full N-layer decoder forward pass without KV caching.
@@ -940,10 +633,13 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
 
     private func compiledForward(seqLen: Int) -> (MLXArray) -> MLXArray {
         let bucket = seqLenBucket(seqLen)
-        if let cached = compiledForwardCache[bucket] { return cached }
+        if let cached = cacheLock.withLock({ compiledForwardCache[bucket] }) { return cached }
         let compiled = MLX.compile(self.callAsFunction)
-        compiledForwardCache[bucket] = compiled
-        return compiled
+        return cacheLock.withLock {
+            if let existing = compiledForwardCache[bucket] { return existing }
+            compiledForwardCache[bucket] = compiled
+            return compiled
+        }
     }
 
     private func seqLenBucket(_ seqLen: Int) -> Int {
@@ -970,7 +666,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         denseParameterMappings().filter(\.required).map(\.src)
     }
 
-    private func ensureLMHeadIfPresent(in weights: [String: MLXArray]) {
+    private func unlockedEnsureLMHeadIfPresent(in weights: [String: MLXArray]) {
         guard config.architecture == .gemma2 || config.architecture == .gemma3 || config.architecture == .gemma4,
               lmHead == nil,
               weights["lm_head.weight"] != nil || weights["lm_head.scales"] != nil || weights["lm_head.biases"] != nil
@@ -1141,36 +837,38 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     @discardableResult
     public func loadWeights(_ weights: [String: MLXArray]) -> [String] {
         let normalized = CheckpointKeyNormalizer.normalizeWeights(weights)
-        let hasQuantizedHint = !pendingQuantizedTensors.isEmpty ||
-            !quantizedModulePaths.isEmpty ||
-            normalized.keys.contains(where: { $0.hasSuffix(".scales") || $0.hasSuffix(".biases") }) ||
-            normalized.values.contains(where: { $0.dtype == .uint32 })
-        if hasQuantizedHint {
-            return loadQuantizedWeightsNormalized(normalized, quantization: nil)
-        }
-
-        ensureLMHeadIfPresent(in: normalized)
-        var params: [String: MLXArray] = [:]
-        var missing: [String] = []
-
-        for m in linearModuleSpecs() {
-            let weightKey = m.src + ".weight"
-            if let weight = normalized[weightKey] {
-                params[m.dst + ".weight"] = weight
-            } else if m.required {
-                missing.append(weightKey)
+        return moduleLock.withLock {
+            let hasQuantizedHint = !pendingQuantizedTensors.isEmpty ||
+                !quantizedModulePaths.isEmpty ||
+                normalized.keys.contains(where: { $0.hasSuffix(".scales") || $0.hasSuffix(".biases") }) ||
+                normalized.values.contains(where: { $0.dtype == .uint32 })
+            if hasQuantizedHint {
+                return unlockedLoadQuantizedWeightsNormalized(normalized, quantization: nil)
             }
-            if let bias = normalized[m.src + ".bias"] {
-                params[m.dst + ".bias"] = bias
-            }
-        }
-        loadDenseParameters(normalized, params: &params, missing: &missing)
 
-        if !params.isEmpty {
-            self.update(parameters: NestedDictionary.unflattened(params))
+            unlockedEnsureLMHeadIfPresent(in: normalized)
+            var params: [String: MLXArray] = [:]
+            var missing: [String] = []
+
+            for m in linearModuleSpecs() {
+                let weightKey = m.src + ".weight"
+                if let weight = normalized[weightKey] {
+                    params[m.dst + ".weight"] = weight
+                } else if m.required {
+                    missing.append(weightKey)
+                }
+                if let bias = normalized[m.src + ".bias"] {
+                    params[m.dst + ".bias"] = bias
+                }
+            }
+            loadDenseParameters(normalized, params: &params, missing: &missing)
+
+            if !params.isEmpty {
+                self.update(parameters: NestedDictionary.unflattened(params))
+            }
+            cacheLock.withLock { compiledForwardCache.removeAll() }
+            return missing
         }
-        compiledForwardCache.removeAll()
-        return missing
     }
 
     // MARK: - Native quantized loading
@@ -1201,13 +899,13 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         _ weights: [String: MLXArray],
         quantization: AffineQuantizationConfig? = nil
     ) -> [String] {
-        loadQuantizedWeightsNormalized(
-            CheckpointKeyNormalizer.normalizeWeights(weights),
-            quantization: quantization
-        )
+        let normalized = CheckpointKeyNormalizer.normalizeWeights(weights)
+        return moduleLock.withLock {
+            unlockedLoadQuantizedWeightsNormalized(normalized, quantization: quantization)
+        }
     }
 
-    private func loadQuantizedWeightsNormalized(
+    private func unlockedLoadQuantizedWeightsNormalized(
         _ weights: [String: MLXArray],
         quantization: AffineQuantizationConfig?
     ) -> [String] {
@@ -1215,7 +913,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
             ? weights
             : pendingQuantizedTensors.merging(weights) { _, incoming in incoming }
 
-        ensureLMHeadIfPresent(in: combined)
+        unlockedEnsureLMHeadIfPresent(in: combined)
         let modules = linearModuleSpecs()
 
         // Infer or validate the quantization parameters from any complete quantized pair.
@@ -1360,7 +1058,7 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
         if !params.isEmpty {
             self.update(parameters: NestedDictionary.unflattened(params))
         }
-        compiledForwardCache.removeAll()
+        cacheLock.withLock { compiledForwardCache.removeAll() }
         return missing
     }
 
@@ -1627,4 +1325,4 @@ public final class TransformerDecoder: Module, CompletionReportingLLMModel, @unc
     }
 }
 
-#endif // os(macOS)
+#endif // canImport(MLX)

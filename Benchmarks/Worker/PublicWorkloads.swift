@@ -1,3 +1,5 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import Foundation
 import SwiftDataFrame
 import SwiftPreprocessing
@@ -24,11 +26,11 @@ extension Worker {
 
   static func h2o(_ op: String, frame: DataFrame) throws -> Output {
     switch op {
-    case "h2o-q1": return .frame(frame.groupBy("id1").agg(["v1": .sum]))
-    case "h2o-q2": return .frame(frame.groupBy("id1", "id2").agg(["v1": .sum]))
-    case "h2o-q3": return .frame(frame.groupBy("id3").agg(["v1": .sum, "v3": .mean]))
-    case "h2o-q4": return .frame(frame.groupBy("id4").agg(["v1": .mean, "v2": .mean, "v3": .mean]))
-    case "h2o-q5": return .frame(frame.groupBy("id6").agg(["v1": .sum, "v2": .sum, "v3": .sum]))
+    case "h2o-q1": return .frame(try frame.groupBy("id1").agg(["v1": .sum]))
+    case "h2o-q2": return .frame(try frame.groupBy("id1", "id2").agg(["v1": .sum]))
+    case "h2o-q3": return .frame(try frame.groupBy("id3").agg(["v1": .sum, "v3": .mean]))
+    case "h2o-q4": return .frame(try frame.groupBy("id4").agg(["v1": .mean, "v2": .mean, "v3": .mean]))
+    case "h2o-q5": return .frame(try frame.groupBy("id6").agg(["v1": .sum, "v2": .sum, "v3": .sum]))
     default: throw BenchmarkFailure("Unknown H2O-derived query")
     }
   }
@@ -66,3 +68,4 @@ extension Worker {
     return rows.sorted { $0.prefix(keys.count).lexicographicallyPrecedes($1.prefix(keys.count)) }.flatMap { $0 }
   }
 }
+#endif // canImport(MLX)

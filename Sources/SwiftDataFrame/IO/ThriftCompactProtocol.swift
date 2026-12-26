@@ -20,25 +20,34 @@ internal enum ThriftCompact {
     }
 
     final class Reader {
-        let bytes: [UInt8]
+        private let storage: Data
+        private let baseIndex: Int
         var offset: Int = 0
         var lastFieldIdStack: [Int16] = [0]
+        private static let maxSkipDepth = 64
 
         init(bytes: [UInt8]) {
-            self.bytes = bytes
+            self.storage = Data(bytes)
+            self.baseIndex = self.storage.startIndex
         }
 
-        init(data: Data) {
-            self.bytes = [UInt8](data)
+        init(data: Data, offset startOffset: Int = 0) {
+            self.storage = data
+            let clamped = min(max(0, startOffset), data.count)
+            self.baseIndex = data.startIndex + clamped
         }
 
-        var isEOF: Bool { offset >= bytes.count }
+        internal var remaining: Int {
+            storage.endIndex - (baseIndex + offset)
+        }
+
+        var isEOF: Bool { remaining <= 0 }
 
         func readByte() throws -> UInt8 {
-            guard offset < bytes.count else {
+            guard remaining > 0 else {
                 throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF in Thrift byte stream")
             }
-            let b = bytes[offset]
+            let b = storage[baseIndex + offset]
             offset += 1
             return b
         }
@@ -72,23 +81,25 @@ internal enum ThriftCompact {
         }
 
         func readDouble() throws -> Double {
-            guard offset + 8 <= bytes.count else {
+            guard 8 <= remaining else {
                 throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Thrift double")
             }
+            let start = baseIndex + offset
             var raw: UInt64 = 0
             for i in 0..<8 {
-                raw |= UInt64(bytes[offset + i]) << (i * 8)
+                raw |= UInt64(storage[start + i]) << (i * 8)
             }
             offset += 8
             return Double(bitPattern: raw)
         }
 
         func readBinary() throws -> [UInt8] {
-            let len = Int(try readVarint())
-            guard offset + len <= bytes.count else {
-                throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Thrift binary of length \(len)")
+            let rawLen = try readVarint()
+            guard let len = Int(exactly: rawLen), len >= 0, len <= remaining else {
+                throw SwiftMLError.parseError(line: 0, description: "Unexpected EOF reading Thrift binary of length \(rawLen)")
             }
-            let sub = Array(bytes[offset..<(offset + len)])
+            let start = baseIndex + offset
+            let sub = Array(storage[start..<(start + len)])
             offset += len
             return sub
         }
@@ -113,9 +124,17 @@ internal enum ThriftCompact {
             let lastId = lastFieldIdStack.last ?? 0
             let fieldId: Int16
             if delta == 0 {
-                fieldId = Int16(try readZigZagI32())
+                let rawId = try readZigZagI32()
+                guard let parsedId = Int16(exactly: rawId) else {
+                    throw SwiftMLError.parseError(line: 0, description: "Thrift field ID \(rawId) overflows Int16")
+                }
+                fieldId = parsedId
             } else {
-                fieldId = lastId + delta
+                let (sum, overflow) = lastId.addingReportingOverflow(delta)
+                guard !overflow else {
+                    throw SwiftMLError.parseError(line: 0, description: "Thrift field ID delta overflows Int16")
+                }
+                fieldId = sum
             }
 
             if !lastFieldIdStack.isEmpty {
@@ -132,7 +151,10 @@ internal enum ThriftCompact {
             _ = lastFieldIdStack.popLast()
         }
 
-        func skip(type: TypeId) throws {
+        func skip(type: TypeId, depth: Int = 0) throws {
+            guard depth < Self.maxSkipDepth else {
+                throw SwiftMLError.parseError(line: 0, description: "Thrift compact structure nesting depth exceeds limit (\(Self.maxSkipDepth))")
+            }
             switch type {
             case .stop:
                 break
@@ -151,33 +173,46 @@ internal enum ThriftCompact {
             case .list, .set:
                 let header = try readByte()
                 let elemTypeRaw = header & 0x0F
-                guard let elemType = TypeId(rawValue: elemTypeRaw) else { return }
+                guard let elemType = TypeId(rawValue: elemTypeRaw), elemType != .stop else {
+                    throw SwiftMLError.parseError(line: 0, description: "Unknown Thrift list/set element type: \(elemTypeRaw)")
+                }
                 var size = Int((header >> 4) & 0x0F)
                 if size == 0x0F {
-                    size = Int(try readVarint())
+                    let rawSize = try readVarint()
+                    guard let parsedSize = Int(exactly: rawSize), parsedSize <= remaining else {
+                        throw SwiftMLError.parseError(line: 0, description: "Invalid Thrift list size \(rawSize)")
+                    }
+                    size = parsedSize
                 }
                 for _ in 0..<size {
-                    try skip(type: elemType)
+                    try skip(type: elemType, depth: depth + 1)
                 }
             case .map:
-                let size = Int(try readVarint())
+                let rawSize = try readVarint()
+                guard let size = Int(exactly: rawSize), size <= remaining else {
+                    throw SwiftMLError.parseError(line: 0, description: "Invalid Thrift map size \(rawSize)")
+                }
                 if size > 0 {
                     let header = try readByte()
-                    let kType = TypeId(rawValue: (header >> 4) & 0x0F) ?? .stop
-                    let vType = TypeId(rawValue: header & 0x0F) ?? .stop
+                    let kRaw = (header >> 4) & 0x0F
+                    let vRaw = header & 0x0F
+                    guard let kType = TypeId(rawValue: kRaw), kType != .stop,
+                          let vType = TypeId(rawValue: vRaw), vType != .stop else {
+                        throw SwiftMLError.parseError(line: 0, description: "Unknown Thrift map key/value type: (\(kRaw), \(vRaw))")
+                    }
                     for _ in 0..<size {
-                        try skip(type: kType)
-                        try skip(type: vType)
+                        try skip(type: kType, depth: depth + 1)
+                        try skip(type: vType, depth: depth + 1)
                     }
                 }
             case .struct:
                 pushStruct()
+                defer { popStruct() }
                 while true {
                     let field = try readFieldBegin()
                     if field.type == .stop { break }
-                    try skip(type: field.type)
+                    try skip(type: field.type, depth: depth + 1)
                 }
-                popStruct()
             }
         }
     }

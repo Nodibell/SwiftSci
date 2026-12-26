@@ -2,9 +2,9 @@ import Foundation
 import SwiftDataFrame
 
 /// Applies separate preprocessing transformers to specified subsets of columns.
-public final class ColumnTransformer: PreprocessingTransformer, @unchecked Sendable {
+public struct ColumnTransformer: PreprocessingTransformer, Sendable {
     /// Transformation route mapping a specific transformer to target column indices.
-    public struct Route {
+    public struct Route: Sendable {
         /// Name identifier for this transformation route.
         public let name: String
         /// Target preprocessor implementation.
@@ -52,7 +52,7 @@ public final class ColumnTransformer: PreprocessingTransformer, @unchecked Senda
     /// - Throws: `PreprocessingError.emptyInput` or `PreprocessingError.dimensionMismatch` on ragged rows.
     /// - Parameters:
     ///   - data: Raw input data matrix `[rows, cols]`.
-    public func fit(_ data: [[Double]]) throws {
+    public mutating func fit(_ data: [[Double]]) throws {
         let numCols = try validateFitInputs(data)
 
         for i in 0..<routes.count {
@@ -69,7 +69,7 @@ public final class ColumnTransformer: PreprocessingTransformer, @unchecked Senda
     /// - Parameters:
     ///   - data: Raw input data matrix `[rows, cols]`.
     /// - Returns: Horizontally concatenated matrix of fitted-and-transformed features.
-    public func fitTransform(_ data: [[Double]]) throws -> [[Double]] {
+    public mutating func fitTransform(_ data: [[Double]]) throws -> [[Double]] {
         let numCols = try validateFitInputs(data)
 
         var transformedRoutes = [[[Double]]]()

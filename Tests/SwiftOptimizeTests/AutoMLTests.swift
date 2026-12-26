@@ -1,5 +1,8 @@
 import Testing
 import Foundation
+#if canImport(CoreML)
+import CoreML
+#endif
 import SwiftML
 @testable import SwiftOptimize
 
@@ -283,4 +286,128 @@ extension AutoMLTests {
         #expect(preds1 == preds2)
         #expect(preds1 == [0.0, 1.0])
     }
+
+    @Test("AutoMLStrategy and AutoMLTaskType provide Equatable, Hashable, and CustomStringConvertible")
+    func extensibleOptionTypes() {
+        let strategies: Set<AutoMLStrategy> = [.modelSelection, .modelSelection]
+        #expect(strategies.count == 1)
+        #expect(AutoMLStrategy.modelSelection.description == "modelSelection")
+        #expect(AutoMLStrategy.modelSelection.rawValue == "modelSelection")
+
+        let taskTypes: [AutoMLTaskType] = [.auto, .classification, .regression]
+        #expect(Set(taskTypes).count == 3)
+        #expect(AutoMLTaskType.auto.description == "auto")
+        #expect(AutoMLTaskType.classification.description == "classification")
+        #expect(AutoMLTaskType.regression.description == "regression")
+        #expect(AutoMLTaskType.auto != .classification)
+    }
+
+    private func roundTripPersistable<M: Persistable>(_ model: M) async throws -> M {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("automl-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try await model.save(to: url)
+        return try await M.load(from: url)
+    }
+
+    @Test("AutoMLFittedModel Persistable save and load round-trip preserves classification and regression predictions")
+    func testAutoMLFittedModelPersistableRoundTrip() async throws {
+        // Classification
+        var clfX: [[Double]] = []
+        var clfY: [Double] = []
+        for i in 0..<24 {
+            if i % 2 == 0 {
+                clfX.append([1.0 + Double(i) * 0.03, 2.0 + Double(i) * 0.02])
+                clfY.append(0.0)
+            } else {
+                clfX.append([10.0 + Double(i) * 0.03, 20.0 + Double(i) * 0.02])
+                clfY.append(1.0)
+            }
+        }
+        let clfAutoML = AutoML(timeBudgetSeconds: 20, taskType: .classification, nFolds: 2)
+        _ = try await clfAutoML.fit(features: clfX, targets: clfY)
+        let clfFitted = try await clfAutoML.refitBestModel(features: clfX, targets: clfY)
+        let clfReloaded = try await roundTripPersistable(clfFitted)
+        let clfQuery = [[1.0, 2.0], [10.0, 20.0]]
+        #expect(try await clfReloaded.predict(features: clfQuery) == (try await clfFitted.predict(features: clfQuery)))
+
+        // Regression
+        let regX = (0..<24).map { [Double($0), Double($0) * 0.5] }
+        let regY = regX.map { 3.0 * $0[0] - 2.0 * $0[1] + 1.0 }
+        let regAutoML = AutoML(timeBudgetSeconds: 20, taskType: .regression, nFolds: 2)
+        _ = try await regAutoML.fit(features: regX, targets: regY)
+        let regFitted = try await regAutoML.refitBestModel(features: regX, targets: regY)
+        let regReloaded = try await roundTripPersistable(regFitted)
+        let regQuery = [[2.5, 1.25], [12.0, 6.0]]
+        let expectedReg = try await regFitted.predict(features: regQuery)
+        let actualReg = try await regReloaded.predict(features: regQuery)
+        #expect(actualReg.count == expectedReg.count)
+        for (a, b) in zip(actualReg, expectedReg) {
+            #expect(abs(a - b) < 1e-12)
+        }
+    }
+
+    #if canImport(CoreML)
+    @Test("AutoMLFittedModel exports to Core ML (.mlpackage and compiled .mlmodelc) matching predict()")
+    func testAutoMLFittedModelCoreMLExport() async throws {
+        // 1. Regression AutoML winner
+        let regX = (0..<24).map { [Double($0), Double($0) * 0.5 + 1.0] }
+        let regY = regX.map { 3.0 * $0[0] - 2.0 * $0[1] + 1.0 }
+        let regAutoML = AutoML(timeBudgetSeconds: 20, taskType: .regression, nFolds: 2)
+        _ = try await regAutoML.fit(features: regX, targets: regY)
+        let regWinner = try await regAutoML.refitBestModel(features: regX, targets: regY)
+
+        let fm = FileManager.default
+        let packageURL = fm.temporaryDirectory.appendingPathComponent("AutoMLReg-\(UUID().uuidString).mlpackage", isDirectory: true)
+        defer { try? fm.removeItem(at: packageURL) }
+
+        try await regWinner.writeMLPackage(to: packageURL, featureNames: ["f0", "f1"], outputName: "prediction")
+        let compiledURL = try await MLModel.compileModel(at: packageURL)
+        defer { try? fm.removeItem(at: compiledURL) }
+
+        let config = MLModelConfiguration()
+        config.computeUnits = .cpuOnly
+        let mlRegModel = try MLModel(contentsOf: compiledURL, configuration: config)
+
+        let regQuery = [[2.5, 2.25], [12.0, 7.0]]
+        let expectedReg = try await regWinner.predict(features: regQuery)
+        for (i, row) in regQuery.enumerated() {
+            let provider = try MLDictionaryFeatureProvider(dictionary: ["f0": row[0], "f1": row[1]])
+            let out = try await mlRegModel.prediction(from: provider)
+            let actual = out.featureValue(for: "prediction")?.doubleValue ?? .nan
+            #expect(abs(actual - expectedReg[i]) < 1e-4, "AutoML regression Core ML mismatch at row \(i)")
+        }
+
+        // 2. Classification AutoML winner
+        let (clfX, clfY) = Self.separableBinary(n: 24)
+        let clfAutoML = AutoML(timeBudgetSeconds: 20, taskType: .classification, nFolds: 2)
+        _ = try await clfAutoML.fit(features: clfX, targets: clfY)
+        let clfWinner = try await clfAutoML.refitBestModel(features: clfX, targets: clfY)
+
+        let clfCompiledURL = fm.temporaryDirectory.appendingPathComponent("AutoMLClf-\(UUID().uuidString).mlmodelc", isDirectory: true)
+        defer { try? fm.removeItem(at: clfCompiledURL) }
+        try await clfWinner.exportCompiledCoreML(to: clfCompiledURL, featureNames: ["f0", "f1"], outputName: "label")
+
+        let mlClfModel = try MLModel(contentsOf: clfCompiledURL, configuration: config)
+        let clfQuery = [[1.05, 2.2], [10.05, 20.2]]
+        let expectedClf = try await clfWinner.predict(features: clfQuery)
+        for (i, row) in clfQuery.enumerated() {
+            let provider = try MLDictionaryFeatureProvider(dictionary: ["f0": row[0], "f1": row[1]])
+            let out = try await mlClfModel.prediction(from: provider)
+            let actualLabel = out.featureValue(for: "label")?.int64Value
+            #expect(actualLabel == Int64(expectedClf[i]), "AutoML classification Core ML mismatch at row \(i)")
+        }
+
+        // 3. Custom non-exportable estimator throws SwiftMLError.exportFailed
+        struct NonExportableClassifier: ClassifierEstimator {
+            mutating func fit(_ input: PreparedSupervisedBatch) async throws {}
+            func fit(features: [[Double]], targets: [Double]) async throws {}
+            func predict(features: [[Double]]) async throws -> [Int] { [] }
+            func predictProbability(features: [[Double]]) async throws -> [[Double]] { [] }
+        }
+        let customWrapped = AutoMLFittedModel.classifier(NonExportableClassifier())
+        await #expect(throws: SwiftMLError.self) {
+            _ = try await customWrapped.exportCoreML(featureNames: ["f0"])
+        }
+    }
+    #endif
 }

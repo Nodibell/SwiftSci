@@ -127,7 +127,7 @@ internal enum CSVWriter {
         }
 
         do {
-            try data.write(to: url, options: .atomic)
+            try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
         } catch {
             throw SwiftMLError.writeError(error.localizedDescription)
         }

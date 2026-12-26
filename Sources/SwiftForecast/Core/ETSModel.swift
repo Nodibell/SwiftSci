@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 import SwiftStats
 
 /// Error, Trend, and Seasonal (ETS) State Space forecasting model.
@@ -10,11 +11,11 @@ import SwiftStats
 /// - Seasonal: None (\(N\)), Additive (\(A\)), or Multiplicative (\(M\))
 public actor ETSModel {
     /// Classification for the error component (Additive or Multiplicative).
-    public enum ErrorType: String, Sendable { case additive = "A", multiplicative = "M" }
+    public enum ErrorType: String, Sendable, Codable { case additive = "A", multiplicative = "M" }
     /// Classification for the trend component (None, Additive, or Damped).
-    public enum TrendType: String, Sendable { case none = "N", additive = "A", damped = "Ad" }
+    public enum TrendType: String, Sendable, Codable { case none = "N", additive = "A", damped = "Ad" }
     /// Classification for the seasonal component (None, Additive, or Multiplicative).
-    public enum SeasonalType: String, Sendable { case none = "N", additive = "A", multiplicative = "M" }
+    public enum SeasonalType: String, Sendable, Codable { case none = "N", additive = "A", multiplicative = "M" }
 
     /// Configured error component specification.
     public let errorType: ErrorType
@@ -50,6 +51,100 @@ public actor ETSModel {
     public private(set) var aicc: Double = 0.0
     public private(set) var bic: Double = 0.0
     public private(set) var isFitted: Bool = false
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let errorType: ErrorType
+        let trendType: TrendType
+        let seasonalType: SeasonalType
+        let period: Int
+        let alpha: Double
+        let beta: Double
+        let gamma: Double
+        let phi: Double
+        let fittedSeries: [Double]
+        let lastLevel: Double
+        let lastTrend: Double
+        let seasonalComponents: [Double]
+        let fittedValues: [Double]
+        let residuals: [Double]
+        let innovations: [Double]
+        let sse: Double
+        let logLikelihood: Double
+        let aic: Double
+        let aicc: Double
+        let bic: Double
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "ETSModel")
+        guard state.period >= 1 else {
+            throw ForecastError.invalidSeasonalPeriod(state.period)
+        }
+        guard !state.fittedSeries.isEmpty,
+              state.seasonalComponents.count == state.period,
+              state.fittedValues.count == state.fittedSeries.count,
+              state.residuals.count == state.fittedSeries.count,
+              state.innovations.count == state.fittedSeries.count else {
+            throw ForecastError.invalidParameter("ETSModel persisted state has inconsistent dimensions.")
+        }
+        try ForecastValidation.ensureFinite(state.alpha)
+        try ForecastValidation.ensureFinite(state.beta)
+        try ForecastValidation.ensureFinite(state.gamma)
+        try ForecastValidation.ensureFinite(state.phi)
+        guard state.alpha > 0.0 && state.alpha < 1.0 else {
+            throw ForecastError.invalidParameter("ETS persisted alpha must be in (0, 1), got \(state.alpha)")
+        }
+        if state.trendType != .none {
+            guard state.beta > 0.0 && state.beta < 1.0 else {
+                throw ForecastError.invalidParameter("ETS persisted beta must be in (0, 1), got \(state.beta)")
+            }
+        }
+        if state.seasonalType != .none {
+            guard state.gamma > 0.0 && state.gamma < 1.0 else {
+                throw ForecastError.invalidParameter("ETS persisted gamma must be in (0, 1), got \(state.gamma)")
+            }
+        }
+        if state.trendType == .damped {
+            guard state.phi > 0.0 && state.phi <= 1.0 else {
+                throw ForecastError.invalidParameter("ETS persisted phi must be in (0, 1], got \(state.phi)")
+            }
+        }
+        try ForecastValidation.ensureFinite(state.fittedSeries)
+        try ForecastValidation.ensureFinite(state.lastLevel)
+        try ForecastValidation.ensureFinite(state.lastTrend)
+        try ForecastValidation.ensureFinite(state.seasonalComponents)
+        try ForecastValidation.ensureFinite(state.fittedValues)
+        try ForecastValidation.ensureFinite(state.residuals)
+        try ForecastValidation.ensureFinite(state.innovations)
+        try ForecastValidation.ensureFinite(state.sse)
+        try ForecastValidation.ensureFinite(state.logLikelihood)
+        try ForecastValidation.ensureFinite(state.aic)
+        try ForecastValidation.ensureFinite(state.aicc)
+        try ForecastValidation.ensureFinite(state.bic)
+
+        self.errorType = state.errorType
+        self.trendType = state.trendType
+        self.seasonalType = state.seasonalType
+        self.period = state.period
+        self.alpha = state.alpha
+        self.beta = state.beta
+        self.gamma = state.gamma
+        self.phi = state.phi
+        self.fittedSeries = state.fittedSeries
+        self.lastLevel = state.lastLevel
+        self.lastTrend = state.lastTrend
+        self.seasonalComponents = state.seasonalComponents
+        self.fittedValues = state.fittedValues
+        self.residuals = state.residuals
+        self.innovations = state.innovations
+        self.sse = state.sse
+        self.logLikelihood = state.logLikelihood
+        self.aic = state.aic
+        self.aicc = state.aicc
+        self.bic = state.bic
+        self.isFitted = true
+    }
 
     /// Initializes an Error, Trend, and Seasonal (ETS) forecasting model.
     /// - Parameters:
@@ -103,6 +198,38 @@ public actor ETSModel {
         if errorType == .multiplicative || seasonalType == .multiplicative {
             guard series.allSatisfy({ $0 > 0.0 }) else {
                 throw ForecastError.invalidParameter("Multiplicative ETS components require strictly positive values.")
+            }
+        }
+
+        // Validate smoothing parameters prior to fitting / state mutation.
+        try ForecastValidation.ensureFinite(self.alpha)
+        if trendType != .none {
+            try ForecastValidation.ensureFinite(self.beta)
+        }
+        if seasonalType != .none {
+            try ForecastValidation.ensureFinite(self.gamma)
+        }
+        if trendType == .damped {
+            try ForecastValidation.ensureFinite(self.phi)
+        }
+        if !optimizeParameters {
+            guard self.alpha > 0.0 && self.alpha < 1.0 else {
+                throw ForecastError.invalidParameter("ETS alpha must be in (0, 1), got \(self.alpha)")
+            }
+            if trendType != .none {
+                guard self.beta > 0.0 && self.beta < 1.0 else {
+                    throw ForecastError.invalidParameter("ETS beta must be in (0, 1), got \(self.beta)")
+                }
+            }
+            if seasonalType != .none {
+                guard self.gamma > 0.0 && self.gamma < 1.0 else {
+                    throw ForecastError.invalidParameter("ETS gamma must be in (0, 1), got \(self.gamma)")
+                }
+            }
+            if trendType == .damped {
+                guard self.phi > 0.0 && self.phi <= 1.0 else {
+                    throw ForecastError.invalidParameter("ETS phi must be in (0, 1], got \(self.phi)")
+                }
             }
         }
 
@@ -386,7 +513,9 @@ public actor ETSModel {
 
             let trendFactor: Double
             if trendType == .damped {
-                let phiSum = phi * (1.0 - pow(phi, Double(h))) / (1.0 - phi)
+                let phiSum = abs(1.0 - phi) < 1e-12
+                    ? Double(h)
+                    : phi * (1.0 - pow(phi, Double(h))) / (1.0 - phi)
                 trendFactor = phiSum * curB
             } else if trendType == .additive {
                 trendFactor = Double(h) * curB
@@ -452,5 +581,54 @@ public actor ETSModel {
         let fallback = ETSModel(error: .additive, trend: .additive, seasonal: .none, period: period)
         try await fallback.fit(series: series)
         return fallback
+    }
+}
+
+extension ETSModel: Fittable, Persistable {
+    /// Fits the ETS model to a 1D time series (`Fittable` conformance).
+    /// - Parameter input: 1D temporal time-series observations array.
+    /// - Throws: `ForecastError` if validation or parameter optimization fails.
+    public func fit(_ input: [Double]) async throws {
+        try await fit(series: input)
+    }
+
+    /// Saves the full fitted `ETSModel` state and diagnostics to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model has not been fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard isFitted else { throw ForecastError.notFitted }
+        let state = PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            errorType: errorType,
+            trendType: trendType,
+            seasonalType: seasonalType,
+            period: period,
+            alpha: alpha,
+            beta: beta,
+            gamma: gamma,
+            phi: phi,
+            fittedSeries: fittedSeries,
+            lastLevel: lastLevel,
+            lastTrend: lastTrend,
+            seasonalComponents: seasonalComponents,
+            fittedValues: fittedValues,
+            residuals: residuals,
+            innovations: innovations,
+            sse: sse,
+            logLikelihood: logLikelihood,
+            aic: aic,
+            aicc: aicc,
+            bic: bic
+        )
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `ETSModel` from `url` without retraining.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `ETSModel` ready for forecasting.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> ETSModel {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try ETSModel(persistedState: state)
     }
 }

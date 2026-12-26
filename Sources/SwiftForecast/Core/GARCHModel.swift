@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 import SwiftStats
 
 /// Generalized AutoRegressive Conditional Heteroskedasticity (GARCH) volatility forecasting model actor.
@@ -21,6 +22,55 @@ public actor GARCHModel {
     private var initialVar: Double = 1.0
     private var isFitted = false
     
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let p: Int
+        let q: Int
+        let omega: Double
+        let alpha: [Double]
+        let beta: [Double]
+        let mu: Double
+        let series: [Double]
+        let residuals: [Double]
+        let initialVar: Double
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "GARCHModel")
+        guard state.p >= 0 else { throw ForecastError.invalidAROrder(state.p) }
+        guard state.q >= 0 else { throw ForecastError.invalidMAOrder(state.q) }
+        guard state.alpha.count == state.q,
+              state.beta.count == state.p,
+              !state.series.isEmpty,
+              state.series.count >= max(state.p, state.q, 1),
+              state.residuals.count == state.series.count,
+              state.omega > 0,
+              state.initialVar > 0 else {
+            throw ForecastError.invalidParameter("GARCHModel persisted state has invalid parameters or dimensions.")
+        }
+        try ForecastValidation.ensureFinite(state.omega)
+        try ForecastValidation.ensureFinite(state.alpha)
+        try ForecastValidation.ensureFinite(state.beta)
+        guard state.alpha.allSatisfy({ $0 >= 0.0 }),
+              state.beta.allSatisfy({ $0 >= 0.0 }) else {
+            throw ForecastError.invalidParameter("GARCHModel persisted alpha and beta coefficients must be non-negative.")
+        }
+        try ForecastValidation.ensureFinite(state.mu)
+        try ForecastValidation.ensureFinite(state.series)
+        try ForecastValidation.ensureFinite(state.residuals)
+        try ForecastValidation.ensureFinite(state.initialVar)
+
+        self.order = (state.p, state.q)
+        self.omega = state.omega
+        self.alpha = state.alpha
+        self.beta = state.beta
+        self.mu = state.mu
+        self.series = state.series
+        self.residuals = state.residuals
+        self.initialVar = state.initialVar
+        self.isFitted = true
+    }
+
     /// Creates a new instance.
     /// - Parameters:
     ///   - p: The p.
@@ -36,7 +86,7 @@ public actor GARCHModel {
     /// - Parameters:
     ///   - series: 1D temporal time-series observations array.
     /// - Throws: `ForecastError` if series length is insufficient, values contain NaNs, or model is unfitted.
-    public func fit(series: [Double]) throws {
+    public func fit(series: [Double]) async throws {
         let n = series.count
         guard n > 0 else { throw ForecastError.emptyTimeSeries }
         guard !series.contains(where: { $0.isNaN }) else { throw ForecastError.containsNaN }
@@ -237,5 +287,43 @@ public actor GARCHModel {
         }
         
         return -0.5 * (Double(n) * log(2.0 * Double.pi) + logL)
+    }
+}
+
+extension GARCHModel: Fittable, Persistable {
+    /// Fits the GARCH model to a 1D time series (`Fittable` conformance).
+    /// - Parameter input: 1D temporal time-series observations array.
+    /// - Throws: `ForecastError` if validation or estimation fails.
+    public func fit(_ input: [Double]) async throws {
+        try await fit(series: input)
+    }
+
+    /// Saves the full fitted `GARCHModel` state to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model has not been fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard isFitted else { throw ForecastError.notFitted }
+        let state = PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            p: order.p,
+            q: order.q,
+            omega: omega,
+            alpha: alpha,
+            beta: beta,
+            mu: mu,
+            series: series,
+            residuals: residuals,
+            initialVar: initialVar
+        )
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `GARCHModel` from `url` without retraining.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `GARCHModel` ready to forecast volatility.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> GARCHModel {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try GARCHModel(persistedState: state)
     }
 }

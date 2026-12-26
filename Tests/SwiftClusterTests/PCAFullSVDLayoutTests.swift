@@ -19,8 +19,19 @@ struct PCAFullSVDLayoutTests {
             #expect(throws: ClusterError.self) { try PCAFullSVDLayout(rows: invalid, columns: 2) }
             #expect(throws: ClusterError.self) { try PCAFullSVDLayout(rows: 2, columns: invalid) }
         }
-        #expect(throws: ClusterError.self) {
-            try PCAFullSVDLayout(rows: Int(Int32.max), columns: Int(Int32.max))
+        for oversized in [Int(Int32.max) + 1, Int.max] {
+            do {
+                _ = try PCAFullSVDLayout(rows: oversized, columns: 2)
+                Issue.record("Expected resourceLimitExceeded for rows=\(oversized)")
+            } catch ClusterError.resourceLimitExceeded(let resource, _) {
+                #expect(resource == .backendWorkspace)
+            }
+        }
+        do {
+            _ = try PCAFullSVDLayout(rows: Int(Int32.max), columns: Int(Int32.max))
+            Issue.record("Expected resourceLimitExceeded for Int32.max x Int32.max workspace")
+        } catch ClusterError.resourceLimitExceeded(let resource, _) {
+            #expect(resource == .backendWorkspace)
         }
     }
 

@@ -40,7 +40,7 @@ Layer 0 (Base):      [A] ──► [B] ──► [C] ──► [D] ──► [E]
 import SwiftCluster
 
 // 1. Initialize the actor-isolated index
-let hnsw = HNSWIndex(metric: .cosineSimilarity, M: 16, efConstruction: 200, efSearch: 50)
+let hnsw = try HNSWIndex(metric: .cosineSimilarity, M: 16, efConstruction: 200, efSearch: 50)
 
 // 2. Add embeddings asynchronously
 await hnsw.add(id: "doc_news_1", vector: [0.12, 0.94, -0.31], metadata: ["category": "news"])

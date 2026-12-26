@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 import SwiftPreprocessing
 
 // MARK: - Codable Model State Containers
@@ -166,10 +167,10 @@ public struct GradientBoostedTreesModelState: Codable, Sendable {
 
 // MARK: - Model Persistence Extensions
 
-extension LinearRegression {
+extension LinearRegression: Persistable {
     /// Saves trained Linear Regression model parameters to a JSON file URL.
     /// - Parameter url: Target file `URL`.
-    /// - Throws: `MLError.notFitted` if model is not fitted, or I/O encoding errors.
+    /// - Throws: `SwiftMLError.notFitted` if model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
         let (weightsOpt, biasOpt) = getWeightsAndBias()
         guard let weights = weightsOpt, let bias = biasOpt else {
@@ -177,7 +178,7 @@ extension LinearRegression {
         }
         let state = LinearRegressionModelState(weights: weights, bias: bias)
         let data = try JSONEncoder().encode(state)
-        try data.write(to: url)
+        try SecurityScopedFileAccess.writeData(data, to: url)
     }
 
     /// Loads a trained Linear Regression model from a JSON file URL.
@@ -187,16 +188,27 @@ extension LinearRegression {
     /// - Throws: I/O decoding errors if file is invalid.
     /// - Returns: A restored `LinearRegression` model instance.
     public static func load(from url: URL, device: ExecutionDevice = .auto) throws -> LinearRegression {
-        let data = try Data(contentsOf: url)
+        let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(LinearRegressionModelState.self, from: data)
+        guard !state.weights.isEmpty, state.weights.allSatisfy(\.isFinite), state.bias.isFinite else {
+            throw SwiftMLError.invalidParameter("Loaded LinearRegression state must have non-empty finite weights and a finite bias")
+        }
         return LinearRegression(weights: state.weights, bias: state.bias, device: device)
+    }
+
+    /// Loads a trained Linear Regression model from a JSON file URL using automatic device selection.
+    /// - Parameter url: Source file `URL`.
+    /// - Throws: I/O or decoding errors if the file is invalid.
+    /// - Returns: A restored ``LinearRegression`` model instance.
+    public static func load(from url: URL) async throws -> LinearRegression {
+        try load(from: url, device: .auto)
     }
 }
 
-extension LogisticRegression {
+extension LogisticRegression: Persistable {
     /// Saves trained Logistic Regression model parameters to a JSON file URL.
     /// - Parameter url: Target file `URL`.
-    /// - Throws: `MLError.notFitted` if model is not fitted, or I/O encoding errors.
+    /// - Throws: `SwiftMLError.notFitted` if model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
         let (weightsOpt, biasOpt) = getWeightsAndBias()
         guard let weights = weightsOpt, let bias = biasOpt else {
@@ -204,7 +216,7 @@ extension LogisticRegression {
         }
         let state = LogisticRegressionModelState(weights: weights, bias: bias)
         let data = try JSONEncoder().encode(state)
-        try data.write(to: url)
+        try SecurityScopedFileAccess.writeData(data, to: url)
     }
 
     /// Loads a trained Logistic Regression model from a JSON file URL.
@@ -214,54 +226,68 @@ extension LogisticRegression {
     /// - Throws: I/O decoding errors if file is invalid.
     /// - Returns: A restored `LogisticRegression` model instance.
     public static func load(from url: URL, device: ExecutionDevice = .auto) throws -> LogisticRegression {
-        let data = try Data(contentsOf: url)
+        let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(LogisticRegressionModelState.self, from: data)
+        guard !state.weights.isEmpty, state.weights.allSatisfy(\.isFinite), state.bias.isFinite else {
+            throw SwiftMLError.invalidParameter("Loaded LogisticRegression state must have non-empty finite weights and a finite bias")
+        }
         return LogisticRegression(weights: state.weights, bias: state.bias, device: device)
+    }
+
+    /// Loads a trained Logistic Regression model from a JSON file URL using automatic device selection.
+    /// - Parameter url: Source file `URL`.
+    /// - Throws: I/O or decoding errors if the file is invalid.
+    /// - Returns: A restored ``LogisticRegression`` model instance.
+    public static func load(from url: URL) async throws -> LogisticRegression {
+        try load(from: url, device: .auto)
     }
 }
 
-extension DecisionTreeClassifier {
+extension DecisionTreeClassifier: Persistable {
     /// Saves trained Decision Tree Classifier parameters and tree structure to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     public func save(to url: URL) async throws {
         let state = getModelState()
         guard !state.nodes.isEmpty else { throw SwiftMLError.notFitted }
         let data = try JSONEncoder().encode(state)
-        try data.write(to: url)
+        try SecurityScopedFileAccess.writeData(data, to: url)
     }
 
     /// Loads a trained Decision Tree Classifier from a JSON file URL.
     /// - Parameter url: Source file `URL`.
     public static func load(from url: URL) throws -> DecisionTreeClassifier {
-        let data = try Data(contentsOf: url)
+        let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(DecisionTreeModelState.self, from: data)
         let crit: SplitCriterion = state.criterion == "entropy" ? .entropy : .gini
+        let resolvedClasses = try validatedPersistedClasses(classes: state.classes, numClasses: nil, context: "DecisionTreeClassifier")
+        try validateFlatTree(state.nodes, numFeatures: state.numFeatures, integerLeaves: true, context: "DecisionTreeClassifier")
         return DecisionTreeClassifier(
             maxDepth: state.maxDepth,
             minSamplesSplit: state.minSamplesSplit,
             criterion: crit,
             nodes: state.nodes,
             numFeatures: state.numFeatures,
-            classes: state.classes ?? []
+            classes: resolvedClasses
         )
     }
 }
 
-extension DecisionTreeRegressor {
+extension DecisionTreeRegressor: Persistable {
     /// Saves trained Decision Tree Regressor parameters and tree structure to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     public func save(to url: URL) async throws {
         let state = getModelState()
         guard !state.nodes.isEmpty else { throw SwiftMLError.notFitted }
         let data = try JSONEncoder().encode(state)
-        try data.write(to: url)
+        try SecurityScopedFileAccess.writeData(data, to: url)
     }
 
     /// Loads a trained Decision Tree Regressor from a JSON file URL.
     /// - Parameter url: Source file `URL`.
     public static func load(from url: URL) throws -> DecisionTreeRegressor {
-        let data = try Data(contentsOf: url)
+        let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(DecisionTreeModelState.self, from: data)
+        try validateFlatTree(state.nodes, numFeatures: state.numFeatures, context: "DecisionTreeRegressor")
         return DecisionTreeRegressor(
             maxDepth: state.maxDepth,
             minSamplesSplit: state.minSamplesSplit,
@@ -271,23 +297,25 @@ extension DecisionTreeRegressor {
     }
 }
 
-extension RandomForestClassifier {
+extension RandomForestClassifier: Persistable {
     /// Saves trained Random Forest Classifier parameters and tree ensemble to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     public func save(to url: URL) async throws {
         let state = getModelState()
         guard !state.trees.isEmpty else { throw SwiftMLError.notFitted }
         let data = try JSONEncoder().encode(state)
-        try data.write(to: url)
+        try SecurityScopedFileAccess.writeData(data, to: url)
     }
 
     /// Loads a trained Random Forest Classifier from a JSON file URL.
     /// - Parameter url: Source file `URL`.
     public static func load(from url: URL) throws -> RandomForestClassifier {
-        let data = try Data(contentsOf: url)
+        let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(RandomForestModelState.self, from: data)
         let crit: SplitCriterion = state.criterion == "entropy" ? .entropy : .gini
-        let resolvedClasses = state.classes ?? (state.numClasses != nil ? (0..<state.numClasses!).map { Double($0) } : [])
+        let resolvedClasses = try validatedPersistedClasses(
+            classes: state.classes, numClasses: state.numClasses, context: "RandomForestClassifier")
+        try validateFlatForest(state.trees, numFeatures: state.numFeatures, integerLeaves: true, context: "RandomForestClassifier")
         return RandomForestClassifier(
             nEstimators: state.nEstimators,
             maxDepth: state.maxDepth,
@@ -304,21 +332,22 @@ extension RandomForestClassifier {
     }
 }
 
-extension RandomForestRegressor {
+extension RandomForestRegressor: Persistable {
     /// Saves trained Random Forest Regressor parameters and tree ensemble to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     public func save(to url: URL) async throws {
         let state = getModelState()
         guard !state.trees.isEmpty else { throw SwiftMLError.notFitted }
         let data = try JSONEncoder().encode(state)
-        try data.write(to: url)
+        try SecurityScopedFileAccess.writeData(data, to: url)
     }
 
     /// Loads a trained Random Forest Regressor from a JSON file URL.
     /// - Parameter url: Source file `URL`.
     public static func load(from url: URL) throws -> RandomForestRegressor {
-        let data = try Data(contentsOf: url)
+        let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(RandomForestModelState.self, from: data)
+        try validateFlatForest(state.trees, numFeatures: state.numFeatures, context: "RandomForestRegressor")
         return RandomForestRegressor(
             nEstimators: state.nEstimators,
             maxDepth: state.maxDepth,
@@ -332,7 +361,7 @@ extension RandomForestRegressor {
     }
 }
 
-extension GradientBoostedTreesRegressor {
+extension GradientBoostedTreesRegressor: Persistable {
     /// Saves trained Gradient Boosted Decision Trees parameters, base offset, and tree ensemble to a JSON file URL.
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model has not been fitted, or I/O encoding errors.
@@ -340,7 +369,7 @@ extension GradientBoostedTreesRegressor {
         let state = getModelState()
         guard !state.trees.isEmpty else { throw SwiftMLError.notFitted }
         let data = try JSONEncoder().encode(state)
-        try data.write(to: url)
+        try SecurityScopedFileAccess.writeData(data, to: url)
     }
 
     /// Loads a trained Gradient Boosted Decision Trees Regressor from a JSON file URL.
@@ -348,8 +377,9 @@ extension GradientBoostedTreesRegressor {
     /// - Throws: I/O or decoding errors if the file is invalid, or `SwiftMLError` if parameters are invalid.
     /// - Returns: A restored ``GradientBoostedTreesRegressor`` model instance.
     public static func load(from url: URL) throws -> GradientBoostedTreesRegressor {
-        let data = try Data(contentsOf: url)
+        let data = try SecurityScopedFileAccess.readData(from: url)
         let state = try JSONDecoder().decode(GradientBoostedTreesModelState.self, from: data)
+        try validateFlatForest(state.trees, numFeatures: state.numFeatures, context: "GradientBoostedTreesRegressor")
         return try GradientBoostedTreesRegressor(
             nEstimators: state.nEstimators,
             learningRate: state.learningRate,
@@ -525,12 +555,12 @@ func mlpValidateRestoredLayers(_ layers: [LayerWeights], hiddenLayerSizes: [Int]
     }
 }
 
-extension MLPClassifier {
+extension MLPClassifier: Persistable {
     /// Saves the fitted classifier as JSON (``MLPClassifierModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url)
+        try SecurityScopedFileAccess.writeData(JSONEncoder().encode(try modelState()), to: url)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -538,16 +568,17 @@ extension MLPClassifier {
     /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for inconsistent weights.
     /// - Returns: A fitted ``MLPClassifier``.
     public static func load(from url: URL) throws -> MLPClassifier {
-        try MLPClassifier(modelState: JSONDecoder().decode(MLPClassifierModelState.self, from: Data(contentsOf: url)))
+        try MLPClassifier(modelState: JSONDecoder().decode(
+            MLPClassifierModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
 
-extension MLPRegressor {
+extension MLPRegressor: Persistable {
     /// Saves the fitted regressor as JSON (``MLPRegressorModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url)
+        try SecurityScopedFileAccess.writeData(JSONEncoder().encode(try modelState()), to: url)
     }
 
     /// Loads a regressor saved with ``save(to:)``; it predicts without retraining.
@@ -555,16 +586,17 @@ extension MLPRegressor {
     /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for inconsistent weights.
     /// - Returns: A fitted ``MLPRegressor``.
     public static func load(from url: URL) throws -> MLPRegressor {
-        try MLPRegressor(modelState: JSONDecoder().decode(MLPRegressorModelState.self, from: Data(contentsOf: url)))
+        try MLPRegressor(modelState: JSONDecoder().decode(
+            MLPRegressorModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }
 
-extension OneVsRestClassifier {
+extension OneVsRestClassifier: Persistable {
     /// Saves the fitted classifier as JSON (``OneVsRestModelState``).
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try await modelState()).write(to: url)
+        try SecurityScopedFileAccess.writeData(JSONEncoder().encode(try await modelState()), to: url)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -572,6 +604,7 @@ extension OneVsRestClassifier {
     /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for inconsistent weights.
     /// - Returns: A fitted ``OneVsRestClassifier``.
     public static func load(from url: URL) throws -> OneVsRestClassifier {
-        try OneVsRestClassifier(modelState: JSONDecoder().decode(OneVsRestModelState.self, from: Data(contentsOf: url)))
+        try OneVsRestClassifier(modelState: JSONDecoder().decode(
+            OneVsRestModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 }

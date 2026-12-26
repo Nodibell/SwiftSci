@@ -1,6 +1,7 @@
-#if os(macOS)
+#if canImport(MLX)
 import Foundation
 import MLX
+import SwiftDataFrame
 
 /// Generates next token predictions from logits using probabilistic sampling.
 public struct Sampler: Sendable {
@@ -60,6 +61,39 @@ public struct Sampler: Sendable {
         case logits(MLXArray)
     }
 
+    /// Validates sampling hyperparameters before direct Swift sampling calls.
+    ///
+    /// - Parameter config: Sampling configuration to check.
+    /// - Throws: `SwiftMLError.invalidParameter` if any hyperparameter is non-finite or out of range.
+    public static func validate(config: SamplingConfiguration) throws {
+        guard config.temperature.isFinite, config.temperature >= 0.0 else {
+            throw SwiftMLError.invalidParameter("Sampling temperature must be finite and >= 0, got \(config.temperature)")
+        }
+        guard config.topP.isFinite, config.topP >= 0.0, config.topP <= 1.0 else {
+            throw SwiftMLError.invalidParameter("Sampling topP must be finite and within [0, 1], got \(config.topP)")
+        }
+        guard config.topK >= 0 else {
+            throw SwiftMLError.invalidParameter("Sampling topK must be >= 0, got \(config.topK)")
+        }
+        guard config.repetitionPenalty.isFinite, config.repetitionPenalty > 0.0 else {
+            throw SwiftMLError.invalidParameter("Sampling repetitionPenalty must be finite and > 0, got \(config.repetitionPenalty)")
+        }
+    }
+
+    /// Validates that a logits vector is non-empty and contains only finite values.
+    ///
+    /// - Parameter logits: Logits vector of shape `[vocab_size]` or `[1, vocab_size]`.
+    /// - Throws: `SwiftMLError.emptyInput` if empty, or `SwiftMLError.invalidInput` if non-finite.
+    public static func validateLogits(_ logits: MLXArray) throws {
+        guard logits.size > 0 else {
+            throw SwiftMLError.emptyInput
+        }
+        let values = logits.asType(.float32).asArray(Float.self)
+        guard values.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("Sampling logits must contain only finite values")
+        }
+    }
+
     /// Applies repetition penalty, temperature, top-K and top-P without drawing a random sample.
     static func filtered(
         logits: MLXArray,
@@ -71,15 +105,24 @@ public struct Sampler: Sendable {
             filteredLogits = filteredLogits.asType(.float32)
         }
 
+        // Defensively sanitize sampling parameters on the non-throwing path.
+        let safeRepetitionPenalty = (config.repetitionPenalty.isFinite && config.repetitionPenalty > 0.0)
+            ? config.repetitionPenalty : 1.0
+        let safeTemperature = (config.temperature.isFinite && config.temperature >= 0.0)
+            ? config.temperature : 1.0
+        let safeTopK = max(0, config.topK)
+        let safeTopP = (config.topP.isFinite && config.topP >= 0.0 && config.topP <= 1.0)
+            ? config.topP : 1.0
+
         // 1. Repetition Penalty:
         // if logit > 0: logit / penalty; if logit <= 0: logit * penalty
-        if config.repetitionPenalty != 1.0 && !pastTokens.isEmpty {
+        if safeRepetitionPenalty != 1.0 && !pastTokens.isEmpty {
             let vocabSize = filteredLogits.shape[0]
             let uniqueTokens = Array(Set(pastTokens)).filter { $0 >= 0 && $0 < vocabSize }
             if !uniqueTokens.isEmpty {
                 let idx = MLXArray(uniqueTokens.map { Int32($0) })
                 let pastLogits = filteredLogits[idx]
-                let penalty = MLXArray(config.repetitionPenalty)
+                let penalty = MLXArray(safeRepetitionPenalty)
                 let penalized = MLX.where(pastLogits .> 0, pastLogits / penalty, pastLogits * penalty)
                 // `MLXArray` has reference semantics and subscript assignment rebinds the receiver, so write into
                 // a fresh handle: a 1-D `logits` argument would otherwise be modified in the caller.
@@ -89,13 +132,13 @@ public struct Sampler: Sendable {
         }
 
         // 2. Temperature:
-        if config.temperature == 0.0 {
+        if safeTemperature == 0.0 {
             // Greedy search: return argmax
             return .greedy(MLX.argMax(filteredLogits, keepDims: false).item(Int.self))
         }
 
-        if config.temperature != 1.0 {
-            filteredLogits = filteredLogits / config.temperature
+        if safeTemperature != 1.0 {
+            filteredLogits = filteredLogits / safeTemperature
         }
 
         let vocabSize = filteredLogits.shape[0]
@@ -103,23 +146,23 @@ public struct Sampler: Sendable {
         // 3. Top-K Masking (on logits before softmax):
         // A broadcast scalar replaces full `[vocab_size]` -inf tensors in the masks below (G-056).
         let negativeInfinity = MLXArray(-Float.infinity)
-        if config.topK > 0 && config.topK < vocabSize {
+        if safeTopK > 0 && safeTopK < vocabSize {
             // Partial selection (O(V)) yields the same k-th largest value as a full sort.
-            let thresholdIndex = vocabSize - config.topK
+            let thresholdIndex = vocabSize - safeTopK
             let threshold = MLX.partitioned(filteredLogits, kth: thresholdIndex)[thresholdIndex]
             let mask = MLX.greaterEqual(filteredLogits, threshold)
             filteredLogits = MLX.where(mask, filteredLogits, negativeInfinity)
         }
 
         // 4. Top-P (Nucleus) Masking (on logits before softmax):
-        if config.topP < 1.0 && config.topP > 0.0 && vocabSize > 1 {
+        if safeTopP < 1.0 && safeTopP > 0.0 && vocabSize > 1 {
             let probs = softmax(filteredLogits, axis: -1)
             let sortedIndices = MLX.argSort(-probs, axis: -1)
             let sortedProbs = probs[sortedIndices]
             let cumProbs = MLX.cumsum(sortedProbs, axis: -1)
 
             // A token is masked if cumulative sum of all tokens strictly before it already exceeds topP
-            let maskSorted = cumProbs .> config.topP
+            let maskSorted = cumProbs .> safeTopP
             let shiftedMask = MLX.concatenated([MLXArray([false]), maskSorted[0..<(vocabSize - 1)]], axis: 0)
 
             let maskOriginal = MLX.zeros(filteredLogits.shape, dtype: .bool)
@@ -145,4 +188,4 @@ public struct Sampler: Sendable {
         sample(logits: logits, config: options.sampling, pastTokens: pastTokens)
     }
 }
-#endif // os(macOS)
+#endif // canImport(MLX)

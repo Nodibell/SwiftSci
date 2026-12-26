@@ -10,8 +10,9 @@ let globalCSettings: [CSetting] = [
     .define("ACCELERATE_NEW_LAPACK")
 ]
 
-/// Where MLX is linked: macOS with the `MLX` trait on. iOS and visionOS join after the device smoke test (D2).
-let mlxCondition: TargetDependencyCondition? = .when(platforms: [.macOS], traits: ["MLX"])
+/// Where MLX is linked: macOS and iOS with the `MLX` trait on (decision D2: measured on an iPhone 15 Pro, step 13).
+/// visionOS is not linked: it has not been tested on a device (no device available), so it uses the CPU path. On the iOS simulator MLX cannot start; `HardwareRouter` routes to the CPU there.
+let mlxCondition: TargetDependencyCondition? = .when(platforms: [.macOS, .iOS], traits: ["MLX"])
 
 let package = Package(
     name: "SwiftSci",
@@ -30,7 +31,9 @@ let package = Package(
         .library(name: "SwiftLLM",           targets: ["SwiftLLM"]),
         .library(name: "SwiftExplain",       targets: ["SwiftExplain"]),
         .library(name: "SwiftVisualization", targets: ["SwiftVisualization"]),
+        .library(name: "SwiftSafeTensors",   targets: ["SwiftSafeTensors"]),
         .library(name: "SwiftVision",        targets: ["SwiftVision"]),
+        .library(name: "SwiftYOLO",          targets: ["SwiftYOLO"]),
         .library(name: "SwiftDatabase",      targets: ["SwiftDatabase"]),
         .library(name: "SwiftAgent",         targets: ["SwiftAgent"]),
         .library(name: "SwiftWorkflow",      targets: ["SwiftWorkflow"]),
@@ -39,9 +42,9 @@ let package = Package(
     ],
     // MLX (Apple Silicon GPU) is behind a default-on trait (4.0 decision D1). Disable it with
     // `traits: []` on the package dependency, or `--disable-default-traits` on the command line, for a CPU-only build.
-    // Until an on-device smoke test passes (decision D2), MLX links on macOS only; iOS and visionOS use the CPU path.
+    // MLX links on macOS and iOS (decision D2, step 13); visionOS (not tested on a device) uses the CPU path.
     traits: [
-        .trait(name: "MLX", description: "Apple Silicon GPU acceleration through mlx-swift (macOS)."),
+        .trait(name: "MLX", description: "Apple Silicon GPU acceleration through mlx-swift (macOS and iOS)."),
         .default(enabledTraits: ["MLX"]),
     ],
     dependencies: [
@@ -270,11 +273,31 @@ let package = Package(
             
         ),
 
+        // ── SwiftSafeTensors ─────────────────────────────────────────────
+        // Reads and writes the SafeTensors format in plain Swift, without MLX. Shared by
+        // SwiftLLM (checkpoints) and SwiftVision (YOLOX weights).
+        .target(
+            name: "SwiftSafeTensors",
+            dependencies: [],
+            path: "Sources/SwiftSafeTensors",
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+        .testTarget(
+            name: "SwiftSafeTensorsTests",
+            dependencies: ["SwiftSafeTensors"],
+            path: "Tests/SwiftSafeTensorsTests",
+            resources: [.copy("Fixtures")],
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+
         // ── SwiftLLM ─────────────────────────────────────────────────────
         .target(
             name: "SwiftLLM",
             dependencies: [
                 "SwiftNLP",
+                "SwiftSafeTensors",
                 .product(name: "MLX",   package: "mlx-swift",
                          condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift",
@@ -349,6 +372,8 @@ let package = Package(
             dependencies: [
                 "SwiftDataFrame",
                 "SwiftML",
+                "SwiftPreprocessing",
+                "SwiftSafeTensors",
                 .product(name: "MLX",   package: "mlx-swift", condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition),
             ],
@@ -361,8 +386,37 @@ let package = Package(
         ),
         .testTarget(
             name: "SwiftVisionTests",
-            dependencies: ["SwiftVision"],
+            dependencies: ["SwiftVision", "SwiftSafeTensors"],
             path: "Tests/SwiftVisionTests",
+            resources: [.copy("Fixtures")],
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+
+        // ── SwiftYOLO ────────────────────────────────────────────────────
+        // YOLOv8 and YOLO11: a Swift/MLX port of Ultralytics YOLO, licensed under the GNU AGPL-3.0
+        // (see NOTICE). Kept out of SwiftVision, which is MIT (YOLOX: Apache-2.0).
+        .target(
+            name: "SwiftYOLO",
+            dependencies: [
+                "SwiftVision",
+                "SwiftML",
+                "SwiftPreprocessing",
+                "SwiftSafeTensors",
+                .product(name: "MLX",   package: "mlx-swift", condition: mlxCondition),
+                .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition),
+            ],
+            path: "Sources/SwiftYOLO",
+            resources: [
+                .process("SwiftYOLO.docc")
+            ],
+            cSettings: globalCSettings,
+            swiftSettings: globalSwiftSettings
+        ),
+        .testTarget(
+            name: "SwiftYOLOTests",
+            dependencies: ["SwiftYOLO", "SwiftVision"],
+            path: "Tests/SwiftYOLOTests",
             cSettings: globalCSettings,
             swiftSettings: globalSwiftSettings
         ),
@@ -453,7 +507,7 @@ let package = Package(
         ),
         .executableTarget(
             name: "SwiftSciBenchmarkWorker",
-            dependencies: ["SwiftSciBenchmarkSupport", "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftOptimize", "SwiftNLP", "SwiftDatabase", "SwiftAgent", "SwiftVision", "SwiftML", "SwiftCluster", "SwiftForecast", "SwiftExplain", "SwiftLLM", "SwiftWorkflow",
+            dependencies: ["SwiftSciBenchmarkSupport", "SwiftDataFrame", "SwiftStats", "SwiftPreprocessing", "SwiftOptimize", "SwiftNLP", "SwiftDatabase", "SwiftAgent", "SwiftVision", "SwiftYOLO", "SwiftML", "SwiftCluster", "SwiftForecast", "SwiftExplain", "SwiftLLM", "SwiftVisualization", "SwiftWorkflow",
                 .product(name: "MLX", package: "mlx-swift", condition: mlxCondition),
                 .product(name: "MLXNN", package: "mlx-swift", condition: mlxCondition)],
             path: "Benchmarks/Worker",

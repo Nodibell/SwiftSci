@@ -6,9 +6,10 @@ import Accelerate
 ///
 /// Reduces range query complexity from O(N) to O(log N) on average,
 /// enabling algorithms like DBSCAN and LOF to achieve O(N log N) overall complexity.
-public final class KDTree: @unchecked Sendable {
-    
-    private final class Node {
+public struct KDTree: Sendable {
+
+    // SAFETY: Node is constructed once during KDTree.init and never mutated afterward.
+    private final class Node: @unchecked Sendable {
         let point: [Double]
         let index: Int
         let axis: Int
@@ -22,7 +23,7 @@ public final class KDTree: @unchecked Sendable {
         }
     }
     
-    private var root: Node?
+    private let root: Node?
     
     /// The dimensionality of points in the tree.
     public let dimensions: Int
@@ -41,6 +42,13 @@ public final class KDTree: @unchecked Sendable {
         }
         
         let dim = points[0].count
+        guard dim > 0,
+              points.allSatisfy({ $0.count == dim && $0.allSatisfy(\.isFinite) }) else {
+            self.dimensions = 0
+            self.count = 0
+            self.root = nil
+            return
+        }
         self.dimensions = dim
         self.count = points.count
         
@@ -76,7 +84,10 @@ public final class KDTree: @unchecked Sendable {
     ///   - radius: The search radius in Euclidean distance.
     /// - Returns: An array of original sample indices within the radius.
     public func queryRadius(point: [Double], radius: Double) -> [Int] {
-        guard let root = root, radius >= 0 else { return [] }
+        guard let root = root,
+              radius.isFinite, radius >= 0,
+              point.count == dimensions,
+              point.allSatisfy(\.isFinite) else { return [] }
         var result = [Int]()
         let radiusSq = radius * radius
         searchRadius(node: root, target: point, radiusSq: radiusSq, radius: radius, result: &result)
@@ -126,7 +137,10 @@ public final class KDTree: @unchecked Sendable {
     ///   - k: The number of nearest neighbors to retrieve.
     /// - Returns: Array of `(index: Int, distance: Double)` sorted by ascending distance.
     public func queryKNN(point: [Double], k: Int) -> [(index: Int, distance: Double)] {
-        guard let root = root, k > 0 else { return [] }
+        guard let root = root,
+              k > 0,
+              point.count == dimensions,
+              point.allSatisfy(\.isFinite) else { return [] }
         var heap = [Neighbor]()
         searchKNN(node: root, target: point, k: k, heap: &heap)
         

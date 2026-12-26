@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 import SwiftML
 import Accelerate
 
@@ -24,7 +25,7 @@ public struct ComplementNaiveBayesModelState: Codable, Sendable, Equatable {
 }
 
 /// Complement Naive Bayes classifier designed for imbalanced text datasets, conforming to `ClassifierEstimator`.
-public actor ComplementNaiveBayesClassifier: ClassifierEstimator {
+public actor ComplementNaiveBayesClassifier: ClassifierEstimator, Persistable {
     /// Additive Laplace smoothing hyperparameter.
     public let alpha: Double
 
@@ -71,7 +72,8 @@ public actor ComplementNaiveBayesClassifier: ClassifierEstimator {
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url, options: .atomic)
+        let data = try JSONEncoder().encode(try modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -80,7 +82,8 @@ public actor ComplementNaiveBayesClassifier: ClassifierEstimator {
     /// - Returns: A fitted ``ComplementNaiveBayesClassifier``.
     public static func load(from url: URL) throws -> ComplementNaiveBayesClassifier {
         try ComplementNaiveBayesClassifier(
-            modelState: JSONDecoder().decode(ComplementNaiveBayesModelState.self, from: Data(contentsOf: url)))
+            modelState: JSONDecoder().decode(
+                ComplementNaiveBayesModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 
     /// Fits Complement Naive Bayes on count matrix X and class target array y.

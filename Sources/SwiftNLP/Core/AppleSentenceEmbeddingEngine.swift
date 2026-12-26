@@ -9,6 +9,7 @@ import NaturalLanguage
 /// `AppleSentenceEmbeddingEngine` provides offline, high-quality sentence embeddings on Apple Silicon
 /// with zero external downloads or network latency. Output vectors are $L_2$-normalized
 /// to unit length (\(\|v\|_2 = 1.0\)) using SIMD Accelerate kernels.
+// SAFETY: All NLEmbedding lookups are serialized by lookupLock (NSLock); dimension is immutable.
 public final class AppleSentenceEmbeddingEngine: SentenceEmbeddingProvider, @unchecked Sendable {
 
     /// Dimensionality of the sentence embedding space (typically 512 for English).

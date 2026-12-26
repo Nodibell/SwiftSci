@@ -9,7 +9,7 @@ struct MatrixScalerTests {
             var scaler = StandardScaler()
             try scaler.fit(preprocessingRows(19, width: width))
             for count in [0, 1, 31, 32, 33, 65] {
-                let rows = preprocessingRows(count, width: width, offset: 71, missing: true)
+                let rows = preprocessingRows(count, width: width, offset: 71, missing: false)
                 let expected = try scaler.transform(rows)
                 for order in [NumericMatrixOrder.rowMajor, .columnMajor] {
                     let input = try preprocessingMatrix(rows, width: width, order: order)
@@ -43,10 +43,19 @@ struct MatrixScalerTests {
 
     @Test func edgeArithmeticMatchesRows() throws {
         var scaler = StandardScaler(); try scaler.fit([[0, 3, -2], [0, 3, 2]])
-        let rows: [[Double]] = [[-0.0, .infinity, .nan], [Double.leastNonzeroMagnitude, -.infinity, 1e300]]
-        let expected = try scaler.transform(rows)
+        let finiteRows: [[Double]] = [[-0.0, 1.0, 2.0], [Double.leastNonzeroMagnitude, -1e10, 1e100]]
+        let expected = try scaler.transform(finiteRows)
         for order in [NumericMatrixOrder.rowMajor, .columnMajor] {
-            expectMatrixRows(try scaler.transform(preprocessingMatrix(rows, width: 3, order: order)), expected)
+            expectMatrixRows(try scaler.transform(preprocessingMatrix(finiteRows, width: 3, order: order)), expected)
+        }
+        let nonFiniteRows: [[Double]] = [[-0.0, .infinity, .nan], [Double.leastNonzeroMagnitude, -.infinity, 1e300]]
+        #expect(throws: SwiftMLError.self) {
+            _ = try scaler.transform(nonFiniteRows)
+        }
+        for order in [NumericMatrixOrder.rowMajor, .columnMajor] {
+            #expect(throws: SwiftMLError.self) {
+                _ = try scaler.transform(preprocessingMatrix(nonFiniteRows, width: 3, order: order))
+            }
         }
     }
 }

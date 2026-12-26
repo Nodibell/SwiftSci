@@ -2,7 +2,7 @@ import Foundation
 
 /// HashingVectorizer converts text documents directly into fixed-size numeric feature vectors
 /// using the hashing trick (FNV-1a 64-bit hash modulo nFeatures).
-public final class HashingVectorizer: @unchecked Sendable {
+public struct HashingVectorizer: Sendable {
     /// The n features.
     public let nFeatures: Int
     /// The ngram range.

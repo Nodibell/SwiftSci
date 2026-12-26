@@ -5,7 +5,7 @@ extension DataFrame {
     /// Throws `SwiftMLError.castFailed` for any column that isn't Double, Int64, or Bool.
     /// - Parameters:
     ///   - columns: List of column names to select or transform.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: 2D numerical matrix of shape `[N, P]`.
     public func toFeatureMatrix(_ columns: [String]) throws -> [[Double]] {
         let selected = try featureColumns(columns)
@@ -19,7 +19,7 @@ extension DataFrame {
     /// Extracts a single named column as a [Double] target vector.
     /// - Parameters:
     ///   - column: Target column identifier.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: Array of computed numeric values.
     public func toTargetVector(_ column: String) throws -> [Double] {
         try toFlatFeatureMatrix([column]).flat
@@ -28,7 +28,7 @@ extension DataFrame {
     /// Extracts named columns as a contiguous 1D row-major flat [Double] buffer.
     /// - Parameters:
     ///   - columns: List of column names to select or transform.
-    /// - Throws: `SwiftMLError` or `DataFrameError` if column lengths mismatch, names collide, or I/O fails.
+    /// - Throws: `SwiftMLError` or `SwiftMLError` if column lengths mismatch, names collide, or I/O fails.
     /// - Returns: The computed (flat: [Double], rows: Int, cols: Int) result instance.
     public func toFlatFeatureMatrix(_ columns: [String]) throws -> (flat: [Double], rows: Int, cols: Int) {
         let selected = try featureColumns(columns)
@@ -91,7 +91,7 @@ extension DataFrame {
                 rowCount: count, order: order, sourceRows: nil)
         }
         let (elements, overflow) = count.multipliedReportingOverflow(by: selected.count)
-        guard !overflow else { throw SwiftMLError.invalidParameter("Matrix element count overflows Int") }
+        guard !overflow else { throw SwiftMLError.resourceLimitExceeded(resource: .inputSize, detail: "Matrix element count overflows Int") }
         var values = [Double](repeating: 0, count: elements)
         // Row indices and total capacity are validated before the scoped write borrow.
         try values.withUnsafeMutableBufferPointer { output in

@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -87,10 +88,10 @@ struct QuantizedDecoderTests {
         let (packed, dense) = quantize(makeDenseWeights(cfg), groupSize: groupSize, bits: bits)
         let tokenizer = BPETokenizer(vocab: ["a</w>": 1], merges: [])
 
-        let reference = TransformerDecoder(config: cfg, tokenizer: tokenizer)
+        let reference = try TransformerDecoder(config: cfg, tokenizer: tokenizer)
         #expect(reference.loadWeights(dense).isEmpty)
 
-        let native = TransformerDecoder(config: cfg, tokenizer: tokenizer)
+        let native = try TransformerDecoder(config: cfg, tokenizer: tokenizer)
         // Auto-detected through the regular loader: no new call needed by existing code.
         #expect(native.loadWeights(packed).isEmpty)
         #expect(native.layers[0].ffn.gate is MLXNN.QuantizedLinear)
@@ -112,7 +113,7 @@ struct QuantizedDecoderTests {
         let cfg = config()
         let (packed, _) = quantize(makeDenseWeights(cfg), groupSize: 64, bits: 4)
         let tokenizer = BPETokenizer(vocab: ["a</w>": 1], merges: [])
-        let decoder = TransformerDecoder(config: cfg, tokenizer: tokenizer)
+        let decoder = try TransformerDecoder(config: cfg, tokenizer: tokenizer)
         let missing = decoder.loadQuantizedWeights(packed, quantization: AffineQuantizationConfig(groupSize: 32, bits: 8))
         #expect(!missing.isEmpty)
         #expect(missing.allSatisfy { $0.hasSuffix("(incompatible quantization)") })
@@ -124,9 +125,9 @@ struct QuantizedDecoderTests {
     }
 
     @Test("Dense checkpoints keep the original loading path")
-    func denseUnchanged() {
+    func denseUnchanged() throws {
         let cfg = config()
-        let decoder = TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["a</w>": 1], merges: []))
+        let decoder = try TransformerDecoder(config: cfg, tokenizer: BPETokenizer(vocab: ["a</w>": 1], merges: []))
         #expect(decoder.loadWeights(makeDenseWeights(cfg)).isEmpty)
         #expect(!(decoder.layers[0].ffn.gate is MLXNN.QuantizedLinear))
     }
@@ -138,7 +139,7 @@ struct QuantizedDecoderTests {
         let (packed, _) = quantize(makeDenseWeights(cfg), groupSize: 64, bits: 4)
         let tokenizer = BPETokenizer(vocab: ["a</w>": 1], merges: [])
 
-        let single = TransformerDecoder(config: cfg, tokenizer: tokenizer)
+        let single = try TransformerDecoder(config: cfg, tokenizer: tokenizer)
         #expect(single.loadWeights(packed).isEmpty)
 
         // Split q_proj (`weight` in shard1, `scales` + `biases` in shard2) and
@@ -163,7 +164,7 @@ struct QuantizedDecoderTests {
             }
         }
 
-        let sharded = TransformerDecoder(config: cfg, tokenizer: tokenizer)
+        let sharded = try TransformerDecoder(config: cfg, tokenizer: tokenizer)
         let m1 = Set(sharded.loadWeights(shard1))
         #expect(m1.contains("model.layers.0.self_attn.q_proj.weight"), "q_proj should stay missing until scales arrive")
         let m2 = Set(sharded.loadWeights(shard2))
@@ -184,7 +185,7 @@ struct QuantizedDecoderTests {
         let (packed, _) = quantize(makeDenseWeights(cfg), groupSize: 64, bits: 4)
         let tokenizer = BPETokenizer(vocab: ["a</w>": 1], merges: [])
 
-        let single = TransformerDecoder(config: cfg, tokenizer: tokenizer)
+        let single = try TransformerDecoder(config: cfg, tokenizer: tokenizer)
         #expect(single.loadWeights(packed).isEmpty)
 
         // Shard 1 touches layers.0 (partial q_proj) and layers.3 (skipping layers.1 & 2).
@@ -201,7 +202,7 @@ struct QuantizedDecoderTests {
             }
         }
 
-        let sharded = TransformerDecoder(config: cfg, tokenizer: tokenizer)
+        let sharded = try TransformerDecoder(config: cfg, tokenizer: tokenizer)
         var cumulativeMissing: Set<String>?
         for shard in shards {
             let m = Set(sharded.loadWeights(shard))
@@ -484,3 +485,4 @@ struct ModelLoadingTests {
     }
 }
 #endif
+#endif // canImport(MLX)

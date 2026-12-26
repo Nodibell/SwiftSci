@@ -80,8 +80,9 @@ extension ClassificationPipeline: CoreMLExportable {
     ///
     /// Inputs are the named double features; outputs are the `Int64` class label (`outputName`) and a class
     /// probability dictionary. Supported steps: ``StandardScaler``, ``MinMaxScaler``, ``RobustScaler``, ``Imputer``
-    /// and nested ``Pipeline``s of them. Supported classifiers: ``LogisticRegression``,
-    /// ``OneVsRestClassifier``, ``DecisionTreeClassifier``, ``RandomForestClassifier``.
+    /// and nested ``Pipeline``s of them. Supported classifiers: ``LogisticRegression``, ``LinearSVC``,
+    /// ``OneVsRestClassifier``, ``DecisionTreeClassifier``, ``RandomForestClassifier``,
+    /// ``HistGradientBoostingClassifier``.
     ///
     /// Core ML scales by multiplying with the reciprocal (`(x + shift) * scale`) where SwiftSci divides, so
     /// results agree to rounding; for tree models an input that lands exactly on a split threshold after scaling
@@ -101,7 +102,7 @@ extension ClassificationPipeline: CoreMLExportable {
         for transformer in transformers { try stages.append(transformer) }
         let labels: [Int64]
         switch estimator {
-        case is LogisticRegression:
+        case is LogisticRegression, is LinearSVC:
             labels = [0, 1]
         case let model as OneVsRestClassifier:
             labels = await model.classes.map { Int64($0) }
@@ -111,10 +112,14 @@ extension ClassificationPipeline: CoreMLExportable {
         case let model as RandomForestClassifier:
             let classes = await model.classes
             labels = classes.isEmpty ? [0, 1] : classes.map { Int64($0) }
+        case let model as HistGradientBoostingClassifier:
+            let state = try await model.modelState()
+            labels = state.classes.map { Int64($0) }
         default:
             throw SwiftMLError.unsupportedOperation(
                 "\(type(of: estimator)) cannot be the final stage of a Core ML pipeline classifier; supported: "
-                + "LogisticRegression, OneVsRestClassifier, DecisionTreeClassifier, RandomForestClassifier")
+                + "LogisticRegression, LinearSVC, OneVsRestClassifier, DecisionTreeClassifier, RandomForestClassifier, "
+                + "HistGradientBoostingClassifier")
         }
         guard let exportable = estimator as? any CoreMLExportable else {
             throw SwiftMLError.unsupportedOperation("\(type(of: estimator)) has no Core ML export")
@@ -132,7 +137,7 @@ extension RegressionPipeline: CoreMLExportable {
     ///
     /// Supported steps: ``StandardScaler``, ``MinMaxScaler``, ``RobustScaler``, ``Imputer`` and nested
     /// ``Pipeline``s of them. Supported regressors: ``LinearRegression``, ``DecisionTreeRegressor``,
-    /// ``RandomForestRegressor``, ``GradientBoostedTreesRegressor``.
+    /// ``RandomForestRegressor``, ``GradientBoostedTreesRegressor``, ``HistGradientBoostingRegressor``.
     ///
     /// Core ML scales by multiplying with the reciprocal (`(x + shift) * scale`) where SwiftSci divides, so
     /// results agree to rounding; for tree models an input that lands exactly on a split threshold after scaling
@@ -151,12 +156,14 @@ extension RegressionPipeline: CoreMLExportable {
         var stages = PipelineCoreMLStages(inputs: inputs)
         for transformer in transformers { try stages.append(transformer) }
         switch estimator {
-        case is LinearRegression, is DecisionTreeRegressor, is RandomForestRegressor, is GradientBoostedTreesRegressor:
+        case is LinearRegression, is DecisionTreeRegressor, is RandomForestRegressor,
+             is GradientBoostedTreesRegressor, is HistGradientBoostingRegressor:
             break
         default:
             throw SwiftMLError.unsupportedOperation(
                 "\(type(of: estimator)) cannot be the final stage of a Core ML pipeline regressor; supported: "
-                + "LinearRegression, DecisionTreeRegressor, RandomForestRegressor, GradientBoostedTreesRegressor")
+                + "LinearRegression, DecisionTreeRegressor, RandomForestRegressor, GradientBoostedTreesRegressor, "
+                + "HistGradientBoostingRegressor")
         }
         guard let exportable = estimator as? any CoreMLExportable else {
             throw SwiftMLError.unsupportedOperation("\(type(of: estimator)) has no Core ML export")

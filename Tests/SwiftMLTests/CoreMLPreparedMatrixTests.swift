@@ -22,7 +22,6 @@ func waitForPreparedRelease(_ budget: MemoryBudget) async {
 
 @Suite("Prepared Core ML matrix ownership", .serialized)
 struct CoreMLPreparedMatrixTests {
-    @available(macOS 15, *)
     @Test(arguments: [2, 4, 8]) func snapshotIdentityConcurrencyAndFinalOwner(bytes: Int) async throws {
         try await withPreparedMatrixModel(bytes) { url in
             let input = try PreparedNumericBatch(columnNames: ["y", "x"], columns: [[7, -3, 9], [1.1, 3, -1]])

@@ -120,7 +120,7 @@ public struct ARIMAResult: Sendable {
     }
 }
 /// Kalman Filter state estimate.
-public struct KalmanState: Sendable {
+public struct KalmanState: Sendable, Codable, Equatable {
     /// The mean.
     public let mean: [Double]      // state vector x̂
     /// The covariance.

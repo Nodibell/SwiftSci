@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -7,12 +8,12 @@ import SwiftNLP
 @Suite("Automatic causal-mask dtype", .serialized)
 struct CausalMaskDTypeTests {
     @Test("Decoder prefill and cached decoding accept low-precision weights", arguments: [false, true])
-    func decoderMasks(gpu: Bool) {
-        Device.withDefaultDevice(gpu ? .gpu : .cpu) {
+    func decoderMasks(gpu: Bool) throws {
+        try Device.withDefaultDevice(gpu ? .gpu : .cpu) {
             for dtype in [DType.float16, .bfloat16] {
                 let config = LLMConfig(vocabSize: 8, numLayers: 1, hiddenDim: 64,
                     numHeads: 1, intermediateSize: 16, maxSeqLen: 8)
-                let model = TransformerDecoder(config: config,
+                let model = try TransformerDecoder(config: config,
                     tokenizer: BPETokenizer(vocab: ["<unk>": 0], merges: []))
                 let parameters = model.parameters().flattened().map { name, value in
                     (name, MLXArray((0..<value.size).map { Float(($0 * 3) % 17 - 8) / 32 }, value.shape).asType(dtype))
@@ -54,3 +55,4 @@ struct CausalMaskDTypeTests {
         }
     }
 }
+#endif // canImport(MLX)

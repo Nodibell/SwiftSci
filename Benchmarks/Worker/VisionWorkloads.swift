@@ -1,8 +1,11 @@
+// The benchmark worker measures MLX and Core ML workloads; it needs the MLX trait.
+#if canImport(MLX) && os(macOS)
 import CoreFoundation
 import Foundation
 import MLX
 import SwiftSciBenchmarkSupport
 import SwiftVision
+import SwiftYOLO
 
 struct VisionLetterboxInput {
   let width: Int
@@ -92,3 +95,4 @@ extension Worker {
     }
   }
 }
+#endif // canImport(MLX)

@@ -13,11 +13,12 @@ public enum ParquetReader: Sendable {
     /// - Returns: A `DataFrame` containing the columnar data.
     /// - Throws: `SwiftMLError.fileNotFound`, `SwiftMLError.parseError`, or `SwiftMLError.ioError`.
     public static func read(url: URL) async throws -> DataFrame {
-        guard FileManager.default.fileExists(atPath: url.path) else {
-            throw SwiftMLError.fileNotFound(url)
+        let data = try SecurityScopedFileAccess.withAccess(to: url) {
+            guard FileManager.default.fileExists(atPath: url.path) else {
+                throw SwiftMLError.fileNotFound(url)
+            }
+            return try Data(contentsOf: url, options: .mappedIfSafe)
         }
-
-        let data = try Data(contentsOf: url, options: .mappedIfSafe)
         guard data.count >= 12 else {
             throw SwiftMLError.parseError(line: 0, description: "Parquet file too small (< 12 bytes)")
         }
@@ -49,8 +50,14 @@ public enum ParquetReader: Sendable {
         let reader = ThriftCompact.Reader(data: footerData)
         let meta = try parseFileMetaData(reader: reader)
 
+        guard meta.numRows >= 0 else {
+            throw SwiftMLError.parseError(line: 0, description: "Negative Parquet numRows: \(meta.numRows)")
+        }
         guard meta.numRows > 0, !meta.schema.isEmpty else {
             return DataFrame.empty
+        }
+        guard let totalMetaRows = Int(exactly: meta.numRows) else {
+            throw SwiftMLError.parseError(line: 0, description: "Parquet numRows overflows Int: \(meta.numRows)")
         }
 
         // Leaf schema elements (primitive columns with type != nil)
@@ -59,9 +66,12 @@ public enum ParquetReader: Sendable {
 
         for (colIdx, schemaElem) in leafSchema.enumerated() {
             var colValues: [Any?] = []
-            colValues.reserveCapacity(Int(meta.numRows))
+            colValues.reserveCapacity(min(totalMetaRows, 1_048_576))
 
             for rowGroup in meta.rowGroups {
+                guard rowGroup.numRows >= 0, let rgRows = Int(exactly: rowGroup.numRows) else {
+                    throw SwiftMLError.parseError(line: 0, description: "Invalid Parquet row group numRows: \(rowGroup.numRows)")
+                }
                 guard colIdx < rowGroup.columns.count else { continue }
                 let colChunk = rowGroup.columns[colIdx]
 
@@ -69,7 +79,7 @@ public enum ParquetReader: Sendable {
                     fileData: data,
                     colChunk: colChunk,
                     schema: schemaElem,
-                    numRows: Int(rowGroup.numRows)
+                    numRows: rgRows
                 )
                 colValues.append(contentsOf: chunkValues)
             }
@@ -101,6 +111,23 @@ public enum ParquetReader: Sendable {
         public let repetitionType: Int32?
         /// Number of child elements if this is a group.
         public let numChildren: Int32?
+        /// Parquet converted type tag (e.g., `0` = UTF8, `6` = DATE).
+        public let convertedType: Int32?
+
+        /// Creates a Parquet schema element descriptor.
+        public init(
+            name: String,
+            type: Int32?,
+            repetitionType: Int32?,
+            numChildren: Int32?,
+            convertedType: Int32? = nil
+        ) {
+            self.name = name
+            self.type = type
+            self.repetitionType = repetitionType
+            self.numChildren = numChildren
+            self.convertedType = convertedType
+        }
 
         /// Whether this element represents a repeated or nested list item.
         public var isNestedList: Bool {
@@ -111,6 +138,9 @@ public enum ParquetReader: Sendable {
         public var columnDType: ColumnDType {
             switch type {
             case 1: // INT32
+                if convertedType == 6 { // DATE
+                    return .date32
+                }
                 return .int32
             case 2: // INT64
                 return .int64
@@ -201,6 +231,19 @@ public enum ParquetReader: Sendable {
 
     // MARK: – Thrift Parsers
 
+    private static func readBoundedListSize(reader: ThriftCompact.Reader) throws -> Int {
+        let listHead = try reader.readByte()
+        let rawSize = Int((listHead >> 4) & 0x0F)
+        if rawSize < 0x0F {
+            return rawSize
+        }
+        let extended = try reader.readVarint()
+        guard let size = Int(exactly: extended), size <= reader.remaining else {
+            throw SwiftMLError.parseError(line: 0, description: "Invalid or oversized Thrift list size \(extended)")
+        }
+        return size
+    }
+
     private static func parseFileMetaData(reader: ThriftCompact.Reader) throws -> FileMetaDataInfo {
         reader.pushStruct()
         var version: Int32 = 1
@@ -216,22 +259,14 @@ public enum ParquetReader: Sendable {
             case 1: // version (i32)
                 version = try reader.readZigZagI32()
             case 2: // schema (list<SchemaElement>)
-                let listHead = try reader.readByte()
-                var size = Int((listHead >> 4) & 0x0F)
-                if size == 0x0F {
-                    size = Int(try reader.readVarint())
-                }
+                let size = try readBoundedListSize(reader: reader)
                 for _ in 0..<size {
                     schema.append(try parseSchemaElement(reader: reader))
                 }
             case 3: // num_rows (i64)
                 numRows = try reader.readZigZagI64()
             case 4: // row_groups (list<RowGroup>)
-                let listHead = try reader.readByte()
-                var size = Int((listHead >> 4) & 0x0F)
-                if size == 0x0F {
-                    size = Int(try reader.readVarint())
-                }
+                let size = try readBoundedListSize(reader: reader)
                 for _ in 0..<size {
                     rowGroups.append(try parseRowGroup(reader: reader))
                 }
@@ -250,6 +285,7 @@ public enum ParquetReader: Sendable {
         var rep: Int32?
         var name = ""
         var numChildren: Int32?
+        var convertedType: Int32?
 
         while true {
             let field = try reader.readFieldBegin()
@@ -264,12 +300,14 @@ public enum ParquetReader: Sendable {
                 name = try reader.readString()
             case 5: // num_children
                 numChildren = try reader.readZigZagI32()
+            case 6: // converted_type
+                convertedType = try reader.readZigZagI32()
             default:
                 try reader.skip(type: field.type)
             }
         }
         reader.popStruct()
-        return SchemaElem(name: name, type: type, repetitionType: rep, numChildren: numChildren)
+        return SchemaElem(name: name, type: type, repetitionType: rep, numChildren: numChildren, convertedType: convertedType)
     }
 
     private static func parseRowGroup(reader: ThriftCompact.Reader) throws -> RowGroupInfo {
@@ -283,11 +321,7 @@ public enum ParquetReader: Sendable {
 
             switch field.fieldId {
             case 1: // columns (list<ColumnChunk>)
-                let listHead = try reader.readByte()
-                var size = Int((listHead >> 4) & 0x0F)
-                if size == 0x0F {
-                    size = Int(try reader.readVarint())
-                }
+                let size = try readBoundedListSize(reader: reader)
                 for _ in 0..<size {
                     columns.append(try parseColumnChunk(reader: reader))
                 }
@@ -336,11 +370,7 @@ public enum ParquetReader: Sendable {
 
             switch field.fieldId {
             case 3: // path_in_schema (list<string>)
-                let listHead = try reader.readByte()
-                var size = Int((listHead >> 4) & 0x0F)
-                if size == 0x0F {
-                    size = Int(try reader.readVarint())
-                }
+                let size = try readBoundedListSize(reader: reader)
                 for _ in 0..<size {
                     pathInSchema.append(try reader.readString())
                 }
@@ -455,6 +485,17 @@ public enum ParquetReader: Sendable {
         )
     }
 
+    private static func decompressPage(_ rawBytes: Data, codec: Int32) throws -> Data {
+        switch codec {
+        case 0: // UNCOMPRESSED
+            return rawBytes
+        case 1: // SNAPPY
+            return try SnappyDecompressor.decompress(data: rawBytes)
+        default:
+            throw SwiftMLError.unsupportedFormat("Unsupported Parquet compression codec \(codec)")
+        }
+    }
+
     private static func decodeColumnChunk(
         fileData: Data,
         colChunk: ColChunkInfo,
@@ -465,39 +506,67 @@ public enum ParquetReader: Sendable {
 
         // 1. Read Dictionary Page if present
         var dictionary: [Any?] = []
-        if let dictOffset = colChunk.dictionaryPageOffset, dictOffset > 0 && dictOffset < fileData.count {
-            let dictReader = ThriftCompact.Reader(data: fileData.subdata(in: Int(dictOffset)..<fileData.count))
-            let header = try parsePageHeader(reader: dictReader)
-            let payloadOffset = Int(dictOffset) + dictReader.offset
-            let payloadEnd = payloadOffset + Int(header.compressedPageSize)
-            guard payloadEnd <= fileData.count else {
-                throw SwiftMLError.parseError(line: 0, description: "Dictionary page exceeds file buffer")
+        if let dictOffsetRaw = colChunk.dictionaryPageOffset {
+            if dictOffsetRaw < 0 {
+                throw SwiftMLError.parseError(line: 0, description: "Negative dictionary page offset \(dictOffsetRaw)")
             }
-            let rawBytes = fileData.subdata(in: payloadOffset..<payloadEnd)
-            let decompressed = colChunk.codec == 1 ? try SnappyDecompressor.decompress(data: rawBytes) : rawBytes
-            dictionary = try decodePlainValues(payload: decompressed, schema: schema, count: header.numValues)
+            if dictOffsetRaw > 0 {
+                guard let dictOffset = Int(exactly: dictOffsetRaw), dictOffset < fileData.count else {
+                    throw SwiftMLError.parseError(line: 0, description: "Dictionary page offset \(dictOffsetRaw) out of bounds")
+                }
+                let dictReader = ThriftCompact.Reader(data: fileData, offset: dictOffset)
+                let header = try parsePageHeader(reader: dictReader)
+                guard header.compressedPageSize >= 0, header.numValues >= 0 else {
+                    throw SwiftMLError.parseError(line: 0, description: "Negative dictionary page size or value count")
+                }
+                let payloadOffset = dictOffset + dictReader.offset
+                let (payloadEnd, overflow) = payloadOffset.addingReportingOverflow(Int(header.compressedPageSize))
+                guard !overflow, payloadEnd >= payloadOffset, payloadEnd <= fileData.count else {
+                    throw SwiftMLError.parseError(line: 0, description: "Dictionary page exceeds file buffer")
+                }
+                let rawBytes = fileData.subdata(in: payloadOffset..<payloadEnd)
+                let decompressed = try decompressPage(rawBytes, codec: colChunk.codec)
+                dictionary = try decodePlainValues(payload: decompressed, schema: schema, count: header.numValues)
+            }
         }
 
         // 2. Read Data Page(s)
-        let dataOffset = Int(colChunk.dataPageOffset)
-        guard dataOffset < fileData.count else { return [] }
+        guard colChunk.dataPageOffset >= 0,
+              let dataOffset = Int(exactly: colChunk.dataPageOffset) else {
+            throw SwiftMLError.parseError(line: 0, description: "Invalid Parquet dataPageOffset: \(colChunk.dataPageOffset)")
+        }
+        guard colChunk.totalCompressedSize >= 0,
+              let totalCompressed = Int(exactly: colChunk.totalCompressedSize) else {
+            throw SwiftMLError.parseError(line: 0, description: "Invalid Parquet totalCompressedSize: \(colChunk.totalCompressedSize)")
+        }
+        guard dataOffset < fileData.count else {
+            throw SwiftMLError.parseError(line: 0, description: "Parquet dataPageOffset \(dataOffset) exceeds file size \(fileData.count)")
+        }
+
+        let (rawChunkEnd, chunkEndOverflow) = dataOffset.addingReportingOverflow(totalCompressed)
+        let chunkEnd = chunkEndOverflow ? fileData.count : min(fileData.count, rawChunkEnd)
+        guard chunkEnd >= dataOffset else {
+            throw SwiftMLError.parseError(line: 0, description: "Invalid Parquet column chunk range")
+        }
 
         // Standard Apache Parquet has uncompressed Thrift PageHeader starting with fieldId 1 (byte 0x15)
         if fileData[dataOffset] == 0x15 {
             var allValues: [Any?] = []
             var currentOffset = dataOffset
-            let chunkEnd = min(fileData.count, dataOffset + Int(colChunk.totalCompressedSize))
 
             while currentOffset < chunkEnd && allValues.count < numRows && fileData[currentOffset] == 0x15 {
-                let pageReader = ThriftCompact.Reader(data: fileData.subdata(in: currentOffset..<fileData.count))
+                let pageReader = ThriftCompact.Reader(data: fileData, offset: currentOffset)
                 let header = try parsePageHeader(reader: pageReader)
+                guard header.compressedPageSize >= 0, header.numValues >= 0 else {
+                    throw SwiftMLError.parseError(line: 0, description: "Negative Parquet data page size or value count")
+                }
                 let payloadOffset = currentOffset + pageReader.offset
-                let payloadEnd = payloadOffset + Int(header.compressedPageSize)
-                guard payloadEnd <= fileData.count else {
+                let (payloadEnd, payloadOverflow) = payloadOffset.addingReportingOverflow(Int(header.compressedPageSize))
+                guard !payloadOverflow, payloadEnd >= payloadOffset, payloadEnd <= fileData.count else {
                     throw SwiftMLError.parseError(line: 0, description: "Data page payload exceeds file buffer")
                 }
                 let rawBytes = fileData.subdata(in: payloadOffset..<payloadEnd)
-                let decompressed = colChunk.codec == 1 ? try SnappyDecompressor.decompress(data: rawBytes) : rawBytes
+                let decompressed = try decompressPage(rawBytes, codec: colChunk.codec)
 
                 let pageValues = try decodeDataPagePayload(
                     payload: decompressed,
@@ -514,11 +583,13 @@ public enum ParquetReader: Sendable {
             return allValues
         } else {
             // Fallback for legacy SwiftSci files where the entire page was Snappy-compressed
-            let chunkEnd = min(fileData.count, dataOffset + Int(colChunk.totalCompressedSize))
             let rawChunk = fileData.subdata(in: dataOffset..<chunkEnd)
-            let decompressed = colChunk.codec == 1 ? try SnappyDecompressor.decompress(data: rawChunk) : rawChunk
+            let decompressed = try decompressPage(rawChunk, codec: colChunk.codec)
             let pageReader = ThriftCompact.Reader(data: decompressed)
             let header = try parsePageHeader(reader: pageReader)
+            guard header.numValues >= 0 else {
+                throw SwiftMLError.parseError(line: 0, description: "Negative legacy Parquet page numValues")
+            }
             let payload = decompressed.subdata(in: pageReader.offset..<decompressed.count)
 
             return try decodeDataPagePayload(
@@ -533,7 +604,7 @@ public enum ParquetReader: Sendable {
         }
     }
 
-    private static func decodeDataPagePayload(
+    internal static func decodeDataPagePayload(
         payload: Data,
         schema: SchemaElem,
         numValues: Int,
@@ -554,10 +625,12 @@ public enum ParquetReader: Sendable {
             // 1. Repetition levels (if nested/repeated list)
             var repLevels: [UInt8] = []
             if schema.isNestedList {
-                guard offset + 4 <= byteCount else { return [] }
-                let repLen = Int(ptr[offset]) | (Int(ptr[offset + 1]) << 8) | (Int(ptr[offset + 2]) << 16) | (Int(ptr[offset + 3]) << 24)
+                guard 4 <= byteCount - offset else { return [] }
+                let repLenU32 = UInt32(ptr[offset]) | (UInt32(ptr[offset + 1]) << 8) | (UInt32(ptr[offset + 2]) << 16) | (UInt32(ptr[offset + 3]) << 24)
                 offset += 4
-                guard offset + repLen <= byteCount else { return [] }
+                guard let repLen = Int(exactly: repLenU32), repLen <= byteCount - offset else {
+                    throw SwiftMLError.parseError(line: 0, description: "Parquet repetition level length exceeds page payload")
+                }
                 repLevels = decodeBitLevels(ptr: ptr + offset, length: repLen, maxLevel: 1, count: numValues)
                 offset += repLen
             }
@@ -565,25 +638,35 @@ public enum ParquetReader: Sendable {
             // 2. Definition levels (if optional or nested)
             var defLevels: [UInt8] = []
             if schema.repetitionType == 1 || schema.isNestedList { // OPTIONAL or LIST
-                guard offset + 4 <= byteCount else { return [] }
-                let defLen = Int(ptr[offset]) | (Int(ptr[offset + 1]) << 8) | (Int(ptr[offset + 2]) << 16) | (Int(ptr[offset + 3]) << 24)
+                guard 4 <= byteCount - offset else { return [] }
+                let defLenU32 = UInt32(ptr[offset]) | (UInt32(ptr[offset + 1]) << 8) | (UInt32(ptr[offset + 2]) << 16) | (UInt32(ptr[offset + 3]) << 24)
                 offset += 4
-                guard offset + defLen <= byteCount else { return [] }
+                guard let defLen = Int(exactly: defLenU32), defLen <= byteCount - offset else {
+                    throw SwiftMLError.parseError(line: 0, description: "Parquet definition level length exceeds page payload")
+                }
                 let maxLevel = schema.isNestedList ? 3 : 1
                 defLevels = decodeBitLevels(ptr: ptr + offset, length: defLen, maxLevel: maxLevel, count: numValues)
                 offset += defLen
             } else {
+                // Guard against untrusted page headers declaring huge numValues for tiny payloads.
+                let maxRequiredValues = max(byteCount * 8, 65_536)
+                guard numValues <= maxRequiredValues else {
+                    throw SwiftMLError.parseError(line: 0, description: "Parquet page numValues \(numValues) exceeds payload capacity")
+                }
                 defLevels = [UInt8](repeating: 1, count: numValues)
             }
 
             // 3. Values
-            if (encoding == 8 || encoding == 7) && !dictionary.isEmpty {
+            if encoding == 8 || encoding == 7 {
                 // RLE_DICTIONARY or PLAIN_DICTIONARY
+                guard !dictionary.isEmpty else {
+                    throw SwiftMLError.parseError(line: 0, description: "Parquet dictionary-encoded page has an empty or missing dictionary")
+                }
                 guard offset < byteCount else { return [] }
                 let bitWidth = Int(ptr[offset])
                 offset += 1
 
-                let indices = decodeRLEBitPackedIndices(
+                let indices = try decodeRLEBitPackedIndices(
                     ptr: ptr,
                     offset: &offset,
                     count: byteCount,
@@ -592,7 +675,7 @@ public enum ParquetReader: Sendable {
                 )
 
                 var mappedValues: [Any?] = []
-                mappedValues.reserveCapacity(numValues)
+                mappedValues.reserveCapacity(min(numValues, 1_048_576))
                 var valIdx = 0
 
                 for i in 0..<numValues {
@@ -652,7 +735,7 @@ public enum ParquetReader: Sendable {
 
     private static func decodeBitLevels(ptr: UnsafePointer<UInt8>, length: Int, maxLevel: Int, count: Int) -> [UInt8] {
         var levels: [UInt8] = []
-        levels.reserveCapacity(count)
+        levels.reserveCapacity(min(max(0, count), 1_048_576))
         var offset = 0
         let bitWidth = maxLevel <= 1 ? 1 : 2
 
@@ -662,9 +745,12 @@ public enum ParquetReader: Sendable {
             while offset < length {
                 let b = ptr[offset]
                 offset += 1
-                header |= UInt32(b & 0x7F) << shift
+                if shift < 32 {
+                    header |= UInt32(b & 0x7F) << shift
+                }
                 if (b & 0x80) == 0 { break }
                 shift += 7
+                if shift >= 35 { break }
             }
 
             if (header & 1) == 0 {
@@ -673,13 +759,14 @@ public enum ParquetReader: Sendable {
                 guard offset < length else { break }
                 let val = ptr[offset]
                 offset += 1
-                for _ in 0..<runCount {
-                    if levels.count < count { levels.append(val) }
+                let toAppend = min(runCount, count - levels.count)
+                if toAppend > 0 {
+                    levels.append(contentsOf: repeatElement(val, count: toAppend))
                 }
             } else {
                 // Bit-packed run
                 let numGroups = Int(header >> 1)
-                let numBytes = (numGroups * 8 * bitWidth + 7) / 8
+                let numBytes = min(length - offset, (numGroups * 8 * bitWidth + 7) / 8)
                 for _ in 0..<numBytes {
                     guard offset < length else { break }
                     let byteVal = ptr[offset]
@@ -703,13 +790,23 @@ public enum ParquetReader: Sendable {
         count: Int,
         totalValues: Int,
         bitWidth: Int
-    ) -> [Int] {
+    ) throws -> [Int] {
+        guard bitWidth >= 0, bitWidth <= 32 else {
+            throw SwiftMLError.parseError(line: 0, description: "Invalid Parquet RLE/bit-packed bitWidth \(bitWidth)")
+        }
+        guard totalValues >= 0 else {
+            throw SwiftMLError.parseError(line: 0, description: "Negative Parquet RLE totalValues \(totalValues)")
+        }
         guard bitWidth > 0 else {
+            let maxZeroWidthValues = 16_777_216
+            guard totalValues <= maxZeroWidthValues else {
+                throw SwiftMLError.parseError(line: 0, description: "Parquet zero-bitWidth page value count \(totalValues) exceeds limit")
+            }
             return [Int](repeating: 0, count: totalValues)
         }
 
         var indices: [Int] = []
-        indices.reserveCapacity(totalValues)
+        indices.reserveCapacity(min(totalValues, 1_048_576))
 
         while offset < count && indices.count < totalValues {
             // Read varint header
@@ -718,50 +815,65 @@ public enum ParquetReader: Sendable {
             while offset < count {
                 let b = ptr[offset]
                 offset += 1
-                header |= UInt32(b & 0x7F) << shift
+                if shift < 32 {
+                    header |= UInt32(b & 0x7F) << shift
+                }
                 if (b & 0x80) == 0 { break }
                 shift += 7
+                if shift >= 35 {
+                    throw SwiftMLError.parseError(line: 0, description: "Malformed Parquet RLE varint header")
+                }
             }
 
             if (header & 1) == 0 {
                 // RLE run
                 let runCount = Int(header >> 1)
                 let bytesForVal = (bitWidth + 7) / 8
-                guard offset + bytesForVal <= count else { break }
+                guard bytesForVal <= count - offset else { break }
                 var val = 0
                 for b in 0..<bytesForVal {
                     val |= Int(ptr[offset + b]) << (b * 8)
                 }
                 offset += bytesForVal
-                for _ in 0..<runCount {
-                    if indices.count < totalValues { indices.append(val) }
+                let toAppend = min(runCount, totalValues - indices.count)
+                if toAppend > 0 {
+                    indices.append(contentsOf: repeatElement(val, count: toAppend))
                 }
             } else {
                 // Bit-packed run
                 let numGroups = Int(header >> 1)
-                let numValuesInRun = numGroups * 8
+                let (numValuesInRun, mulOverflow) = numGroups.multipliedReportingOverflow(by: 8)
+                guard !mulOverflow else {
+                    throw SwiftMLError.parseError(line: 0, description: "Parquet bit-packed run group count overflow")
+                }
                 var bitPos = offset * 8
-                let mask = (1 << bitWidth) - 1
+                let mask: UInt64 = (UInt64(1) << UInt64(bitWidth)) - 1
 
                 for _ in 0..<numValuesInRun {
                     guard indices.count < totalValues else { break }
                     let byteIdx = bitPos / 8
+                    guard byteIdx < count else { break }
                     let bitOffset = bitPos % 8
                     var raw: UInt64 = 0
                     for b in 0..<min(8, count - byteIdx) {
                         raw |= UInt64(ptr[byteIdx + b]) << (b * 8)
                     }
-                    indices.append(Int((raw >> bitOffset) & UInt64(mask)))
+                    indices.append(Int((raw >> UInt64(bitOffset)) & mask))
                     bitPos += bitWidth
                 }
-                offset += (numGroups * bitWidth)
+                let (advanceBytes, advOverflow) = numGroups.multipliedReportingOverflow(by: bitWidth)
+                guard !advOverflow, advanceBytes <= count - offset else {
+                    offset = count
+                    break
+                }
+                offset += advanceBytes
             }
         }
 
         return indices
     }
 
-    private static func decodePlainValues(
+    internal static func decodePlainValues(
         payload: Data,
         schema: SchemaElem,
         count: Int,
@@ -770,7 +882,7 @@ public enum ParquetReader: Sendable {
     ) throws -> [Any?] {
         guard !payload.isEmpty && count > 0 else { return [] }
 
-        return payload.withUnsafeBytes { rawBuf in
+        return try payload.withUnsafeBytes { rawBuf in
             guard let ptr = rawBuf.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
                 return []
             }
@@ -778,7 +890,7 @@ public enum ParquetReader: Sendable {
             var offset = 0
             var results: [Any?] = []
             var booleanBit = 0
-            results.reserveCapacity(count)
+            results.reserveCapacity(min(count, 1_048_576))
 
             for i in 0..<count {
                 if let defs = defLevels, i < defs.count && defs[i] == 0 {
@@ -788,13 +900,21 @@ public enum ParquetReader: Sendable {
 
                 switch schema.type {
                 case 1: // INT32
-                    guard offset + 4 <= byteCount else { results.append(nil); continue }
+                    guard 4 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN INT32 payload")
+                    }
                     let val = Int32(ptr[offset]) | (Int32(ptr[offset + 1]) << 8) | (Int32(ptr[offset + 2]) << 16) | (Int32(ptr[offset + 3]) << 24)
                     offset += 4
-                    results.append(val)
+                    if schema.convertedType == 6 { // DATE (days since 1970-01-01)
+                        results.append(Date(timeIntervalSince1970: Double(val) * 86400.0))
+                    } else {
+                        results.append(val)
+                    }
 
                 case 2: // INT64
-                    guard offset + 8 <= byteCount else { results.append(nil); continue }
+                    guard 8 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN INT64 payload")
+                    }
                     var raw: UInt64 = 0
                     for b in 0..<8 {
                         raw |= UInt64(ptr[offset + b]) << (b * 8)
@@ -803,13 +923,17 @@ public enum ParquetReader: Sendable {
                     results.append(Int64(bitPattern: raw))
 
                 case 4: // FLOAT
-                    guard offset + 4 <= byteCount else { results.append(nil); continue }
+                    guard 4 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN FLOAT payload")
+                    }
                     let raw = UInt32(ptr[offset]) | (UInt32(ptr[offset + 1]) << 8) | (UInt32(ptr[offset + 2]) << 16) | (UInt32(ptr[offset + 3]) << 24)
                     offset += 4
                     results.append(Float(bitPattern: raw))
 
                 case 5: // DOUBLE
-                    guard offset + 8 <= byteCount else { results.append(nil); continue }
+                    guard 8 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN DOUBLE payload")
+                    }
                     var raw: UInt64 = 0
                     for b in 0..<8 {
                         raw |= UInt64(ptr[offset + b]) << (b * 8)
@@ -819,21 +943,29 @@ public enum ParquetReader: Sendable {
 
                 case 0: // BOOLEAN
                     if legacyBooleanBytes {
-                        guard offset < byteCount else { results.append(nil); continue }
+                        guard offset < byteCount else {
+                            throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN BOOLEAN payload")
+                        }
                         results.append(ptr[offset] != 0)
                         offset += 1
                     } else {
                         let byte = booleanBit / 8
-                        guard byte < byteCount else { results.append(nil); continue }
+                        guard byte < byteCount else {
+                            throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN BOOLEAN bit-packed payload")
+                        }
                         results.append((ptr[byte] & UInt8(1 << (booleanBit % 8))) != 0)
                         booleanBit += 1
                     }
 
                 case 6: // BYTE_ARRAY
-                    guard offset + 4 <= byteCount else { results.append(nil); continue }
-                    let strLen = Int(ptr[offset]) | (Int(ptr[offset + 1]) << 8) | (Int(ptr[offset + 2]) << 16) | (Int(ptr[offset + 3]) << 24)
+                    guard 4 <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN BYTE_ARRAY length")
+                    }
+                    let strLenU32 = UInt32(ptr[offset]) | (UInt32(ptr[offset + 1]) << 8) | (UInt32(ptr[offset + 2]) << 16) | (UInt32(ptr[offset + 3]) << 24)
                     offset += 4
-                    guard offset + strLen <= byteCount else { results.append(nil); continue }
+                    guard let strLen = Int(exactly: strLenU32), strLen <= byteCount - offset else {
+                        throw SwiftMLError.parseError(line: 0, description: "Truncated Parquet PLAIN BYTE_ARRAY payload")
+                    }
                     let strBytes = UnsafeBufferPointer(start: ptr + offset, count: strLen)
                     let str = String(decoding: strBytes, as: UTF8.self)
                     offset += strLen

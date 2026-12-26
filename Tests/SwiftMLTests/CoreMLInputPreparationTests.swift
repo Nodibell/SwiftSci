@@ -9,7 +9,6 @@ struct CoreMLInputPreparationTests {
         try await checkDirectPreparation(bytes: bytes)
     }
 
-    @available(macOS 15, *)
     @Test func float16MatchesStagedAndDrainsConcurrentOwners() async throws {
         try await checkDirectPreparation(bytes: 2)
     }

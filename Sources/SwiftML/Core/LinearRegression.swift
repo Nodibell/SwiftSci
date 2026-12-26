@@ -124,6 +124,8 @@ public actor LinearRegression: RegressorEstimator {
     }
     
     /// Fits the linear regression model to the features X and target values y (Sendable interface).
+    ///
+    /// Zero-feature rows (`[[], []]`) are supported as an intercept-only model whose bias matches the target mean.
     /// - Parameters:
     ///   - features: 2D array of input feature vectors of shape `[N, P]`.
     ///   - targets: 1D array of ground-truth target values of length `N`.
@@ -164,6 +166,10 @@ public actor LinearRegression: RegressorEstimator {
 
     /// Fits compact columns without constructing nested rows. CPU refinement and fallback
     /// use the same numerical implementation as the row-array interface.
+    ///
+    /// Unlike the row-array interface (which allows 0-feature intercept-only rows `[[], []]`),
+    /// prepared batches require at least one named feature column and throw ``SwiftMLError/emptyInput``
+    /// when `columnCount == 0`.
     public func fit(features: PreparedNumericBatch, targets: [Double]) async throws {
         guard features.rowCount > 0, features.columnCount > 0 else { throw SwiftMLError.emptyInput }
         try features.requireFinite()
@@ -185,41 +191,52 @@ public actor LinearRegression: RegressorEstimator {
         let numSamples = features.count, numFeatures = features.width
         guard numSamples <= Int32.max, numFeatures < Int32.max,
               !numSamples.multipliedReportingOverflow(by: numFeatures + 1).overflow else {
-            throw SwiftMLError.invalidParameter("Regression dimensions exceed the solver capacity")
+            throw SwiftMLError.resourceLimitExceeded(resource: .backendWorkspace, detail: "Regression dimensions exceed the LAPACK solver limits")
         }
         let device = await HardwareRouter.shared.resolveDevice(for: "LinearRegression", sampleCount: numSamples,
             featureCount: numFeatures, requestedDevice: requestedDevice)
         // Audit A-085: the exact solution first, on every device. Gradient descent on the GPU stopped short of it.
+        let previousDevice = resolvedDevice
+        let previousFallbackReason = fallbackReason
+        let analyticalFailure: String
         do {
             try fitCPUAnalytical(features: features, targets: targets)
             resolvedDevice = .cpu
             return
         } catch {
-            fallbackReason = "\(error)"
+            analyticalFailure = "\(error)"
         }
-        resolvedDevice = device
-        #if canImport(MLX)
-        switch device {
-        case .cpu:
-            try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
-        case .gpu, .ane, .auto:
-            try Device.withDefaultDevice(.gpu) {
-                if numFeatures == 0 {
-                    let X = MLXArray([Float]()).reshaped([numSamples, 0])
-                    let y = MLXArray(targets.map { Float($0) })
-                    try fitGPU(X: X, y: y, learningRate: learningRate, epochs: epochs)
-                    return
-                }
-                try ScopedGPURead.withMatrix(rows:numSamples,columns:numFeatures,value: { features[$0,$1] }) { X in
-                    let y = MLXArray(targets.map { Float($0) })
-                    try fitGPU(X: X, y: y, learningRate: learningRate, epochs: epochs)
+        // Device and fallback diagnostics are committed only after the fallback training succeeds (R5-ML-5).
+        do {
+            fallbackReason = analyticalFailure
+            resolvedDevice = device
+            #if canImport(MLX)
+            switch device {
+            case .cpu:
+                try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
+            case .gpu, .ane, .auto:
+                try Device.withDefaultDevice(.gpu) {
+                    if numFeatures == 0 {
+                        let X = MLXArray([Float]()).reshaped([numSamples, 0])
+                        let y = MLXArray(targets.map { Float($0) })
+                        try fitGPU(X: X, y: y, learningRate: learningRate, epochs: epochs)
+                        return
+                    }
+                    try ScopedGPURead.withMatrix(rows:numSamples,columns:numFeatures,value: { features[$0,$1] }) { X in
+                        let y = MLXArray(targets.map { Float($0) })
+                        try fitGPU(X: X, y: y, learningRate: learningRate, epochs: epochs)
+                    }
                 }
             }
+            #else
+            resolvedDevice = .cpu
+            try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
+            #endif
+        } catch {
+            resolvedDevice = previousDevice
+            fallbackReason = previousFallbackReason
+            throw error
         }
-        #else
-        resolvedDevice = .cpu
-        try fitCPUGradientDescent(features: features, targets: targets, learningRate: Double(learningRate), epochs: epochs)
-        #endif
     }
 
     // MARK: - CPU Backend (LAPACK OLS & Fallback GD)
@@ -389,6 +406,7 @@ public actor LinearRegression: RegressorEstimator {
         var b = 0.0
         
         for _ in 0..<epochs {
+            try Task.checkCancellation()
             var predictions = [Double](repeating: 0.0, count: numSamples)
             for i in 0..<numSamples {
                 var sum = 0.0
@@ -425,6 +443,10 @@ public actor LinearRegression: RegressorEstimator {
                 w[j] -= lr * gradW[j]
             }
             b -= lr * gradB
+        }
+        
+        guard b.isFinite, w.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.trainingFailed("Gradient descent diverged: weights or bias overflowed to NaN or Infinity. Try a lower learning rate.")
         }
         
         self.cpuWeights = w

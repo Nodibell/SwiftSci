@@ -1,5 +1,6 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 import SwiftStats
 
 /// Seasonal AutoRegressive Integrated Moving Average (SARIMA) time-series forecasting model actor.
@@ -30,6 +31,79 @@ public actor SARIMAModel {
     /// aligned so that `residuals[t - warmUp] == series[t] - fittedValues[t]` for `t >= warmUp`.
     public private(set) var residuals: [Double] = []
     public private(set) var isFitted: Bool = false
+    /// Whether multiplicative cross-term OLS refinement succeeded during the last fit.
+    public private(set) var refinementApplied: Bool = false
+    /// Diagnostic reason when multiplicative cross-term OLS refinement was skipped or fell back,
+    /// or `nil` when refinement succeeded or no multiplicative cross-terms were present.
+    public private(set) var refinementSkippedReason: String? = nil
+
+    internal struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let p: Int
+        let d: Int
+        let q: Int
+        let P: Int
+        let D: Int
+        let Q: Int
+        let s: Int
+        let arCoefficients: [Double]
+        let maCoefficients: [Double]
+        let seasonalArCoefficients: [Double]
+        let seasonalMaCoefficients: [Double]
+        let intercept: Double
+        let series: [Double]
+        let diffSeries: [Double]
+        let fittedValues: [Double]
+        let residuals: [Double]
+    }
+
+    internal init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "SARIMAModel")
+        guard state.p >= 0 else { throw ForecastError.invalidAROrder(state.p) }
+        guard state.d >= 0 else { throw ForecastError.invalidDifferencing(state.d) }
+        guard state.q >= 0 else { throw ForecastError.invalidMAOrder(state.q) }
+        guard state.P >= 0 else { throw ForecastError.invalidAROrder(state.P) }
+        guard state.D >= 0 else { throw ForecastError.invalidDifferencing(state.D) }
+        guard state.Q >= 0 else { throw ForecastError.invalidMAOrder(state.Q) }
+        guard state.s >= 1 else { throw ForecastError.invalidSeasonalPeriod(state.s) }
+        let (seasonalDiff, seasonalOverflow) = state.D.multipliedReportingOverflow(by: state.s)
+        let (totalDiff, diffOverflow) = state.d.addingReportingOverflow(seasonalDiff)
+        let (expectedSeriesCount, seriesOverflow) = state.diffSeries.count.addingReportingOverflow(totalDiff)
+        guard !seasonalOverflow, !diffOverflow, !seriesOverflow,
+              state.arCoefficients.count == state.p,
+              state.maCoefficients.count == state.q,
+              state.seasonalArCoefficients.count == state.P,
+              state.seasonalMaCoefficients.count == state.Q,
+              !state.series.isEmpty,
+              !state.diffSeries.isEmpty,
+              state.series.count == expectedSeriesCount,
+              state.fittedValues.count == state.series.count,
+              state.residuals.count == state.diffSeries.count else {
+            throw ForecastError.invalidParameter("SARIMAModel persisted state has inconsistent dimensions.")
+        }
+        try ForecastValidation.ensureFinite(state.arCoefficients)
+        try ForecastValidation.ensureFinite(state.maCoefficients)
+        try ForecastValidation.ensureFinite(state.seasonalArCoefficients)
+        try ForecastValidation.ensureFinite(state.seasonalMaCoefficients)
+        try ForecastValidation.ensureFinite(state.intercept)
+        try ForecastValidation.ensureFinite(state.series)
+        try ForecastValidation.ensureFinite(state.diffSeries)
+        try ForecastValidation.ensureFinite(state.fittedValues)
+        try ForecastValidation.ensureFinite(state.residuals)
+
+        self.order = (state.p, state.d, state.q)
+        self.seasonalOrder = (state.P, state.D, state.Q, state.s)
+        self.arCoefficients = state.arCoefficients
+        self.maCoefficients = state.maCoefficients
+        self.seasonalArCoefficients = state.seasonalArCoefficients
+        self.seasonalMaCoefficients = state.seasonalMaCoefficients
+        self.intercept = state.intercept
+        self.series = state.series
+        self.diffSeries = state.diffSeries
+        self.fittedValues = state.fittedValues
+        self.residuals = state.residuals
+        self.isFitted = true
+    }
 
     /// Creates a new SARIMA model instance with specified non-seasonal and seasonal orders.
     ///
@@ -55,6 +129,53 @@ public actor SARIMAModel {
         self.seasonalOrder = (P, D, Q, s)
     }
 
+    private struct FittedSnapshot {
+        let isFitted: Bool
+        let arCoefficients: [Double]
+        let maCoefficients: [Double]
+        let seasonalArCoefficients: [Double]
+        let seasonalMaCoefficients: [Double]
+        let intercept: Double
+        let series: [Double]
+        let diffSeries: [Double]
+        let fittedValues: [Double]
+        let residuals: [Double]
+        let refinementApplied: Bool
+        let refinementSkippedReason: String?
+    }
+
+    private func captureFittedSnapshot() -> FittedSnapshot {
+        FittedSnapshot(
+            isFitted: isFitted,
+            arCoefficients: arCoefficients,
+            maCoefficients: maCoefficients,
+            seasonalArCoefficients: seasonalArCoefficients,
+            seasonalMaCoefficients: seasonalMaCoefficients,
+            intercept: intercept,
+            series: series,
+            diffSeries: diffSeries,
+            fittedValues: fittedValues,
+            residuals: residuals,
+            refinementApplied: refinementApplied,
+            refinementSkippedReason: refinementSkippedReason
+        )
+    }
+
+    private func restoreFittedSnapshot(_ snapshot: FittedSnapshot) {
+        self.isFitted = snapshot.isFitted
+        self.arCoefficients = snapshot.arCoefficients
+        self.maCoefficients = snapshot.maCoefficients
+        self.seasonalArCoefficients = snapshot.seasonalArCoefficients
+        self.seasonalMaCoefficients = snapshot.seasonalMaCoefficients
+        self.intercept = snapshot.intercept
+        self.series = snapshot.series
+        self.diffSeries = snapshot.diffSeries
+        self.fittedValues = snapshot.fittedValues
+        self.residuals = snapshot.residuals
+        self.refinementApplied = snapshot.refinementApplied
+        self.refinementSkippedReason = snapshot.refinementSkippedReason
+    }
+
     private func resetFittedState() {
         self.isFitted = false
         self.arCoefficients = []
@@ -66,20 +187,25 @@ public actor SARIMAModel {
         self.diffSeries = []
         self.fittedValues = []
         self.residuals = []
+        self.refinementApplied = false
+        self.refinementSkippedReason = nil
     }
 
     /// Fits the SARIMA model to the given time series using two-stage conditional least squares
     /// with multiplicative polynomial cross-term refinement.
     ///
+    /// Fitting is transactional: if refitting fails, the previously fitted state and forecasts are preserved unchanged.
+    ///
     /// - Parameter series: Array of historical numerical observations.
     /// - Throws: `ForecastError` if series contains NaNs/Infs, is empty, has insufficient length,
     ///   yields non-invertible moving-average polynomials, or produces non-finite residuals/fitted values.
-    public func fit(series: [Double]) throws {
+    public func fit(series: [Double]) async throws {
+        let previousState = captureFittedSnapshot()
         resetFittedState()
         do {
             try performFit(series: series)
         } catch {
-            resetFittedState()
+            restoreFittedSnapshot(previousState)
             throw error
         }
     }
@@ -224,6 +350,8 @@ public actor SARIMAModel {
 
         // Refine with multiplicative polynomial cross-terms if both non-seasonal and seasonal orders exist
         let hasCrossTerms = (order.p > 0 && seasonalOrder.P > 0) || (order.q > 0 && seasonalOrder.Q > 0)
+        var appliedRefinement = false
+        var skippedReason: String? = nil
         if hasCrossTerms {
             let refineIterations = 2
             for _ in 0..<refineIterations {
@@ -254,10 +382,18 @@ public actor SARIMAModel {
                     yAdjusted[i] = diffSeries[t] + crossAR - crossMA
                 }
 
-                if yAdjusted.allSatisfy(\.isFinite),
-                   let refined = try? solveLeastSquares(X: XMat, y: yAdjusted, rows: numSamples, cols: numCoeffs) {
-                    coeffs = refined
-                    (curIntercept, curAR, curSAR, curMA, curSMA) = extractCoefficients(coeffs)
+                if !yAdjusted.allSatisfy(\.isFinite) {
+                    skippedReason = "Adjusted cross-term targets contained non-finite values; kept prior OLS estimate."
+                } else {
+                    do {
+                        let refined = try solveLeastSquares(X: XMat, y: yAdjusted, rows: numSamples, cols: numCoeffs)
+                        coeffs = refined
+                        (curIntercept, curAR, curSAR, curMA, curSMA) = extractCoefficients(coeffs)
+                        appliedRefinement = true
+                        skippedReason = nil
+                    } catch {
+                        skippedReason = "Cross-term OLS refinement failed (\(error)); kept prior OLS estimate."
+                    }
                 }
             }
         }
@@ -268,6 +404,8 @@ public actor SARIMAModel {
         try ForecastValidation.ensureFinite(curMA)
         try ForecastValidation.ensureFinite(curSMA)
         try ForecastValidation.ensureMAInvertible(ma: curMA, seasonalMA: curSMA)
+        self.refinementApplied = appliedRefinement
+        self.refinementSkippedReason = skippedReason
 
         // 4. In-sample multi-lag multiplicative recursion to produce fitted values and residuals
         var diffFitted = [Double](repeating: 0.0, count: nDiff)
@@ -385,8 +523,13 @@ public actor SARIMAModel {
         guard isFitted else { throw ForecastError.notFitted }
         try ForecastValidation.ensureFinite(residuals)
         guard !residuals.isEmpty else { throw ForecastError.insufficientLength(minimum: 1, got: 0) }
-        let n = Double(residuals.count)
-        let mse = vDSP.sumOfSquares(residuals) / n
+        let startIdx = Swift.max(
+            order.p + seasonalOrder.P * seasonalOrder.s,
+            order.q + seasonalOrder.Q * seasonalOrder.s
+        )
+        let validResiduals = startIdx < residuals.count ? Array(residuals[startIdx...]) : residuals
+        let n = Double(validResiduals.count)
+        let mse = vDSP.sumOfSquares(validResiduals) / n
         try ForecastValidation.ensureFinite(mse)
         let k = Double(1 + order.p + order.q + seasonalOrder.P + seasonalOrder.Q)
         return (mse, k, n)
@@ -612,5 +755,54 @@ public actor SARIMAModel {
         }
 
         return current
+    }
+}
+
+extension SARIMAModel: Fittable, Persistable {
+    internal func persistedState() throws -> PersistedState {
+        guard isFitted else { throw ForecastError.notFitted }
+        return PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            p: order.p,
+            d: order.d,
+            q: order.q,
+            P: seasonalOrder.P,
+            D: seasonalOrder.D,
+            Q: seasonalOrder.Q,
+            s: seasonalOrder.s,
+            arCoefficients: arCoefficients,
+            maCoefficients: maCoefficients,
+            seasonalArCoefficients: seasonalArCoefficients,
+            seasonalMaCoefficients: seasonalMaCoefficients,
+            intercept: intercept,
+            series: series,
+            diffSeries: diffSeries,
+            fittedValues: fittedValues,
+            residuals: residuals
+        )
+    }
+
+    /// Fits the SARIMA model on a 1D time series (`Fittable` conformance).
+    /// - Parameter input: 1D temporal time-series observations array.
+    /// - Throws: `ForecastError` if validation or fitting fails.
+    public func fit(_ input: [Double]) async throws {
+        try await fit(series: input)
+    }
+
+    /// Saves the full fitted `SARIMAModel` state to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model is not fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        let state = try persistedState()
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `SARIMAModel` from `url` without retraining.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `SARIMAModel` ready for forecasting.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> SARIMAModel {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try SARIMAModel(persistedState: state)
     }
 }

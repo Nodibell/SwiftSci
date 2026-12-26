@@ -7,14 +7,14 @@ import SwiftDataFrame
 struct SparseMatrixTests {
 
     @Test("SparseMatrix creation from dense array, nnz and sparsity")
-    func testDenseToSparseConversion() {
+    func testDenseToSparseConversion() throws {
         let dense: [[Double]] = [
             [1.0, 0.0, 0.0, 4.0],
             [0.0, 2.0, 0.0, 0.0],
             [0.0, 0.0, 3.0, 0.0]
         ]
 
-        let csr = SparseMatrix(dense: dense, format: .csr)
+        let csr = try SparseMatrix(dense: dense, format: .csr)
         #expect(csr.rowCount == 3)
         #expect(csr.colCount == 4)
         #expect(csr.nnz == 4)
@@ -32,14 +32,14 @@ struct SparseMatrixTests {
     }
 
     @Test("SparseMatrix CSC format conversion")
-    func testCSCConversion() {
+    func testCSCConversion() throws {
         let dense: [[Double]] = [
             [5.0, 0.0],
             [0.0, 8.0],
             [3.0, 0.0]
         ]
 
-        let csr = SparseMatrix(dense: dense, format: .csr)
+        let csr = try SparseMatrix(dense: dense, format: .csr)
         let csc = csr.toCSC()
         #expect(csc.format == .csc)
         #expect(csc.rowCount == 3)
@@ -63,7 +63,7 @@ struct SparseMatrixTests {
             [4.0, 0.0, 5.0]
         ]
 
-        let csr = SparseMatrix(dense: dense, format: .csr)
+        let csr = try SparseMatrix(dense: dense, format: .csr)
         let vec: [Double] = [2.0, 3.0, 4.0]
 
         // Expected:
@@ -93,8 +93,8 @@ struct SparseMatrixTests {
             [0.0, 5.0]
         ]
 
-        let A = SparseMatrix(dense: A_dense)
-        let B = SparseMatrix(dense: B_dense)
+        let A = try SparseMatrix(dense: A_dense)
+        let B = try SparseMatrix(dense: B_dense)
 
         // C = [[3.0, 4.0], [0.0, 10.0]]
         let C = try A.multiply(matrix: B)
@@ -107,13 +107,13 @@ struct SparseMatrixTests {
     }
 
     @Test("SparseMatrix transpose")
-    func testTranspose() {
+    func testTranspose() throws {
         let dense: [[Double]] = [
             [1.0, 2.0, 3.0],
             [0.0, 0.0, 4.0]
         ]
 
-        let csr = SparseMatrix(dense: dense)
+        let csr = try SparseMatrix(dense: dense)
         let transposed = csr.transpose()
         #expect(transposed.rowCount == 3)
         #expect(transposed.colCount == 2)
@@ -138,7 +138,7 @@ struct SparseMatrixTests {
             dense[r][c2] = Double(c2 + 1)
         }
 
-        let sparse = SparseMatrix(dense: dense)
+        let sparse = try SparseMatrix(dense: dense)
         #expect(sparse.nnz >= 128)
         #expect(sparse.rowCount >= 64)
 
@@ -154,5 +154,33 @@ struct SparseMatrixTests {
             }
             #expect(abs(y[r] - expected) < 1e-9)
         }
+    }
+
+    @Test("SparseMatrix initializers throw on invalid components instead of crashing")
+    func testInvalidComponentsThrow() {
+        #expect(throws: SwiftMLError.self) {
+            try SparseMatrix(rowCount: -1, colCount: 2, values: [], colIndices: [], rowPointers: [0])
+        }
+        #expect(throws: SwiftMLError.self) {
+            try SparseMatrix(rowCount: 1, colCount: 2, values: [1.0], colIndices: [], rowPointers: [0, 1])
+        }
+        #expect(throws: SwiftMLError.self) {
+            try SparseMatrix(rowCount: 2, colCount: 2, values: [1.0], colIndices: [0], rowPointers: [0, 1])
+        }
+        #expect(throws: SwiftMLError.self) {
+            try SparseMatrix(rowCount: 2, colCount: 2, values: [1.0, 2.0], colIndices: [0, 1], rowPointers: [0, 2, 1])
+        }
+        #expect(throws: SwiftMLError.self) {
+            try SparseMatrix(rowCount: 1, colCount: 2, values: [1.0], colIndices: [2], rowPointers: [0, 1])
+        }
+        #expect(throws: SwiftMLError.self) {
+            try SparseMatrix(rowCount: 2, colCount: 1, format: .csc, values: [1.0], innerIndices: [5], outerPointers: [0, 1])
+        }
+        #expect(throws: SwiftMLError.self) {
+            try SparseMatrix(dense: [[1.0, 0.0], [2.0]])
+        }
+        let valid = try? SparseMatrix(rowCount: 2, colCount: 2, values: [1.0, 2.0], colIndices: [1, 0], rowPointers: [0, 1, 2])
+        #expect(valid?[0, 1] == 1.0)
+        #expect(valid?[1, 0] == 2.0)
     }
 }

@@ -7,6 +7,8 @@ public enum HNSWError: Error, LocalizedError, Sendable, Equatable {
     case emptyVector
     /// Thrown when a vector's dimensionality does not match the established index dimension.
     case dimensionMismatch(expected: Int, actual: Int)
+    /// Thrown when a construction or search parameter is out of range (`M`, `efConstruction`, `efSearch`, `topK`).
+    case invalidParameter(name: String, value: Int, requirement: String)
 
     /// Human-readable error description.
     public var errorDescription: String? {
@@ -15,6 +17,8 @@ public enum HNSWError: Error, LocalizedError, Sendable, Equatable {
             return "HNSW vector cannot be empty."
         case .dimensionMismatch(let expected, let actual):
             return "HNSW vector dimension mismatch: expected \(expected), got \(actual)."
+        case .invalidParameter(let name, let value, let requirement):
+            return "HNSW \(name) is \(value); it must be \(requirement)."
         }
     }
 }
@@ -100,6 +104,8 @@ public actor HNSWIndex {
     ///   - efConstruction: Candidate evaluation pool size during graph construction. Default is `200`.
     ///   - efSearch: Candidate evaluation pool size during query search. Default is `50`.
     ///   - seed: Random seed for reproducible graph level construction. Default is `42`.
+    /// - Throws: ``HNSWError/invalidParameter(name:value:requirement:)`` when `M` is not greater than 1,
+    ///   `efConstruction` is below `M`, or `efSearch` is below 1.
     ///
     /// ## Thread Safety
     /// Actor-isolated initialization ensuring strict thread safety.
@@ -112,10 +118,12 @@ public actor HNSWIndex {
         efConstruction: Int = 200,
         efSearch: Int = 50,
         seed: Int = 42
-    ) {
-        precondition(M > 1, "M must be greater than 1")
-        precondition(efConstruction >= M, "efConstruction must be at least M")
-        precondition(efSearch >= 1, "efSearch must be at least 1")
+    ) throws {
+        guard M > 1 else { throw HNSWError.invalidParameter(name: "M", value: M, requirement: "greater than 1") }
+        guard efConstruction >= M else {
+            throw HNSWError.invalidParameter(name: "efConstruction", value: efConstruction, requirement: "at least M (\(M))")
+        }
+        guard efSearch >= 1 else { throw HNSWError.invalidParameter(name: "efSearch", value: efSearch, requirement: "at least 1") }
 
         self.metric = metric
         self.M = M
@@ -270,12 +278,17 @@ public actor HNSWIndex {
     ///   - query: Dense numerical query embedding vector.
     ///   - topK: Number of nearest neighbors to retrieve. Default is `10`.
     ///   - efSearch: Dynamic candidate queue depth during traversal. Overrides the default when specified.
-    /// - Throws: ``HNSWError`` if `query` is empty or its dimension does not match the index dimension.
+    /// - Throws: ``HNSWError`` if `query` is empty, its dimension does not match the index dimension, or `topK` or
+    ///   `efSearch` is not positive.
     /// - Returns: An ordered array of `VectorSearchResult` instances, sorted closest to farthest.
     public func searchValidated(query: [Double], topK: Int = 10, efSearch: Int? = nil) throws -> [VectorSearchResult] {
         guard !query.isEmpty else { throw HNSWError.emptyVector }
         if let expectedDim = dimension, query.count != expectedDim {
             throw HNSWError.dimensionMismatch(expected: expectedDim, actual: query.count)
+        }
+        guard topK > 0 else { throw HNSWError.invalidParameter(name: "topK", value: topK, requirement: "positive") }
+        if let efSearch, efSearch < 1 {
+            throw HNSWError.invalidParameter(name: "efSearch", value: efSearch, requirement: "at least 1")
         }
         return search(query: query, topK: topK, efSearch: efSearch)
     }
@@ -286,7 +299,9 @@ public actor HNSWIndex {
     ///   - query: Dense numerical query embedding vector.
     ///   - topK: Number of nearest neighbors to retrieve. Default is `10`.
     ///   - efSearch: Dynamic candidate queue depth during traversal. Overrides the default when specified.
-    /// - Returns: An ordered array of `VectorSearchResult` instances, sorted closest to farthest.
+    /// - Returns: An ordered array of `VectorSearchResult` instances, sorted closest to farthest. Empty when the
+    ///   index is empty, the query dimension does not match, or `topK` is not positive; use
+    ///   ``searchValidated(query:topK:efSearch:)`` to get an error instead.
     ///
     /// ## Thread Safety
     /// Thread-safe via actor isolation.
@@ -297,7 +312,7 @@ public actor HNSWIndex {
     public func search(query: [Double], topK: Int = 10, efSearch: Int? = nil) -> [VectorSearchResult] {
         guard !nodes.isEmpty, let ep = enterPoint else { return [] }
         if let expectedDim = dimension, query.count != expectedDim { return [] }
-        precondition(topK > 0, "topK must be positive")
+        guard topK > 0 else { return [] }
 
         let effectiveEf = max(topK, efSearch ?? self.efSearch)
         var currObj = ep

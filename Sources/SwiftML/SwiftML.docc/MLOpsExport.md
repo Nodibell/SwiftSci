@@ -16,13 +16,17 @@ SwiftSci implements binary Protocol Buffer serialization directly conforming to 
 | :--- | :--- | :--- |
 | `LinearRegression` | `GLMRegressor` | CPU |
 | `LogisticRegression` | `GLMClassifier` | CPU |
+| `LinearSVC` | `GLMClassifier` | CPU |
 | `OneVsRestClassifier` | `GLMClassifier` (binary or multiclass OneVsRest) | CPU |
 | `DecisionTreeClassifier` | `TreeEnsembleClassifier` | CPU |
 | `DecisionTreeRegressor` | `TreeEnsembleRegressor` | CPU |
 | `RandomForestClassifier` | `TreeEnsembleClassifier` (multi-tree) | CPU |
 | `RandomForestRegressor` | `TreeEnsembleRegressor` (multi-tree) | CPU |
 | `GradientBoostedTreesRegressor` | `TreeEnsembleRegressor` (additive GBDT) | CPU |
+| `HistGradientBoostingClassifier` | `TreeEnsembleClassifier` (SoftMax GBDT) | CPU |
+| `HistGradientBoostingRegressor` | `TreeEnsembleRegressor` (histogram GBDT) | CPU |
 | `MLPClassifier` / `MLPRegressor` | `NeuralNetwork` | CPU / GPU / Neural Engine |
+| `AutoMLFittedModel` (`SwiftOptimize`) | Delegates to fitted estimator | Depends on winner |
 
 Core ML evaluates GLM and tree-ensemble models on the CPU; only `NeuralNetwork` models are eligible for the GPU or Neural Engine, and Core ML decides at load time.
 

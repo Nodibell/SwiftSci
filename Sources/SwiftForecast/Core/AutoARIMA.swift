@@ -1,16 +1,49 @@
 import Foundation
 import Accelerate
+import SwiftDataFrame
 
 /// Information criterion utilized for model selection in `AutoARIMA`.
-public enum AutoARIMACriterion: String, Sendable, Codable {
+public struct AutoARIMACriterion: RawRepresentable, Sendable, Equatable, Hashable, Codable {
+    /// Stable string identifier for the information criterion (`"aic"` or `"bic"`).
+    public let rawValue: String
+
+    /// Creates an `AutoARIMACriterion` from its string identifier, returning `nil` for unsupported values.
+    public init?(rawValue: String) {
+        switch rawValue {
+        case "aic", "bic":
+            self.rawValue = rawValue
+        default:
+            return nil
+        }
+    }
+
     /// Akaike Information Criterion: \(2k - 2\ln(L)\).
-    case aic
+    public static let aic = AutoARIMACriterion(rawValue: "aic")!
     /// Bayesian Information Criterion: \(k\ln(N) - 2\ln(L)\).
-    case bic
+    public static let bic = AutoARIMACriterion(rawValue: "bic")!
+
+    /// Encodes the criterion as a single string value.
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
+    }
+
+    /// Decodes a criterion from its string raw value.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let value = Self(rawValue: raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown AutoARIMACriterion rawValue: '\(raw)'"
+            )
+        }
+        self = value
+    }
 }
 
 /// A structure identifying the selected ARIMA / SARIMA order.
-public struct AutoARIMAOrder: Sendable, Equatable, CustomStringConvertible {
+public struct AutoARIMAOrder: Sendable, Equatable, CustomStringConvertible, Codable {
     /// Non-seasonal autoregressive order \(p\).
     public let p: Int
     /// Non-seasonal degree of differencing \(d\).
@@ -109,12 +142,6 @@ public actor AutoARIMA {
     /// > rather than performing a random subsampling or exhaustive evaluation of the entire grid.
     public let maxCandidates: Int
 
-    /// Deprecated backwards-compatible alias for `maxCandidates`.
-    @available(*, deprecated, renamed: "maxCandidates")
-    public var maxIterations: Int {
-        maxCandidates
-    }
-
     /// The winning model order found during fitting (nil if not fitted).
     public private(set) var bestOrder: AutoARIMAOrder?
 
@@ -132,6 +159,80 @@ public actor AutoARIMA {
 
     /// Cached series from the fit call.
     private var fittedSeries: [Double]?
+
+    private struct LeaderboardEntry: Codable, Sendable {
+        let order: String
+        let score: Double
+    }
+
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let maxP: Int
+        let maxD: Int
+        let maxQ: Int
+        let fixedD: Int?
+        let seasonal: Bool
+        let seasonalPeriod: Int
+        let maxSeasonalP: Int
+        let maxSeasonalD: Int
+        let maxSeasonalQ: Int
+        let maxCandidates: Int
+        let criterion: AutoARIMACriterion
+        let bestOrder: AutoARIMAOrder
+        let bestScore: Double
+        let leaderboard: [LeaderboardEntry]
+        let fittedSeries: [Double]
+        let arimaState: ARIMAModel.PersistedState?
+        let sarimaState: SARIMAModel.PersistedState?
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ForecastPersistence.validateFormatVersion(state.formatVersion, modelName: "AutoARIMA")
+        guard state.maxP >= 0 else { throw ForecastError.invalidAROrder(state.maxP) }
+        guard state.maxD >= 0 else { throw ForecastError.invalidDifferencing(state.maxD) }
+        guard state.maxQ >= 0 else { throw ForecastError.invalidMAOrder(state.maxQ) }
+        if let fixedD = state.fixedD {
+            guard fixedD >= 0 else { throw ForecastError.invalidDifferencing(fixedD) }
+        }
+        if state.seasonal {
+            guard state.seasonalPeriod >= 2 else { throw ForecastError.invalidSeasonalPeriod(state.seasonalPeriod) }
+            guard state.maxSeasonalP >= 0 else { throw ForecastError.invalidAROrder(state.maxSeasonalP) }
+            guard state.maxSeasonalD >= 0 else { throw ForecastError.invalidDifferencing(state.maxSeasonalD) }
+            guard state.maxSeasonalQ >= 0 else { throw ForecastError.invalidMAOrder(state.maxSeasonalQ) }
+        }
+        guard state.maxCandidates > 0 else {
+            throw ForecastError.insufficientLength(minimum: 1, got: state.maxCandidates)
+        }
+        try ForecastValidation.ensureFinite(state.bestScore)
+        try ForecastValidation.ensureFinite(state.fittedSeries)
+        for entry in state.leaderboard {
+            try ForecastValidation.ensureFinite(entry.score)
+        }
+        guard (state.arimaState != nil) != (state.sarimaState != nil) else {
+            throw ForecastError.invalidParameter("AutoARIMA persisted state must contain either an ARIMA or SARIMA winning model.")
+        }
+
+        let restoredARIMA: ARIMAModel? = try state.arimaState.map { try ARIMAModel(persistedState: $0) }
+        let restoredSARIMA: SARIMAModel? = try state.sarimaState.map { try SARIMAModel(persistedState: $0) }
+
+        self.maxP = state.maxP
+        self.maxD = state.maxD
+        self.maxQ = state.maxQ
+        self.fixedD = state.fixedD
+        self.seasonal = state.seasonal
+        self.seasonalPeriod = state.seasonalPeriod
+        self.maxSeasonalP = state.maxSeasonalP
+        self.maxSeasonalD = state.maxSeasonalD
+        self.maxSeasonalQ = state.maxSeasonalQ
+        self.maxCandidates = state.maxCandidates
+        self.criterion = state.criterion
+        self.bestOrder = state.bestOrder
+        self.bestScore = state.bestScore
+        self.leaderboard = state.leaderboard.map { ($0.order, $0.score) }
+        self.fittedSeries = state.fittedSeries
+        self.fittedModel = restoredARIMA
+        self.fittedSARIMAModel = restoredSARIMA
+    }
 
     // MARK: - Initialization
 
@@ -192,36 +293,6 @@ public actor AutoARIMA {
         self.maxSeasonalQ = maxSeasonalQ
         self.maxCandidates = maxCandidates
         self.criterion = criterion
-    }
-
-    /// Backwards-compatible convenience initializer using `maxIterations`.
-    @available(*, deprecated, renamed: "init(maxP:maxD:maxQ:d:seasonal:seasonalPeriod:maxSeasonalP:maxSeasonalD:maxSeasonalQ:maxCandidates:criterion:)")
-    public init(
-        maxP: Int = 3,
-        maxD: Int = 2,
-        maxQ: Int = 3,
-        d: Int? = nil,
-        seasonal: Bool = false,
-        seasonalPeriod: Int = 1,
-        maxSeasonalP: Int = 1,
-        maxSeasonalD: Int = 1,
-        maxSeasonalQ: Int = 1,
-        maxIterations: Int,
-        criterion: AutoARIMACriterion = .aic
-    ) throws {
-        try self.init(
-            maxP: maxP,
-            maxD: maxD,
-            maxQ: maxQ,
-            d: d,
-            seasonal: seasonal,
-            seasonalPeriod: seasonalPeriod,
-            maxSeasonalP: maxSeasonalP,
-            maxSeasonalD: maxSeasonalD,
-            maxSeasonalQ: maxSeasonalQ,
-            maxCandidates: maxIterations,
-            criterion: criterion
-        )
     }
 
     // MARK: - Stationarity & Invertibility Checks
@@ -291,11 +362,23 @@ public actor AutoARIMA {
     /// - Returns: An `ARIMAResult` containing the winning model's in-sample fit and diagnostics.
     /// - Throws: `ForecastError` if series is too short or all candidate configurations fail to converge.
     public func fit(series: [Double], exog: [[Double]]? = nil) async throws -> ARIMAResult {
-        resetFittedState()
+        let snapshot = (
+            bestOrder: self.bestOrder,
+            bestScore: self.bestScore,
+            leaderboard: self.leaderboard,
+            fittedModel: self.fittedModel,
+            fittedSARIMAModel: self.fittedSARIMAModel,
+            fittedSeries: self.fittedSeries
+        )
         do {
             return try await performFit(series: series, exog: exog)
         } catch {
-            resetFittedState()
+            self.bestOrder = snapshot.bestOrder
+            self.bestScore = snapshot.bestScore
+            self.leaderboard = snapshot.leaderboard
+            self.fittedModel = snapshot.fittedModel
+            self.fittedSARIMAModel = snapshot.fittedSARIMAModel
+            self.fittedSeries = snapshot.fittedSeries
             throw error
         }
     }
@@ -408,10 +491,9 @@ public actor AutoARIMA {
                                 return nil
                             }
 
-                            switch self.criterion {
-                            case .aic:
+                            if self.criterion == .aic {
                                 score = try await model.aic()
-                            case .bic:
+                            } else {
                                 score = try await model.bic()
                             }
                         } else {
@@ -426,10 +508,9 @@ public actor AutoARIMA {
                                 return nil
                             }
 
-                            switch self.criterion {
-                            case .aic:
+                            if self.criterion == .aic {
                                 score = try await model.aic()
-                            case .bic:
+                            } else {
                                 score = try await model.bic()
                             }
                         }
@@ -552,5 +633,58 @@ public actor AutoARIMA {
             exogCoefficients: [],
             forecast: forecastResult
         )
+    }
+}
+
+extension AutoARIMA: Fittable, Persistable {
+    /// Fits `AutoARIMA` on a 1D time series (`Fittable` conformance).
+    /// - Parameter input: Array of historical time-series observations.
+    /// - Throws: `ForecastError` if fitting fails.
+    public func fit(_ input: [Double]) async throws {
+        _ = try await fit(series: input)
+    }
+
+    /// Saves the fitted `AutoARIMA` configuration, winning model state, and diagnostics to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ForecastError.notFitted` if the model has not been fitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard let bestOrder, let bestScore, let fittedSeries else {
+            throw ForecastError.notFitted
+        }
+        let arimaState = try await fittedModel?.persistedState()
+        let sarimaState = try await fittedSARIMAModel?.persistedState()
+        guard arimaState != nil || sarimaState != nil else {
+            throw ForecastError.notFitted
+        }
+        let state = PersistedState(
+            formatVersion: ForecastPersistence.currentFormatVersion,
+            maxP: maxP,
+            maxD: maxD,
+            maxQ: maxQ,
+            fixedD: fixedD,
+            seasonal: seasonal,
+            seasonalPeriod: seasonalPeriod,
+            maxSeasonalP: maxSeasonalP,
+            maxSeasonalD: maxSeasonalD,
+            maxSeasonalQ: maxSeasonalQ,
+            maxCandidates: maxCandidates,
+            criterion: criterion,
+            bestOrder: bestOrder,
+            bestScore: bestScore,
+            leaderboard: leaderboard.map { LeaderboardEntry(order: $0.order, score: $0.score) },
+            fittedSeries: fittedSeries,
+            arimaState: arimaState,
+            sarimaState: sarimaState
+        )
+        try ForecastPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `AutoARIMA` and its winning ARIMA/SARIMA sub-model from `url`.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `AutoARIMA` ready for forecasting without re-running grid search.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> AutoARIMA {
+        let state = try ForecastPersistence.load(PersistedState.self, from: url)
+        return try AutoARIMA(persistedState: state)
     }
 }

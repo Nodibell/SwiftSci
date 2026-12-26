@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import Foundation
 import MLX
@@ -47,7 +48,7 @@ struct SamplerTests {
         #expect(greedyAfter == 1)
     }
 
-    @Test("LLMOptions backward compatibility and single source of truth")
+    @Test("LLMOptions convenience initializer fills sampling")
     func testLLMOptionsCompatibility() {
         var options = LLMOptions(temperature: 0.8, topP: 0.85, topK: 50, repetitionPenalty: 1.2, maxTokens: 200)
         
@@ -57,12 +58,9 @@ struct SamplerTests {
         #expect(options.sampling.repetitionPenalty == 1.2)
         #expect(options.maxTokens == 200)
 
-        // Mutate via sampling struct
+        // The sampling struct is the single source of truth.
         options.sampling.temperature = 0.5
-        #expect(options.temperature == 0.5)
-
-        // Mutate via deprecated property
-        options.topP = 0.95
-        #expect(options.sampling.topP == 0.95)
+        #expect(options.sampling.temperature == 0.5)
     }
 }
+#endif // canImport(MLX)

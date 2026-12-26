@@ -18,7 +18,7 @@ let df = try DataFrame(columns: [
 ])
 
 // Compute mean revenue and sum of growth grouped by category
-let grouped = df.groupBy("category")
+let grouped = try df.groupBy("category")
     .agg([
         "revenue": .mean,
         "growth": .sum
@@ -32,7 +32,7 @@ grouped.debugPrint()
 You can group by multiple categorical dimensions simultaneously:
 
 ```swift
-let multiGrouped = df.groupBy("region", "product_tier")
+let multiGrouped = try df.groupBy("region", "product_tier")
     .agg([
         "sales": .sum,
         "discount": .mean,

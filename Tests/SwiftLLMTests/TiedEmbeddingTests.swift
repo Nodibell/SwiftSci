@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import Testing
 import MLX
@@ -8,8 +9,8 @@ import SwiftNLP
 @Suite("Tied output embeddings", .serialized)
 struct TiedEmbeddingTests {
     @Test("Llama 3.2 checkpoint loads without a separate output head and projects with its embeddings")
-    func checkpointTiedOutput() {
-        Device.withDefaultDevice(.cpu) {
+    func checkpointTiedOutput() throws {
+        try Device.withDefaultDevice(.cpu) {
             var config = LLMConfig.llama1B
             config.vocabSize = 3
             config.numLayers = 0
@@ -17,7 +18,7 @@ struct TiedEmbeddingTests {
             config.numHeads = 1
             config.numKVHeads = nil
             config.maxSeqLen = 4
-            let model = TransformerDecoder(config: config,
+            let model = try TransformerDecoder(config: config,
                 tokenizer: BPETokenizer(vocab: ["<unk>": 0], merges: []))
             let weights: [Float] = [1, 0, 0, 2, 3, 4]
             let missing = model.loadWeights([
@@ -39,17 +40,17 @@ struct TiedEmbeddingTests {
         }
     }
 
-    private func tinyModel(tied: Bool, dimensions: Int = 2) -> TransformerDecoder {
-        TransformerDecoder(config: LLMConfig(vocabSize: 3, numLayers: 0,
+    private func tinyModel(tied: Bool, dimensions: Int = 2) throws -> TransformerDecoder {
+        try TransformerDecoder(config: LLMConfig(vocabSize: 3, numLayers: 0,
             hiddenDim: dimensions, numHeads: 1, maxSeqLen: 4, tieWordEmbeddings: tied),
             tokenizer: BPETokenizer(vocab: ["<unk>": 0], merges: []))
     }
 
     @Test("Tied models contain no independent output parameters; ordinary models retain their head")
-    func parameterOwnership() {
-        Device.withDefaultDevice(.cpu) {
-            let tied = tinyModel(tied: true)
-            let ordinary = tinyModel(tied: false)
+    func parameterOwnership() throws {
+        try Device.withDefaultDevice(.cpu) {
+            let tied = try tinyModel(tied: true)
+            let ordinary = try tinyModel(tied: false)
             #expect(tied.lmHead == nil)
             #expect(ordinary.lmHead != nil)
             #expect(tied.parameters().flattened().allSatisfy { !$0.0.hasPrefix("lmHead.") })
@@ -66,9 +67,9 @@ struct TiedEmbeddingTests {
 
     @Test("Tied output follows checkpoint reloads, parameter updates, and module replacement",
           arguments: [false, true])
-    func liveEmbedding(gpu: Bool) {
-        Device.withDefaultDevice(gpu ? .gpu : .cpu) {
-            let model = tinyModel(tied: true)
+    func liveEmbedding(gpu: Bool) throws {
+        try Device.withDefaultDevice(gpu ? .gpu : .cpu) {
+            let model = try tinyModel(tied: true)
             let first = MLXArray([Float(1), 0, 0, 2, 3, 4], [3, 2])
             _ = model.loadWeights(["model.embed_tokens.weight": first, "model.norm.weight": MLXArray.ones([2]),
                 "lm_head.weight": MLXArray.zeros([3, 2])])
@@ -100,7 +101,7 @@ struct TiedEmbeddingTests {
     @Test("One embedding gradient accumulates input and output contributions", arguments: [false, true])
     func sharedGradient(gpu: Bool) throws {
         try Device.withDefaultDevice(gpu ? .gpu : .cpu) {
-            let model = tinyModel(tied: true)
+            let model = try tinyModel(tied: true)
             _ = model.loadWeights([
                 "model.embed_tokens.weight": MLXArray([Float(1), 0, 0, 2, 3, 4], [3, 2]),
                 "model.norm.weight": MLXArray.ones([2])
@@ -128,9 +129,9 @@ struct TiedEmbeddingTests {
     }
 
     @Test("Tied output uses a replaced quantized embedding for projection", arguments: [false, true])
-    func quantizedEmbedding(gpu: Bool) {
-        Device.withDefaultDevice(gpu ? .gpu : .cpu) {
-            let model = tinyModel(tied: true, dimensions: 64)
+    func quantizedEmbedding(gpu: Bool) throws {
+        try Device.withDefaultDevice(gpu ? .gpu : .cpu) {
+            let model = try tinyModel(tied: true, dimensions: 64)
             let weight = MLXArray((0..<192).map { Float(($0 * 3) % 17 - 8) / 16 }, [3, 64])
             let embedding = QuantizedEmbedding(weight: weight, groupSize: 64, bits: 4)
             let modules: [String: Module] = ["embedding": embedding]
@@ -145,3 +146,4 @@ struct TiedEmbeddingTests {
         }
     }
 }
+#endif // canImport(MLX)

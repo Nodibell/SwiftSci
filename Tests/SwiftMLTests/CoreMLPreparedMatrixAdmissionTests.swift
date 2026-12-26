@@ -6,7 +6,6 @@ import SwiftPreprocessing
 
 @Suite("Prepared Core ML matrix admission", .serialized)
 struct CoreMLPreparedMatrixAdmissionTests {
-    @available(macOS 15, *)
     @Test func failedPreparationAndCancellationReleaseAdmission() async throws {
         try await withPreparedMatrixModel(2) { url in
             let budget = try MemoryBudget(limit: 131_072)
@@ -69,7 +68,6 @@ struct CoreMLPreparedMatrixAdmissionTests {
         }
     }
 
-    @available(macOS 15, *)
     @Test func incompatiblePoolRejectsBeforePrediction() async throws {
         try await withPreparedMatrixModel(2) { half in
             try await withPreparedMatrixModel(4) { single in

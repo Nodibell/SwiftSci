@@ -74,7 +74,7 @@ The head dimension is `hiddenDim / numHeads`. Query and output projections retai
 
 The cache retains eight KV heads. It does not expand them to 32 query heads. Those cache tensors use one quarter of the elements of the corresponding full-head cache. This describes tensor storage, not total process memory or a measured speedup. MLX's native scaled-dot-product attention consumes the grouped layout directly.
 
-The public `TransformerBlock.attention` property remains a `MultiHeadAttention`. Its direct-call path also handles grouped heads, and existing projection parameter paths remain unchanged. Configuration construction and model construction reject nonpositive head counts and nondivisible head layouts with preconditions.
+The public `TransformerBlock.attention` property remains a `MultiHeadAttention`. Its direct-call path also handles grouped heads, and existing projection parameter paths remain unchanged. Call `LLMConfig.validate()` to check sizes, head divisibility, rotary base and scaling parameters, and even rotary head dimensions up front; `TransformerDecoder.init(config:tokenizer:)` validates the configuration and throws `SwiftMLError.invalidParameter` instead of trapping.
 
 The `llama1B` and `llama8B` presets now use eight KV heads. Their K/V parameter shapes therefore differ from earlier approximate presets. To retain the old full-head layout, set `numKVHeads` to `nil` before constructing the model. These presets still do not establish full checkpoint compatibility; rotary scaling and tied output embeddings require separate validation.
 

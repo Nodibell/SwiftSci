@@ -1,3 +1,4 @@
+#if canImport(MLX)
 #if os(macOS)
 import Testing
 import Foundation
@@ -19,17 +20,17 @@ struct LoaderMemoryTests {
     func positionTableShapeIsCompatible() throws {
         let tokenizer = BPETokenizer(vocab: ["a": 0], merges: [])
         for learned in [false, true] {
-            let source = TransformerDecoder(config: config(learned: learned, maxSeqLen: 64), tokenizer: tokenizer)
+            let source = try TransformerDecoder(config: config(learned: learned, maxSeqLen: 64), tokenizer: tokenizer)
             #expect(source.posEmbedding.weight.shape == [64, 16])
             // A full, shape-verified parameter round trip (as used by persisted models) must succeed.
-            let target = TransformerDecoder(config: config(learned: learned, maxSeqLen: 64), tokenizer: tokenizer)
+            let target = try TransformerDecoder(config: config(learned: learned, maxSeqLen: 64), tokenizer: tokenizer)
             try target.update(parameters: source.parameters(), verify: .all)
         }
     }
 
     @Test("RoPE forward pass and cached decoding match without reading the position table")
-    func ropeForwardStillWorks() {
-        let model = TransformerDecoder(config: config(learned: false, maxSeqLen: 32),
+    func ropeForwardStillWorks() throws {
+        let model = try TransformerDecoder(config: config(learned: false, maxSeqLen: 32),
                                        tokenizer: BPETokenizer(vocab: ["a": 0], merges: []))
         let ids = [0, 3, 5, 7]
         let full = model.forward(MLXArray(ids, [1, ids.count]))
@@ -82,3 +83,4 @@ struct LoaderMemoryTests {
     }
 }
 #endif
+#endif // canImport(MLX)

@@ -103,4 +103,33 @@ struct PipelineArtifactTests {
         try JSONSerialization.data(withJSONObject: json).write(to: file)
         #expect(throws: SwiftMLError.self) { try ClassificationPipeline.load(from: file) }
     }
+
+    private func trainAndRoundTrip<M: Fittable & Persistable>(
+        _ model: M,
+        input: M.FitInput
+    ) async throws -> M {
+        var mutableModel = model
+        try await mutableModel.fit(input)
+        let file = url()
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await mutableModel.save(to: file)
+        return try await M.load(from: file)
+    }
+
+    @Test("Generic Fittable + Persistable round-trip for ClassificationPipeline")
+    func genericLifecycle() async throws {
+        let (x, y) = Self.rows()
+        let batch = try PreparedNumericBatch(
+            columnNames: ["a", "b", "c", "target"],
+            columns: [x.map { $0[0] }, x.map { $0[1] }, x.map { $0[2] }, y]
+        )
+        let supervised = try PreparedSupervisedBatch(batch, targetColumn: "target")
+        let pipeline = ClassificationPipeline(
+            transformers: [StandardScaler()],
+            estimator: DecisionTreeClassifier(maxDepth: 4)
+        )
+        let restored = try await trainAndRoundTrip(pipeline, input: supervised)
+        #expect(restored.fittedFeatureNames == ["a", "b", "c"])
+        #expect(try await restored.predict(features: x) == y.map(Int.init))
+    }
 }

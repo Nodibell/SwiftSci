@@ -81,7 +81,8 @@ public actor MLPClassifier: ClassifierEstimator {
     public let seed: Int
     /// The requested device.
     public let requestedDevice: ExecutionDevice
-    /// The resolved device.
+    /// The device training ran on: always `.cpu`, because training uses Accelerate on the CPU
+    /// whatever ``requestedDevice`` is.
     public private(set) var resolvedDevice: ExecutionDevice = .cpu
 
     private var layers: [LayerWeights]?
@@ -137,7 +138,7 @@ public actor MLPClassifier: ClassifierEstimator {
     ///   - requestedDevice: Preferred execution device for later training.
     /// - Throws: `SwiftMLError.invalidInput` if the layers or classes are inconsistent.
     public init(modelState state: MLPClassifierModelState, requestedDevice: ExecutionDevice = .auto) throws {
-        guard !state.classes.isEmpty, state.classes.allSatisfy(\.isFinite), state.classes == state.classes.sorted(),
+        guard !state.classes.isEmpty, state.classes.allSatisfy(isIntRepresentableLabel), state.classes == state.classes.sorted(),
               Set(state.classes).count == state.classes.count else {
             throw SwiftMLError.invalidInput("MLP state classes must be finite, unique and sorted")
         }
@@ -200,23 +201,22 @@ public actor MLPClassifier: ClassifierEstimator {
         guard !features.isEmpty, !features[0].isEmpty, !targets.isEmpty else {
             throw SwiftMLError.emptyInput
         }
-        let numSamples = features.count
         let numFeatures = try validateMLPTrainingInputs(
             features: features,
             targets: targets,
             validationFeatures: validationFeatures,
-            validationTargets: validationTargets
-        )
-
-        self.resolvedDevice = await HardwareRouter.shared.resolveDevice(
-            for: "MLPClassifier",
-            sampleCount: numSamples,
-            featureCount: numFeatures,
-            requestedDevice: requestedDevice
+            validationTargets: validationTargets,
+            hiddenLayerSizes: hiddenLayerSizes,
+            maxIter: maxIter,
+            batchSize: batchSize,
+            learningRate: learningRate,
+            beta1: beta1,
+            beta2: beta2,
+            epsilon: epsilon
         )
 
         let uniqueClasses = Array(Set(targets)).sorted()
-        self.classes = uniqueClasses
+        try requireIntRepresentableLabels(uniqueClasses, context: "MLPClassifier")
         let numClasses = max(1, uniqueClasses.count)
         let lossKind: MLPLossKind = numClasses <= 2
             ? .binaryCrossEntropy(positiveClass: uniqueClasses.last ?? 1.0)
@@ -262,6 +262,13 @@ public actor MLPClassifier: ClassifierEstimator {
             rng: &rng
         )
 
+        guard layers.allSatisfy({ $0.W.allSatisfy(\.isFinite) && $0.b.allSatisfy(\.isFinite) }) else {
+            throw SwiftMLError.invalidInput("MLPClassifier training produced non-finite weights")
+        }
+
+        // Training runs with Accelerate on the CPU whatever device was requested (A-065).
+        self.resolvedDevice = .cpu
+        self.classes = uniqueClasses
         self.layers = layers
     }
 
@@ -272,8 +279,11 @@ public actor MLPClassifier: ClassifierEstimator {
     /// - Returns: A `[Int]` result.
     public func predict(features: [[Double]]) async throws -> [Int] {
         let probs = try await predictProbability(features: features)
-        guard let classes = self.classes else { return [] }
-        if classes.count <= 2 {
+        guard let classes = self.classes, !classes.isEmpty else { return [] }
+        if classes.count == 1 {
+            let onlyClass = Int(classes[0])
+            return [Int](repeating: onlyClass, count: probs.count)
+        } else if classes.count == 2 {
             return probs.map { $0[1] >= 0.5 ? Int(classes.last ?? 1.0) : Int(classes.first ?? 0.0) }
         } else {
             return probs.map { p in
@@ -288,8 +298,12 @@ public actor MLPClassifier: ClassifierEstimator {
     /// Uses the same CPU Double-precision calculation as row-array prediction.
     public func predict(features: PreparedNumericMatrix) async throws -> [Int] {
         let probabilities = try await predictProbability(features: features)
-        guard let classes = classes else { return [] }
-        if classes.count <= 2 {
+        guard let classes = classes, !classes.isEmpty else { return [] }
+        if classes.count == 1 {
+            let onlyClass = Int(classes[0])
+            return [Int](repeating: onlyClass, count: probabilities.count)
+        }
+        if classes.count == 2 {
             return probabilities.map { $0[1] >= 0.5 ? Int(classes.last ?? 1) : Int(classes.first ?? 0) }
         }
         return probabilities.map { Int(classes[$0.argmax()]) }
@@ -368,7 +382,8 @@ public actor MLPRegressor: RegressorEstimator {
     public let seed: Int
     /// The requested device.
     public let requestedDevice: ExecutionDevice
-    /// The resolved device.
+    /// The device training ran on: always `.cpu`, because training uses Accelerate on the CPU
+    /// whatever ``requestedDevice`` is.
     public private(set) var resolvedDevice: ExecutionDevice = .cpu
 
     private var layers: [LayerWeights]?
@@ -485,20 +500,22 @@ public actor MLPRegressor: RegressorEstimator {
         guard !features.isEmpty, !features[0].isEmpty, !targets.isEmpty else {
             throw SwiftMLError.emptyInput
         }
-        let numSamples = features.count
         let numFeatures = try validateMLPTrainingInputs(
             features: features,
             targets: targets,
             validationFeatures: validationFeatures,
-            validationTargets: validationTargets
+            validationTargets: validationTargets,
+            hiddenLayerSizes: hiddenLayerSizes,
+            maxIter: maxIter,
+            batchSize: batchSize,
+            learningRate: learningRate,
+            beta1: beta1,
+            beta2: beta2,
+            epsilon: epsilon
         )
 
-        self.resolvedDevice = await HardwareRouter.shared.resolveDevice(
-            for: "MLPRegressor",
-            sampleCount: numSamples,
-            featureCount: numFeatures,
-            requestedDevice: requestedDevice
-        )
+        // Training runs with Accelerate on the CPU whatever device was requested (A-065).
+        self.resolvedDevice = .cpu
 
         let layerSizes = [numFeatures] + hiddenLayerSizes + [1]
         var rng = SeededRandom(seed: seed)
@@ -520,7 +537,7 @@ public actor MLPRegressor: RegressorEstimator {
             adamStates.append(LayerAdamState(inDim: inDim, outDim: outDim))
         }
 
-        return mlpRunMiniBatchTraining(
+        let trained = mlpRunMiniBatchTraining(
             initialLayers: layers,
             adamStates: &adamStates,
             features: features,
@@ -539,6 +556,10 @@ public actor MLPRegressor: RegressorEstimator {
             lossKind: .mse,
             rng: &rng
         )
+        guard trained.allSatisfy({ $0.W.allSatisfy(\.isFinite) && $0.b.allSatisfy(\.isFinite) }) else {
+            throw SwiftMLError.invalidInput("MLPRegressor training produced non-finite weights")
+        }
+        return trained
     }
 
     /// Fits training-only imputation and scaling, then captures immutable CPU Double prediction.
@@ -755,14 +776,14 @@ private func applyActivationDeriv(_ a: Double, activation: ActivationFunction) -
 
 private func mlpProbabilities<Values: Collection>(_ logits: Values, classCount: Int) -> [Double]
 where Values.Element == Double {
-    if classCount <= 2 {
+    if classCount == 1 {
+        return [1.0, 0.0]
+    }
+    if classCount == 2 {
         let p1 = sigmoid(logits.first!)
         return [1.0 - p1, p1]
     }
-    let maxLogit = logits.max() ?? 0.0
-    let exps = logits.map { exp($0 - maxLogit) }
-    let sumExp = exps.reduce(0.0, +)
-    return exps.map { $0 / sumExp }
+    return stableSoftmax(Array(logits))
 }
 
 // MARK: - Mini-Batch BLAS Training Engine
@@ -810,8 +831,36 @@ private func validateMLPTrainingInputs(
     features: [[Double]],
     targets: [Double],
     validationFeatures: [[Double]]?,
-    validationTargets: [Double]?
+    validationTargets: [Double]?,
+    hiddenLayerSizes: [Int],
+    maxIter: Int,
+    batchSize: Int,
+    learningRate: Double,
+    beta1: Double,
+    beta2: Double,
+    epsilon: Double
 ) throws -> Int {
+    guard hiddenLayerSizes.allSatisfy({ $0 > 0 }) else {
+        throw SwiftMLError.invalidParameter("hiddenLayerSizes must all be > 0")
+    }
+    guard maxIter >= 0 else {
+        throw SwiftMLError.invalidParameter("maxIter must be >= 0, got \(maxIter)")
+    }
+    guard batchSize > 0 else {
+        throw SwiftMLError.invalidParameter("batchSize must be > 0, got \(batchSize)")
+    }
+    guard learningRate.isFinite && learningRate > 0 else {
+        throw SwiftMLError.invalidParameter("learningRate must be finite and > 0")
+    }
+    guard beta1.isFinite && beta1 >= 0 && beta1 < 1 else {
+        throw SwiftMLError.invalidParameter("beta1 must be finite and in [0, 1)")
+    }
+    guard beta2.isFinite && beta2 >= 0 && beta2 < 1 else {
+        throw SwiftMLError.invalidParameter("beta2 must be finite and in [0, 1)")
+    }
+    guard epsilon.isFinite && epsilon > 0 else {
+        throw SwiftMLError.invalidParameter("epsilon must be finite and > 0")
+    }
     guard features.count == targets.count else {
         throw SwiftMLError.dimensionMismatch(expected: features.count, got: targets.count)
     }
@@ -820,6 +869,12 @@ private func validateMLPTrainingInputs(
         guard row.count == numFeatures else {
             throw SwiftMLError.dimensionMismatch(expected: numFeatures, got: row.count)
         }
+        guard row.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("MLP training features must be finite")
+        }
+    }
+    guard targets.allSatisfy(\.isFinite) else {
+        throw SwiftMLError.invalidInput("MLP training targets must be finite")
     }
     if (validationFeatures != nil) != (validationTargets != nil) {
         throw SwiftMLError.invalidInput("Validation features and targets must both be provided")
@@ -832,6 +887,12 @@ private func validateMLPTrainingInputs(
             guard row.count == numFeatures else {
                 throw SwiftMLError.dimensionMismatch(expected: numFeatures, got: row.count)
             }
+            guard row.allSatisfy(\.isFinite) else {
+                throw SwiftMLError.invalidInput("MLP validation features must be finite")
+            }
+        }
+        guard valY.allSatisfy(\.isFinite) else {
+            throw SwiftMLError.invalidInput("MLP validation targets must be finite")
         }
     }
     return numFeatures

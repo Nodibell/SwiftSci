@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Foundation
 import MLX
 import MLXNN
@@ -174,3 +175,4 @@ public class UNetArchitecture: Module, UnaryLayer {
         return outc(xUp2)
     }
 }
+#endif // canImport(MLX)

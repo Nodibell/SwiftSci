@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 import SwiftML
 import Accelerate
 
@@ -28,7 +29,7 @@ public struct NaiveBayesModelState: Codable, Sendable, Equatable {
 }
 
 /// Actor-based Multinomial Naive Bayes classifier conforming to `ClassifierEstimator`.
-public actor NaiveBayesClassifier: ClassifierEstimator {
+public actor NaiveBayesClassifier: ClassifierEstimator, Persistable {
     /// Additive Laplace smoothing hyperparameter.
     public let alpha: Double
 
@@ -79,7 +80,8 @@ public actor NaiveBayesClassifier: ClassifierEstimator {
     /// - Parameter url: Target file `URL`.
     /// - Throws: `SwiftMLError.notFitted` if the model is not fitted, or I/O encoding errors.
     public func save(to url: URL) async throws {
-        try JSONEncoder().encode(try modelState()).write(to: url)
+        let data = try JSONEncoder().encode(try modelState())
+        try SecurityScopedFileAccess.writeData(data, to: url)
     }
 
     /// Loads a classifier saved with ``save(to:)``; it predicts without retraining.
@@ -87,7 +89,8 @@ public actor NaiveBayesClassifier: ClassifierEstimator {
     /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for an inconsistent state.
     /// - Returns: A fitted ``NaiveBayesClassifier``.
     public static func load(from url: URL) throws -> NaiveBayesClassifier {
-        try NaiveBayesClassifier(modelState: JSONDecoder().decode(NaiveBayesModelState.self, from: Data(contentsOf: url)))
+        try NaiveBayesClassifier(modelState: JSONDecoder().decode(
+            NaiveBayesModelState.self, from: SecurityScopedFileAccess.readData(from: url)))
     }
 
     /// Fits the classifier model given a feature count matrix and target array.

@@ -1,5 +1,12 @@
 # ``SwiftWorkflow``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Production Machine Learning Pipelines, Preprocessing Composition, and Artifact Serialization.
 
 ## Overview

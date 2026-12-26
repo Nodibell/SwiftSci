@@ -1,3 +1,4 @@
+#if canImport(MLX)
 import Testing
 import MLX
 import MLXNN
@@ -12,8 +13,8 @@ struct GenerationContextTests {
         func decode(tokens: [Int]) -> String { String(repeating: "A", count: tokens.count) }
     }
 
-    private func model() -> TransformerDecoder {
-        let model = TransformerDecoder(config: LLMConfig(vocabSize: 4, numLayers: 0,
+    private func model() throws -> TransformerDecoder {
+        let model = try TransformerDecoder(config: LLMConfig(vocabSize: 4, numLayers: 0,
             hiddenDim: 4, numHeads: 1, maxSeqLen: 4), tokenizer: FixtureTokenizer())
         var head = Array(repeating: Float(0), count: 16)
         head[4] = 1
@@ -27,7 +28,7 @@ struct GenerationContextTests {
     }
 
     private func output(prompt: String, throwing: Bool, maxTokens: Int = 3) async throws -> String {
-        let model = model()
+        let model = try model()
         let options = LLMOptions(sampling: .greedy, maxTokens: maxTokens)
         var text = ""
         if throwing {
@@ -56,3 +57,4 @@ struct GenerationContextTests {
         #expect(try await output(prompt: "123", throwing: throwing, maxTokens: Int.max) == "A")
     }
 }
+#endif // canImport(MLX)

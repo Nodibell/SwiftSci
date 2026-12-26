@@ -160,7 +160,7 @@ let queryVector: [Double] = [0.10, 0.82, -0.40, 0.29]
 -->
 ```swift
 // Initialize an HNSW graph index
-let hnsw = HNSWIndex(
+let hnsw = try HNSWIndex(
     metric: .cosineSimilarity,
     M: 16,               // Number of bi-directional links per node
     efConstruction: 200, // Search depth during index construction

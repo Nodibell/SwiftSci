@@ -1,5 +1,12 @@
 # ``SwiftNLP``
 
+@Metadata {
+    @Available(macOS, introduced: "26.0")
+    @Available(iOS, introduced: "26.0")
+    @Available(iPadOS, introduced: "26.0")
+    @Available(visionOS, introduced: "26.0")
+}
+
 Natural Language Processing, Text Feature Extraction & Native Apple NaturalLanguage Integration.
 
 ## Overview

@@ -43,7 +43,9 @@ final class CoreMLPredictionSession {
         }
         let configuration = MLModelConfiguration()
         configuration.computeUnits = computeUnits
-        let loaded = try MLModel(contentsOf: compiledModelURL, configuration: configuration)
+        let loaded = try SecurityScopedFileAccess.withAccess(to: compiledModelURL) {
+            try MLModel(contentsOf: compiledModelURL, configuration: configuration)
+        }
         let inputs = loaded.modelDescription.inputDescriptionsByName
         if inputs.count == 1, let feature = inputs.values.first, feature.type == .multiArray {
             let vector = try ArrayFeature(feature, rank: inputLayout == .matrix ? 2 : 1)
@@ -205,11 +207,7 @@ final class CoreMLPredictionSession {
         var features: [String: MLFeatureValue] = [:]
         if let vector, let schema = inputArray {
             if schema.dataType == .float16 {
-                if #available(macOS 15, *) {
-                    try packVector(input, row: row, indices: indices, into: vector, as: Float16.self)
-                } else {
-                    throw SwiftMLError.invalidParameter("Core ML Float16 arrays require macOS 15 or later")
-                }
+                try packVector(input, row: row, indices: indices, into: vector, as: Float16.self)
             } else if schema.dataType == .float32 {
                 try packVector(input, row: row, indices: indices, into: vector, as: Float.self)
             } else {

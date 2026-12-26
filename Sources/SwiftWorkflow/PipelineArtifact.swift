@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDataFrame
 import SwiftML
 
 /// A versioned, self-describing file format for fitted `ClassificationPipeline` and `RegressionPipeline`
@@ -85,7 +86,8 @@ public struct PipelineArtifact: Codable, Sendable {
     public func write(to url: URL) throws {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        try encoder.encode(self).write(to: url, options: .atomic)
+        let data = try encoder.encode(self)
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
     }
 
     /// Reads an artifact written by ``write(to:)``.
@@ -93,7 +95,8 @@ public struct PipelineArtifact: Codable, Sendable {
     /// - Throws: I/O or decoding errors, or `SwiftMLError.invalidInput` for an unsupported format version.
     /// - Returns: The decoded artifact.
     public static func read(from url: URL) throws -> PipelineArtifact {
-        let artifact = try JSONDecoder().decode(PipelineArtifact.self, from: Data(contentsOf: url))
+        let data = try SecurityScopedFileAccess.readData(from: url)
+        let artifact = try JSONDecoder().decode(PipelineArtifact.self, from: data)
         try artifact.requireSupportedVersion()
         return artifact
     }
@@ -108,7 +111,7 @@ public struct PipelineArtifact: Codable, Sendable {
     private static let producerName = "SwiftSci 3.17.0"
 }
 
-extension ClassificationPipeline {
+extension ClassificationPipeline: Persistable {
     /// Saves the fitted pipeline as a versioned ``PipelineArtifact`` JSON file.
     /// - Parameter url: Destination file.
     /// - Throws: `PreprocessingError` or `SwiftMLError` for an unfitted or unsupported step or estimator, or I/O errors.
@@ -125,7 +128,7 @@ extension ClassificationPipeline {
     }
 }
 
-extension RegressionPipeline {
+extension RegressionPipeline: Persistable {
     /// Saves the fitted pipeline as a versioned ``PipelineArtifact`` JSON file.
     /// - Parameter url: Destination file.
     /// - Throws: `PreprocessingError` or `SwiftMLError` for an unfitted or unsupported step or estimator, or I/O errors.

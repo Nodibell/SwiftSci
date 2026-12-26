@@ -39,6 +39,44 @@ public actor TSNE: Sendable {
     /// Final Kullback-Leibler divergence after optimization.
     public private(set) var klDivergence: Double?
     
+    private struct PersistedState: Codable, Sendable {
+        let formatVersion: Int
+        let nComponents: Int
+        let perplexity: Double
+        let learningRate: Double
+        let maxIterations: Int
+        let earlyExaggeration: Double
+        let earlyExaggerationIter: Int
+        let seed: UInt64?
+        let embedding: [[Double]]
+        let klDivergence: Double
+    }
+
+    private init(persistedState state: PersistedState) throws {
+        try ClusterPersistence.validateFormatVersion(state.formatVersion, modelName: "TSNE")
+        guard state.nComponents >= 1,
+              state.perplexity.isFinite, state.perplexity >= 1.0,
+              state.learningRate.isFinite, state.learningRate >= 1.0,
+              state.maxIterations >= 10,
+              state.earlyExaggeration.isFinite, state.earlyExaggeration >= 1.0,
+              state.earlyExaggerationIter >= 1,
+              !state.embedding.isEmpty,
+              state.embedding.allSatisfy({ $0.count == state.nComponents && $0.allSatisfy(\.isFinite) }),
+              state.klDivergence.isFinite else {
+            throw ClusterError.invalidParameter("TSNE persisted state has invalid configuration or embedding dimensions.")
+        }
+
+        self.nComponents = state.nComponents
+        self.perplexity = state.perplexity
+        self.learningRate = state.learningRate
+        self.maxIterations = state.maxIterations
+        self.earlyExaggeration = state.earlyExaggeration
+        self.earlyExaggerationIter = state.earlyExaggerationIter
+        self.seed = state.seed
+        self.embedding = state.embedding
+        self.klDivergence = state.klDivergence
+    }
+
     /// Initializes a t-SNE manifold model.
     /// - Parameters:
     ///   - nComponents: Number of coordinates in the projected low-dimensional space (default: 2).
@@ -66,6 +104,13 @@ public actor TSNE: Sendable {
         self.seed = seed
     }
     
+    /// Fits t-SNE on high-dimensional features (`Fittable` conformance).
+    /// - Parameter input: Feature matrix of shape `[n_samples, n_features]`.
+    /// - Throws: `SwiftMLError` if inputs are invalid or insufficient.
+    public func fit(_ input: [[Double]]) async throws {
+        _ = try fitTransform(input)
+    }
+
     /// Fits t-SNE on high-dimensional features and transforms them into low-dimensional coordinates.
     /// - Parameter X: Feature matrix of shape `[n_samples, n_features]`.
     /// - Returns: Embedding coordinates of shape `[n_samples, n_components]`.
@@ -178,7 +223,7 @@ public actor TSNE: Sendable {
         // 4. Initialize low-dimensional embedding Y ~ N(0, 1e-4)
         var rng: any RandomNumberGenerator
         if let s = seed {
-            rng = SeedableRandomNumberGenerator(seed: Int(s))
+            rng = SeedableRandomNumberGenerator(seed: Int(truncatingIfNeeded: s))
         } else {
             rng = SystemRandomNumberGenerator()
         }
@@ -298,6 +343,39 @@ public actor TSNE: Sendable {
         self.embedding = Y
         self.klDivergence = kl
         return Y
+    }
+}
+
+extension TSNE: Fittable, Persistable {
+    /// Saves the t-SNE configuration, fitted `embedding`, and `klDivergence` to `url`.
+    /// - Parameter url: Destination file URL.
+    /// - Throws: `ClusterError.fittingRequired` if unfitted, or an I/O / encoding error.
+    public func save(to url: URL) async throws {
+        guard let embedding, let klDivergence else {
+            throw ClusterError.fittingRequired
+        }
+        let state = PersistedState(
+            formatVersion: ClusterPersistence.currentFormatVersion,
+            nComponents: nComponents,
+            perplexity: perplexity,
+            learningRate: learningRate,
+            maxIterations: maxIterations,
+            earlyExaggeration: earlyExaggeration,
+            earlyExaggerationIter: earlyExaggerationIter,
+            seed: seed,
+            embedding: embedding,
+            klDivergence: klDivergence
+        )
+        try ClusterPersistence.save(state, to: url)
+    }
+
+    /// Loads a previously saved `TSNE` model with its fitted embedding and KL divergence from `url`.
+    /// - Parameter url: Source file URL written by ``save(to:)``.
+    /// - Returns: A restored `TSNE` instance.
+    /// - Throws: An error if reading, decoding, or state validation fails.
+    public static func load(from url: URL) async throws -> TSNE {
+        let state = try ClusterPersistence.load(PersistedState.self, from: url)
+        return try TSNE(persistedState: state)
     }
 }
 

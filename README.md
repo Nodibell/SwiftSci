@@ -92,10 +92,27 @@ let df = try DataFrame(columns: [xCol, yCol])
 let regressor = LinearRegression()
 let X = try df.toFeatureMatrix(["feature"])
 let y = try df.toTargetVector("target")
-try await regressor.fit(features: X, targets: y)
+// 2. Leak-free split -> Imputer -> StandardScaler -> LinearRegression -> save/load -> predict
+let trainX = Array(X.prefix(4)), trainY = Array(y.prefix(4))
+let holdoutX = Array(X.suffix(1))
 
-// 3. Categorical encoding
-let ohe = OneHotEncoder()
+var imputer = Imputer(strategy: .mean)
+try imputer.fit(trainX)
+var scaler = StandardScaler()
+try scaler.fit(try imputer.transform(trainX)) // rejects NaN / ±Infinity
+
+let scaledTrain = try scaler.transform(try imputer.transform(trainX))
+let scaledHoldout = try scaler.transform(try imputer.transform(holdoutX))
+try await regressor.fit(features: scaledTrain, targets: trainY)
+
+let modelURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("linreg.json")
+try await regressor.save(to: modelURL)
+let restored = try await LinearRegression.load(from: modelURL)
+let predictions = try restored.predict(features: scaledHoldout)
+print("Holdout prediction:", predictions)
+
+// 3. Categorical encoding (value type in 4.0: `fit` is `mutating`)
+var ohe = OneHotEncoder()
 try ohe.fit([["engineering"], ["finance"], ["engineering"]])
 let encoded = try ohe.transform([["engineering"], ["finance"]])
 
@@ -155,6 +172,15 @@ in one versioned JSON artifact. The other 16 modules remain independently usable
 
 ---
 
+## What’s new in v4.0.0
+
+- **OS 26 floor & `MLX` package trait**: Targets `macOS 26+`, `iOS 26+` (`iPadOS 26+`), and `visionOS 26+` (CPU-only; not tested on physical Vision Pro hardware) on **Swift 6.3+** (`swift-tools-version: 6.3`, required by `mlx-swift 0.33.0`). Pass `--disable-default-traits` for CPU-only builds.
+- **Apache-2.0 `YOLOX` & opt-in AGPL-3.0 `SwiftYOLO` split**: Commercial apps can train, evaluate, export Core ML/ONNX, and run live `CVPixelBuffer` camera detection via `YOLOX` in `SwiftVision` under Apache-2.0 without copyleft obligations.
+- **Unified `Fittable` / `Persistable` / `CoreMLExportable` lifecycles, AutoML (`AM1`–`AM4`), and `FoundationModelsLLM`**: Consistent lifecycle contracts, bounded Grid Search, and Apple Intelligence system LLM integration.
+- **Hardened I/O & preprocessing**: `NPYReader` rejects truncated/big-endian payloads with zero silent padding; `NPZReader` enforces aggregate decompression budgets; `ONNXWeightReader` uses throwing bounds/overflow-checked parsing; `StandardScaler` rejects `NaN`/`±Infinity` with `SwiftMLError.invalidInput` (impute first with `Imputer`).
+- **Known limitations**: `SwiftDatabase` TLS is not implemented for PostgreSQL/MySQL (`.require` fails closed) and MySQL supports `mysql_native_password` only (no `caching_sha2_password`). Gate 2 (`A-022`) real-weight parity is **`PARTIAL`** (`YOLOX-Nano` 6/6 PASS, `Llama 3.2 Tokenizer` 5/5 PASS, `Gemma 3 1B QAT 4-bit` structural/functional PASS with raw logits `maxDiff = 0.078125 > 1e-3`, Ultralytics `YOLOv8`/`YOLO11` gated).
+- **Verified documentation & benchmarks**: `3,548/3,548` documented declarations (`100.00%`), `255/255` type-checked DocC snippets, `6/6` AC `production-default` comparison campaigns (`10,300` samples, `0` failures), and `39/39` scientific validation workloads. See [PERFORMANCE/4.0.0.md](PERFORMANCE/4.0.0.md) and [Migrating to 4.0](Documentation/Migrating-to-4.0.md).
+
 ## What’s new in v3.17.1
 
 - **The YOLO code is licensed under the AGPL-3.0 ([NOTICE](NOTICE))**: SwiftSci's YOLOv8 and YOLO11 implementation is a port of Ultralytics YOLO, which is AGPL-3.0. Earlier releases labelled it MIT by mistake. Nothing else changes: every other module stays MIT, and no code or API changed. A detector under a permissive license, based on YOLOX (Apache-2.0), is planned for closed-source and commercial apps.
@@ -207,8 +233,8 @@ See the [performance report](PERFORMANCE/3.15.0.md) and [accuracy report](ACCURA
 ## 📚 Documentation & Resources
 
 - **API Reference**: [Interactive DocC Documentation](https://nodibell.github.io/SwiftSci/)
-- **SwiftSci 3.17.1 Handbook & Cookbook:** [Handbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.17.1/SwiftSci_Handbook_3.17.1.pdf) · [Handbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.17.1/SwiftSci_Handbook_3.17.1.epub) · [Cookbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v3.17.1/SwiftSci_Cookbook_3.17.1.pdf) · [Cookbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v3.17.1/SwiftSci_Cookbook_3.17.1.epub) · [Companion Guide](Documentation/Handbook-3.17.1.md)
-- **Benchmarks:** [Performance](PERFORMANCE/3.16.0.md) · [Accuracy](ACCURACY/3.16.0.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
+- **SwiftSci 4.0.0 Handbook & Cookbook:** [Handbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v4.0.0/SwiftSci_Handbook_4.0.0.pdf) · [Handbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v4.0.0/SwiftSci_Handbook_4.0.0.epub) · [Cookbook PDF](https://github.com/Nodibell/SwiftSci/releases/download/v4.0.0/SwiftSci_Cookbook_4.0.0.pdf) · [Cookbook EPUB](https://github.com/Nodibell/SwiftSci/releases/download/v4.0.0/SwiftSci_Cookbook_4.0.0.epub) · [Companion Guide](Documentation/Handbook-4.0.0.md)
+- **Benchmarks:** [Performance 4.0.0](PERFORMANCE/4.0.0.md) · [M4 Pro](Benchmarks/RESULTS_4_0_M4_PRO.md) · [iPhone 15 Pro](Benchmarks/RESULTS_4_0_IPHONE_15_PRO.md) · [iPad Pro M2](Benchmarks/RESULTS_4_0_IPAD_PRO_M2.md) · [Performance archive](PERFORMANCE.md) · [Accuracy archive](ACCURACY.md).
 - **Release History**: [CHANGELOG.md](CHANGELOG.md)
 - **Roadmap**: [ROADMAP.md](ROADMAP/ROADMAP.md)
 

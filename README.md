@@ -92,10 +92,27 @@ let df = try DataFrame(columns: [xCol, yCol])
 let regressor = LinearRegression()
 let X = try df.toFeatureMatrix(["feature"])
 let y = try df.toTargetVector("target")
-try await regressor.fit(features: X, targets: y)
+// 2. Leak-free split -> Imputer -> StandardScaler -> LinearRegression -> save/load -> predict
+let trainX = Array(X.prefix(4)), trainY = Array(y.prefix(4))
+let holdoutX = Array(X.suffix(1))
 
-// 3. Categorical encoding
-let ohe = OneHotEncoder()
+var imputer = Imputer(strategy: .mean)
+try imputer.fit(trainX)
+var scaler = StandardScaler()
+try scaler.fit(try imputer.transform(trainX)) // rejects NaN / ±Infinity
+
+let scaledTrain = try scaler.transform(try imputer.transform(trainX))
+let scaledHoldout = try scaler.transform(try imputer.transform(holdoutX))
+try await regressor.fit(features: scaledTrain, targets: trainY)
+
+let modelURL = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("linreg.json")
+try await regressor.save(to: modelURL)
+let restored = try await LinearRegression.load(from: modelURL)
+let predictions = try restored.predict(features: scaledHoldout)
+print("Holdout prediction:", predictions)
+
+// 3. Categorical encoding (value type in 4.0: `fit` is `mutating`)
+var ohe = OneHotEncoder()
 try ohe.fit([["engineering"], ["finance"], ["engineering"]])
 let encoded = try ohe.transform([["engineering"], ["finance"]])
 
@@ -157,7 +174,7 @@ in one versioned JSON artifact. The other 16 modules remain independently usable
 
 ## What’s new in v4.0.0
 
-- **OS 26 floor & `MLX` package trait**: Targets `macOS 26+`, `iOS 26+` (`iPadOS 26+`), and `visionOS 26+` (CPU-only; not tested on physical Vision Pro hardware) on Swift 6.2+. Pass `--disable-default-traits` for CPU-only builds.
+- **OS 26 floor & `MLX` package trait**: Targets `macOS 26+`, `iOS 26+` (`iPadOS 26+`), and `visionOS 26+` (CPU-only; not tested on physical Vision Pro hardware) on **Swift 6.3+** (`swift-tools-version: 6.3`, required by `mlx-swift 0.33.0`). Pass `--disable-default-traits` for CPU-only builds.
 - **Apache-2.0 `YOLOX` & opt-in AGPL-3.0 `SwiftYOLO` split**: Commercial apps can train, evaluate, export Core ML/ONNX, and run live `CVPixelBuffer` camera detection via `YOLOX` in `SwiftVision` under Apache-2.0 without copyleft obligations.
 - **Unified `Fittable` / `Persistable` / `CoreMLExportable` lifecycles, AutoML (`AM1`–`AM4`), and `FoundationModelsLLM`**: Consistent lifecycle contracts, bounded Grid Search, and Apple Intelligence system LLM integration.
 - **Hardened I/O & preprocessing**: `NPYReader` rejects truncated/big-endian payloads with zero silent padding; `NPZReader` enforces aggregate decompression budgets; `ONNXWeightReader` uses throwing bounds/overflow-checked parsing; `StandardScaler` rejects `NaN`/`±Infinity` with `SwiftMLError.invalidInput` (impute first with `Imputer`).

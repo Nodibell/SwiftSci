@@ -8,7 +8,7 @@ The API baseline is [SwiftSci v4.0.0](https://github.com/Nodibell/SwiftSci/tree/
 
 # Install and select modules
 
-Use `macOS 26`, `iOS 26` / `iPadOS 26`, or `visionOS 26` (CPU-only) and Swift 6.2 or later. The GPU-backed paths use the default-on `MLX` package trait and Metal; pass `--disable-default-traits` for CPU-only builds (for example, Linux CI or `visionOS`). Pin the package when a workflow must reproduce this release:
+Use `macOS 26`, `iOS 26` / `iPadOS 26`, or `visionOS 26` (CPU-only) and Swift 6.3 or later (`swift-tools-version: 6.3`, required by `mlx-swift 0.33.0`). The GPU-backed paths use the default-on `MLX` package trait and Metal; pass `--disable-default-traits` for CPU-only builds (for example, Linux CI or `visionOS`). Pin the package when a workflow must reproduce this release:
 
 ```swift
 .package(url: "https://github.com/Nodibell/SwiftSci.git", exact: "4.0.0")

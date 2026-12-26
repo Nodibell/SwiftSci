@@ -1,8 +1,7 @@
 # Migrating to SwiftSci 4.0
 
-SwiftSci 4.0 is in development on `release/4.0.0`. This guide grows with each 4.0 pull request: every
-source-breaking change gets an entry here and in the `CHANGELOG` `[4.0.0]` section. For what you can do on 3.17
-before 4.0 ships, see [Preparing for 4.0](Preparing-for-4.0.md).
+SwiftSci 4.0.0 is released on `main` (tag `v4.0.0`). Every source-breaking change from `3.x` is listed here and
+in the `CHANGELOG.md` `[4.0.0]` section. For what you can do on 3.17 before upgrading, see [Preparing for 4.0](Preparing-for-4.0.md).
 
 Start on 3.17.x and fix every SwiftSci deprecation warning first. Each warning names the replacement, and the
 removed APIs below are exactly the ones those warnings point at.

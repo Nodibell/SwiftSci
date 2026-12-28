@@ -6,7 +6,7 @@ mean imputation, standard scaling, CPU PCA and CPU logistic regression.
 
 ## Build the executable
 
-Use Apple silicon macOS 14 or later with Xcode selected. From the repository root:
+Use Apple silicon macOS 26 or later (Swift 6.3+) with Xcode selected. From the repository root:
 
 ```sh
 xcodebuild -scheme ScientificWorkflow -configuration Release \

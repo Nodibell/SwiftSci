@@ -624,7 +624,7 @@ Peak memory measured against `3.14.0` on AC power with `Benchmarks/LLMMemory`; s
 
 ---
 
-### Version 4.0.0: All Apple Platforms (macOS 26 / iOS 26 / visionOS 26) *(📋 Planned)*
+### Version 4.0.0: All Apple Platforms (macOS 26 / iOS 26 / visionOS 26) *(✅ Shipped — `v4.0.0`, `0850a068be6d`)*
 
 **Positioning:** native data science and ML that ships inside your Apple app, on-device — aimed at iOS and macOS developers rather than Python data scientists.
 
@@ -714,7 +714,9 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 4. **Extensible option types** (A-002): option-like public enums (`AutoMLStrategy`, `GBDTLoss`, `AutoARIMACriterion`, `TreeNodeWeighting`, `YOLOSize`, and the rest of the audit's list) become structs with static members. Error enums stay enums.
 5. ✅ **Honest names** (A-011): shipped early in 3.17.0. `YOLOv8Detector` / `YOLOv8Classifier` / `YOLOv8ClassificationModel` / `YOLOv8Scale` / `YOLOv8Size` are now `YOLO…`, with deprecated `YOLOv8…` typealiases kept through 4.x. 4.0 needs no change here.
 6. **No silent results** (A-031, A-032, A-034, A-036): `GroupedDataFrame.agg` / `transform` throw; silhouette becomes `Double?`; silent `try?` paths surface as `nil` or diagnostics.
-7. **One model lifecycle** (A-040, A-003): justified by the audit. `fit` is `async throws` everywhere; `save(to:)` / `load(from:)` for every `SwiftML`, `SwiftForecast` and `SwiftCluster` model; shared `Fittable` / `Persistable` protocols with `CoreMLExportable`; the unused `Estimator` / `Predictor` / `DataTransformer` protocols are removed. YOLO keeps `train` but adopts `save` / `load`. A design note precedes the PR.
+7. ✅ **One model lifecycle** (A-040, A-003): shipped in `v4.0.0`. `fit` is `async throws` everywhere; `save(to:)` / `load(from:)` for every `SwiftML`, `SwiftForecast` and `SwiftCluster` model; shared `Fittable` / `Persistable` protocols (`Sources/SwiftDataFrame/Core/ModelLifecycle.swift`) with `CoreMLExportable`; the unused `Estimator` / `Predictor` / `DataTransformer` protocols are removed. YOLO keeps `train` and adopts `save` / `load`. Two requirements landed to prepare for 4.1 (Local Adaptive Learning, below):
+   - **Room for incremental learning.** `Fittable` (`associatedtype FitInput: Sendable`) and `Persistable` leave room for `IncrementalFittable` to be added in 4.1 with zero breaking changes.
+   - **Saved state, not only parameters.** `KalmanState` (`Sources/SwiftForecast/Results/ForecastResults.swift:123`) already conforms to `Sendable, Codable, Equatable` in `v4.0.0`, and `KalmanFilter` persists both `(x0, P0)` and running `(x, P)` across restarts. 4.1 generalizes this with a versioned validated state envelope and restart-equivalence tests for all incremental models and drift detectors.
 8. **One enum shape on every platform** (A-082).
 9. **Sandbox-friendly, security-scoped file access** for all readers and writers.
 10. **Adaptive `SwiftVisualization` views** for compact and regular size classes.
@@ -751,7 +753,12 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 #### Phase 5 — Quality
 
 1. **CI matrix**: macOS tests; iOS and visionOS builds; iOS simulator tests for the CPU modules.
-2. On-device benchmarks (iPhone, iPad, Vision Pro).
+2. On-device benchmarks (iPhone, iPad, Vision Pro). Together with step 13 (MLX on iOS), measure on a physical device:
+   - training time per epoch on the GPU (MLX) against the CPU path;
+   - peak memory footprint;
+   - thermal state and throttling over a long run;
+   - stability of training for an extended time;
+   - training while an interactive chart updates at the same time.
 3. `.spi.yml` for Swift Package Index platform badges and documentation.
 4. DocC platform-availability annotations.
 
@@ -768,6 +775,37 @@ Finalized from the [Phase 0 audit](../Documentation/Audit/4.0.0.md) §10. One PR
 - **MLX on iOS / visionOS at all** — if the spike says no-go, iOS and visionOS ship CPU-only; the release does not wait for MLX.
 - **LLMs on iPhone** — only small quantized models are realistic.
 - **Minimum OS 26** — an accepted trade-off: it simplifies the code but excludes devices and users that cannot update. Clients that need older systems stay on 3.x.
+
+### Version 4.1.0: Local Adaptive Learning *(📋 Planned — Additive Minor Release, Zero Breaking Changes to `4.0.0`)*
+
+SwiftSci `4.0.0` (`v4.0.0`, `0850a068be6d`) shipped cross-platform OS 26 support, unified `Fittable` / `Persistable` / `CoreMLExportable` lifecycles, and verified `KalmanState: Sendable, Codable, Equatable` (`Sources/SwiftForecast/Results/ForecastResults.swift:123`). However, SwiftSci cannot yet build a model that keeps learning inside an app: taking each new observation, checking its previous error, updating its state, detecting distribution drift, verifying prequential improvement, and resuming identically after restart. `4.1.0` adds this as one cohesive, strictly additive capability with **zero breaking changes** to `4.0.0` public APIs.
+
+**What is missing today** (verified against shipped `v4.0.0`, `0850a068be6d`):
+- No `IncrementalFittable` protocol or single-observation `update(_:)` API on `SwiftML` / `SwiftForecast` models.
+- No online linear/logistic learners (`RLS`, `SGD`, `PassiveAggressive`), Hoeffding tree, or adaptive online forecasting wrappers.
+- No drift detectors (`ADWIN`, `PageHinkley`) or opt-in drift-reactive learner composition.
+- No prequential (test-then-train) evaluator.
+- No thin per-user `AdaptationSession` actor for serialized on-device predict/update/checkpoint lifecycles.
+- *(Correction vs earlier draft: `KalmanState` is **already** `Sendable, Codable, Equatable` at `Sources/SwiftForecast/Results/ForecastResults.swift:123` and `KalmanFilter` already persists running `(x, P)` in `v4.0.0`; `4.1.0` extends versioned validated persistence + restart-equivalence guarantees to all new incremental models and drift detectors.)*
+
+**Audited Architectural Decisions (5 core contracts):**
+1. **Incremental Protocol (`SwiftDataFrame/Core/ModelLifecycle.swift`):** Add a base synchronous `IncrementalFittable: Sendable` protocol (`associatedtype Observation: Sendable`, `mutating func update(_ observation: Observation) throws`, `var observationCount: Int { get }`) mirroring `Fittable.FitInput`, plus an async batch convenience extension (`update(contentsOf:)`). Contextual bandits do **not** conform (bandits update on `(context, action, reward)` rather than supervised observations).
+2. **2-Layer Drift Detection (`ADWIN`, `PageHinkley`):** Strict separation between pure value-type `DriftDetector` state machines (`mutating func update(_ error: Double) throws -> DriftStatus`, never auto-resetting) and an opt-in `DriftAwareLearner<Model, Detector>` wrapper configured with an extensible `DriftPolicy` struct.
+3. **Versioned Persistence & Restart Equivalence:** Every incremental model and drift detector persists through a versioned, validated state envelope (`schemaVersion`, `modelKind`, `featureCount`, `observationCount`, `rngState`, `isFinite`, SPD/covariance checks, `FlatTreeValidation`) via `SecurityScopedFileAccess` atomic writes. Mandatory restart-equivalence test for every conforming type: `update(0..<N) -> save -> load -> update(N..<M)` must match continuous `update(0..<M)` within tight numerical tolerance.
+4. **Scope Discipline (`4.1.0` vs `4.2.0`):** Keep `4.1.0` focused on core online learning, drift detection, prequential evaluation, and sessions. Defer `ContextualBandit` (`LinUCB`, `ThompsonSampling`) out of mandatory `4.1.0` core into `4.2.0` alongside `AdaptiveRandomForest`, RL, and multi-agent learning.
+5. **Thin Per-User Sessions:** Provide a thin `actor AdaptationSession<Model: IncrementalFittable & Persistable>` handling serialized `predict`/`update`/`save`, atomic checkpointing via `SecurityScopedFileAccess`, debounced autosave, and a configurable state-size cap. User identity, CloudKit sync, and retention policy remain in the host app.
+
+**Phased Delivery (`4.1.0` — Phases 0–5):**
+- **Phase 0 — Spec & Guardrails:** Finalize `Documentation/Design/4.1-AdaptiveLearning.md` and lock zero-breaking-change invariants against `v4.0.0`.
+- **Phase 1 — Shared Foundation (`SwiftDataFrame`, `SwiftOptimize`):** `IncrementalFittable`, `OnlineModelStateEnvelope`, `DriftDetector` (`ADWIN`, `PageHinkley`), `DriftStatus`, `DriftPolicy`, `DriftAwareLearner`, and `PrequentialEvaluator` (predict-then-update).
+- **Phase 2 — Incremental Models (`SwiftML`, `SwiftForecast`):** Online linear & logistic regression (`AdaptiveLinear` — Welford/Chan moments, RLS with forgetting factor $\lambda$ & SPD conditioning, SGD/Passive-Aggressive with strict non-finite rejection), `HoeffdingTree` (tie-breaking $\tau$ + `FlatTreeValidation`), and `IncrementalFittable` conformance + restart-equivalence tests for `KalmanFilter` and adaptive exponential smoothing.
+- **Phase 3 — Sessions & Hardening (`SwiftML` / `SwiftDataFrame`):** `actor AdaptationSession<Model>` (serialized access, debounced atomic checkpoints, state-size caps, task cancellation, adversarial corrupt-envelope tests).
+- **Phase 4 — Proof of Concept (`Examples/`):** Small Mac & iPhone/iPad game whose opponent learns player tactics online, detects mid-game style shifts via `ADWIN`/`PageHinkley`, and adapts without restart — measured by win rate before/after shift and recovery time vs a static baseline.
+- **Phase 5 — Quality & Release (`4.1.0`):** 100% DocC coverage & snippet verification, CPU-only (`--disable-default-traits`) + MLX CI green, restart-equivalence & adversarial persistence suites green, and `4.1.0` changelog/migration notes.
+
+Code lands in existing modules (`SwiftDataFrame`, `SwiftML`, `SwiftForecast`, `SwiftOptimize`); no new module is added unless shared infrastructure justifies one.
+
+**Version 4.2.0 and later:** `ContextualBandit` (`LinUCB`, `ThompsonSampling`), `AdaptiveRandomForest`, reinforcement learning, multi-agent learning, adaptive simulation, expanded on-device GPU training, and interactive visualization.
 
 ---
 

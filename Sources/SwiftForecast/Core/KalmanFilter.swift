@@ -600,6 +600,15 @@ public actor KalmanFilter {
 
 
 extension KalmanFilter {
+    /// Convenience wrapper for incorporating a single measurement observation.
+    ///
+    /// - Parameter observation: Single measurement vector of length ``observationSize``.
+    /// - Returns: Updated ``KalmanState`` after incorporating `observation`.
+    /// - Throws: `ForecastError` if uninitialized, dimensions mismatch, or values are non-finite.
+    public func step(observation: [Double]) throws -> KalmanState {
+        try filter(observations: [observation])[0]
+    }
+
     /// Pre-configured 1D constant-velocity model.
     /// - Parameters:
     ///   - processNoise: Process noise covariance scalar or matrix.

@@ -263,6 +263,37 @@ public struct PageHinkleyDetector: DriftDetector, Persistable, Sendable, Equatab
         try self.init(validatedPayload: payload, observationCount: count)
     }
 
+    package func encodeEnvelopeData() throws -> Data {
+        let envelope = OnlineModelStateEnvelope(
+            modelKind: Self.modelKind,
+            featureCount: 0,
+            observationCount: observationCount,
+            payload: PersistedPayload(
+                delta: delta,
+                lambda: lambda,
+                warningLambda: warningLambda,
+                minInstances: minInstances,
+                alpha: alpha,
+                runningMean: runningMean,
+                cumulativeSum: cumulativeSum,
+                minimumCumulativeSum: minimumCumulativeSum,
+                status: status
+            )
+        )
+        return try OnlineModelStateEnvelope.encodeData(envelope)
+    }
+
+    package static func decodeEnvelopeData(_ data: Data) throws -> PageHinkleyDetector {
+        let envelope = try OnlineModelStateEnvelope<PersistedPayload>.decodeData(
+            data,
+            expectedModelKind: Self.modelKind
+        )
+        return try PageHinkleyDetector(
+            validatedPayload: envelope.payload,
+            observationCount: envelope.observationCount
+        )
+    }
+
     /// Saves this detector's versioned state envelope atomically to `url`.
     ///
     /// - Parameter url: Destination file URL.

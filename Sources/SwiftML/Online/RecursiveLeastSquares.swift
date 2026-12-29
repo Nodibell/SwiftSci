@@ -460,6 +460,33 @@ public struct RecursiveLeastSquares: IncrementalFittable, Persistable, Sendable,
         return try matrix.map { try predict($0) }
     }
 
+    package func encodeEnvelopeData() throws -> Data {
+        let envelope = OnlineModelStateEnvelope(
+            modelKind: Self.modelKind,
+            featureCount: featureCount,
+            observationCount: observationCount,
+            payload: PersistedPayload(
+                forgettingFactor: forgettingFactor,
+                regularization: regularization,
+                fitIntercept: fitIntercept,
+                covarianceFloor: covarianceFloor,
+                covarianceCap: covarianceCap,
+                weights: weights,
+                bias: bias,
+                covariance: covarianceFlat
+            )
+        )
+        return try OnlineModelStateEnvelope.encodeData(envelope)
+    }
+
+    package static func decodeEnvelopeData(_ data: Data) throws -> RecursiveLeastSquares {
+        let envelope = try OnlineModelStateEnvelope<PersistedPayload>.decodeData(
+            data,
+            expectedModelKind: Self.modelKind
+        )
+        return try RecursiveLeastSquares(validatedEnvelope: envelope)
+    }
+
     /// Saves this regressor's versioned state envelope atomically to `url`.
     ///
     /// - Parameter url: Destination file URL.

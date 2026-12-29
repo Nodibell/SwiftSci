@@ -61,6 +61,14 @@ let predictions = try await loadedWorkflow.predict(heldOutBatch.features)
 
 ### Workflows
 - ``PCAClassificationWorkflow``
+- ``AdaptiveRegressionWorkflow``
+- ``AdaptiveClassificationWorkflow``
+- ``AdaptiveClassifierBackend``
+- ``StreamingAnomalyWorkflow``
+
+### Adaptive Sessions
+- ``AdaptationSession``
+- ``AdaptationSessionConfiguration``
 
 ### Persistence and export
 - ``PipelineArtifact``

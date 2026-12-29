@@ -287,6 +287,24 @@ public struct OnlineStandardScaler: IncrementalFittable, Persistable, Sendable, 
         return out
     }
 
+    package func encodeEnvelopeData() throws -> Data {
+        let envelope = OnlineModelStateEnvelope(
+            modelKind: Self.modelKind,
+            featureCount: featureCount,
+            observationCount: observationCount,
+            payload: PersistedPayload(means: means, m2: m2)
+        )
+        return try OnlineModelStateEnvelope.encodeData(envelope)
+    }
+
+    package static func decodeEnvelopeData(_ data: Data) throws -> OnlineStandardScaler {
+        let envelope = try OnlineModelStateEnvelope<PersistedPayload>.decodeData(
+            data,
+            expectedModelKind: Self.modelKind
+        )
+        return try OnlineStandardScaler(validatedEnvelope: envelope)
+    }
+
     /// Saves this scaler's versioned state envelope atomically to `url`.
     ///
     /// - Parameter url: Destination file URL.

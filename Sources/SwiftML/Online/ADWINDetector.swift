@@ -468,6 +468,44 @@ public struct ADWINDetector: DriftDetector, Persistable, Sendable, Equatable {
         self.recomputeTotals()
     }
 
+    package func encodeEnvelopeData() throws -> Data {
+        let envelope = OnlineModelStateEnvelope(
+            modelKind: Self.modelKind,
+            featureCount: 0,
+            observationCount: observationCount,
+            payload: PersistedPayload(
+                delta: delta,
+                warningDelta: warningDelta,
+                maxBuckets: maxBuckets,
+                clock: clock,
+                minWindowLength: minWindowLength,
+                minSubWindowLength: minSubWindowLength,
+                buckets: buckets,
+                status: status
+            )
+        )
+        return try OnlineModelStateEnvelope.encodeData(envelope)
+    }
+
+    package static func decodeEnvelopeData(_ data: Data) throws -> ADWINDetector {
+        let envelope = try OnlineModelStateEnvelope<PersistedPayload>.decodeData(
+            data,
+            expectedModelKind: Self.modelKind
+        )
+        let p = envelope.payload
+        return try ADWINDetector(
+            delta: p.delta,
+            warningDelta: p.warningDelta,
+            maxBuckets: p.maxBuckets,
+            clock: p.clock,
+            minWindowLength: p.minWindowLength,
+            minSubWindowLength: p.minSubWindowLength,
+            observationCount: envelope.observationCount,
+            status: p.status,
+            buckets: p.buckets
+        )
+    }
+
     /// Saves this detector's versioned state envelope atomically to `url`.
     ///
     /// - Parameter url: Destination file URL.

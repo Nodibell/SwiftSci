@@ -548,6 +548,33 @@ public struct OnlineLinearModel: IncrementalFittable, Persistable, Sendable, Equ
         }
     }
 
+    package func encodeEnvelopeData() throws -> Data {
+        let envelope = OnlineModelStateEnvelope(
+            modelKind: Self.modelKind,
+            featureCount: featureCount,
+            observationCount: observationCount,
+            payload: PersistedPayload(
+                loss: loss,
+                updateRule: updateRule,
+                learningRate: learningRate,
+                l2Regularization: l2Regularization,
+                fitIntercept: fitIntercept,
+                maxGradientNorm: maxGradientNorm,
+                weights: weights,
+                bias: bias
+            )
+        )
+        return try OnlineModelStateEnvelope.encodeData(envelope)
+    }
+
+    package static func decodeEnvelopeData(_ data: Data) throws -> OnlineLinearModel {
+        let envelope = try OnlineModelStateEnvelope<PersistedPayload>.decodeData(
+            data,
+            expectedModelKind: Self.modelKind
+        )
+        return try OnlineLinearModel(validatedEnvelope: envelope)
+    }
+
     /// Saves this model's versioned state envelope atomically to `url`.
     ///
     /// - Parameter url: Destination file URL.

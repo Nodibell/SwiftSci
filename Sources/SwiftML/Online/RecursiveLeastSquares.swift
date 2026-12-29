@@ -2,13 +2,16 @@ import Foundation
 import SwiftDataFrame
 
 /// Streaming Recursive Least Squares (RLS) regressor with forgetting factor `lambda` and
-/// Joseph-stabilized SPD covariance updates.
+/// regularized exponential forgetting (Joseph-stabilized SPD covariance updates).
 ///
-/// Tracks non-stationary linear relationships in `O(d^2)` per observation using exact closed-form
-/// updates. Every ``update(_:)`` validates finiteness, computes candidate parameters and a
-/// symmetrized Joseph-form covariance matrix with diagonal floor, and commits atomically only if
-/// all checks pass. Deserialization validates symmetry and strict positive definiteness via
-/// Cholesky factorization.
+/// Tracks non-stationary linear relationships in `O(d^3)` per observation (with exact `O(d^2)`
+/// fast path when `forgettingFactor == 1.0`) using the closed-form solution to the discounted
+/// ridge objective `sum_{i<=t} lambda^(t-i) (y_i - w^T x_i)^2 + regularization * ||w||^2`.
+/// Regularized forgetting prevents covariance wind-up on collinear or unexcited features,
+/// guaranteeing `P_t <= (1 / regularization) * I` for all `t >= 0`. Every ``update(_:)``
+/// validates finiteness, computes candidate parameters and a symmetrized Joseph-form covariance
+/// matrix with diagonal floor, and commits atomically only if all checks pass. Deserialization
+/// validates symmetry and strict positive definiteness via Cholesky factorization.
 public struct RecursiveLeastSquares: IncrementalFittable, Persistable, Sendable, Equatable {
     /// A single labeled regression observation.
     public typealias Observation = OnlineRegressionObservation
@@ -245,19 +248,111 @@ public struct RecursiveLeastSquares: IncrementalFittable, Persistable, Sendable,
             curP = covarianceFlat
         }
 
-        // Px = P * xAug
+        // Regularized exponential forgetting (exact discounted-ridge prior):
+        //   R_prior = lambda * R + (1 - lambda) * alpha * I
+        //   P_forget = R_prior^-1 = (lambda * I + (1 - lambda) * alpha * P)^-1 * P
+        //   w_prior  = lambda * (lambda * I + (1 - lambda) * alpha * P)^-1 * w
+        // Prevents covariance wind-up on collinear or unexcited features: P_t <= (1 / alpha) * I.
+        let pForget: [Double]
+        let wPrior: [Double]
+        if forgettingFactor < 1.0 {
+            let regWeight = (1.0 - forgettingFactor) * regularization
+            var mMat = [Double](repeating: 0.0, count: d * d)
+            for i in 0..<d {
+                for j in 0..<d {
+                    let diag = (i == j) ? forgettingFactor : 0.0
+                    let val = diag + regWeight * curP[i * d + j]
+                    guard val.isFinite else {
+                        throw SwiftMLError.trainingFailed("RecursiveLeastSquares forgetting matrix became non-finite")
+                    }
+                    mMat[i * d + j] = val
+                }
+            }
+            // Lower-triangular Cholesky factorization L * L^T = M
+            var lower = [Double](repeating: 0.0, count: d * d)
+            for i in 0..<d {
+                for j in 0...i {
+                    var sum = mMat[i * d + j]
+                    for r in 0..<j {
+                        sum -= lower[i * d + r] * lower[j * d + r]
+                    }
+                    if i == j {
+                        guard sum.isFinite, sum > 0.0 else {
+                            throw SwiftMLError.trainingFailed(
+                                "RecursiveLeastSquares forgetting matrix is not positive definite (\(sum))"
+                            )
+                        }
+                        lower[i * d + j] = sum.squareRoot()
+                    } else {
+                        let diagVal = lower[j * d + j]
+                        let entry = sum / diagVal
+                        guard entry.isFinite else {
+                            throw SwiftMLError.trainingFailed("RecursiveLeastSquares Cholesky factor became non-finite")
+                        }
+                        lower[i * d + j] = entry
+                    }
+                }
+            }
+            // Solve L * L^T * x = rhs
+            func choleskySolve(_ rhs: [Double]) throws -> [Double] {
+                var y = [Double](repeating: 0.0, count: d)
+                for i in 0..<d {
+                    var s = rhs[i]
+                    for r in 0..<i { s -= lower[i * d + r] * y[r] }
+                    let val = s / lower[i * d + i]
+                    guard val.isFinite else {
+                        throw SwiftMLError.trainingFailed("RecursiveLeastSquares Cholesky forward solve became non-finite")
+                    }
+                    y[i] = val
+                }
+                var x = [Double](repeating: 0.0, count: d)
+                for i in stride(from: d - 1, through: 0, by: -1) {
+                    var s = y[i]
+                    for r in (i + 1)..<d { s -= lower[r * d + i] * x[r] }
+                    let val = s / lower[i * d + i]
+                    guard val.isFinite else {
+                        throw SwiftMLError.trainingFailed("RecursiveLeastSquares Cholesky back solve became non-finite")
+                    }
+                    x[i] = val
+                }
+                return x
+            }
+
+            var pf = [Double](repeating: 0.0, count: d * d)
+            for col in 0..<d {
+                let rhs = (0..<d).map { curP[$0 * d + col] }
+                let solved = try choleskySolve(rhs)
+                for row in 0..<d { pf[row * d + col] = solved[row] }
+            }
+            var pfSym = [Double](repeating: 0.0, count: d * d)
+            for i in 0..<d {
+                for j in i..<d {
+                    let sym = 0.5 * (pf[i * d + j] + pf[j * d + i])
+                    pfSym[i * d + j] = sym
+                    pfSym[j * d + i] = sym
+                }
+            }
+            pForget = pfSym
+            let u = try choleskySolve(curW)
+            wPrior = u.map { forgettingFactor * $0 }
+        } else {
+            pForget = curP
+            wPrior = curW
+        }
+
+        // Px = P_forget * xAug
         var px = [Double](repeating: 0.0, count: d)
         for i in 0..<d {
             var s = 0.0
             let row = i * d
-            for j in 0..<d { s += curP[row + j] * xAug[j] }
+            for j in 0..<d { s += pForget[row + j] * xAug[j] }
             px[i] = s
         }
 
-        // denom = lambda + xAug^T * P * xAug
+        // denom = 1 + xAug^T * P_forget * xAug
         var quad = 0.0
         for i in 0..<d { quad += xAug[i] * px[i] }
-        let denom = forgettingFactor + quad
+        let denom = 1.0 + quad
         guard denom.isFinite, denom > covarianceFloor else {
             throw SwiftMLError.trainingFailed(
                 "RecursiveLeastSquares gain denominator became unstable or non-positive (\(denom))"
@@ -270,18 +365,18 @@ public struct RecursiveLeastSquares: IncrementalFittable, Persistable, Sendable,
 
         // prediction error and updated weights
         var pred = 0.0
-        for i in 0..<d { pred += curW[i] * xAug[i] }
+        for i in 0..<d { pred += wPrior[i] * xAug[i] }
         let err = observation.target - pred
         var nextW = [Double](repeating: 0.0, count: d)
         for i in 0..<d {
-            let val = curW[i] + k[i] * err
+            let val = wPrior[i] + k[i] * err
             guard val.isFinite else {
                 throw SwiftMLError.trainingFailed("RecursiveLeastSquares weight update became non-finite")
             }
             nextW[i] = val
         }
 
-        // Joseph-stabilized update: P_new = (1 / lambda) * (A * P * A^T + lambda * k * k^T), A = I - k * xAug^T
+        // Joseph-stabilized unit-weight rank-1 update: P_new = A * P_forget * A^T + k * k^T, A = I - k * xAug^T
         var aMat = [Double](repeating: 0.0, count: d * d)
         for i in 0..<d {
             for j in 0..<d {
@@ -292,17 +387,16 @@ public struct RecursiveLeastSquares: IncrementalFittable, Persistable, Sendable,
         for i in 0..<d {
             for j in 0..<d {
                 var s = 0.0
-                for r in 0..<d { s += aMat[i * d + r] * curP[r * d + j] }
+                for r in 0..<d { s += aMat[i * d + r] * pForget[r * d + j] }
                 ap[i * d + j] = s
             }
         }
-        let invLambda = 1.0 / forgettingFactor
         var rawP = [Double](repeating: 0.0, count: d * d)
         for i in 0..<d {
             for j in 0..<d {
                 var s = 0.0
                 for r in 0..<d { s += ap[i * d + r] * aMat[j * d + r] }
-                rawP[i * d + j] = invLambda * s + k[i] * k[j]
+                rawP[i * d + j] = s + k[i] * k[j]
             }
         }
 

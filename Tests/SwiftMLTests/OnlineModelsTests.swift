@@ -54,6 +54,77 @@ struct OnlineModelsTests {
         #expect(fastErr < slowErr)
     }
 
+    @Test("RecursiveLeastSquares keeps covariance bounded under collinearity and unexcited features")
+    func rlsBoundedCovarianceUnderCollinearityAndUnexcitedFeatures() throws {
+        // Reproduces real-world iPhone gameplay regression: 6 collinear features (intercept + 3 one-hot lanes)
+        // at forgettingFactor = 0.84, regularization = 0.4 previously blew past covarianceCap = 1e12 at tick 162.
+        let lambda = 0.84
+        let reg = 0.4
+        var rls = try RecursiveLeastSquares(forgettingFactor: lambda, regularization: reg, fitIntercept: false)
+
+        var xs: [[Double]] = []
+        var ys: [Double] = []
+        for t in 1...1000 {
+            let lane = (t / 12) % 3
+            let prev = ((t - 1) / 12) % 3
+            let prev2 = ((t - 2) / 12) % 3
+            let vel = lane != prev ? 0.2 : 0.0
+            let x = [
+                1.0,
+                prev == 0 ? 1.0 : 0.0,
+                prev == 1 ? 1.0 : 0.0,
+                prev == 2 ? 1.0 : 0.0,
+                prev == prev2 ? 1.0 : -1.0,
+                vel
+            ]
+            let y = lane == 0 ? 1.0 : 0.0
+            try rls.update(OnlineRegressionObservation(features: x, target: y))
+            if t <= 60 {
+                xs.append(x)
+                ys.append(y)
+            }
+            if t == 60 {
+                // Verify exact equivalence against batch discounted ridge regression on the 60-step prefix.
+                let d = 6
+                var rMat = [[Double]](repeating: [Double](repeating: 0.0, count: d), count: d)
+                var rhs = [Double](repeating: 0.0, count: d)
+                for i in 0..<d { rMat[i][i] = reg }
+                for k in 0..<xs.count {
+                    let wt = pow(lambda, Double(xs.count - 1 - k))
+                    for i in 0..<d {
+                        rhs[i] += wt * xs[k][i] * ys[k]
+                        for j in 0..<d { rMat[i][j] += wt * xs[k][i] * xs[k][j] }
+                    }
+                }
+                // Check normal equations: R * w == rhs
+                for i in 0..<d {
+                    var lhs = 0.0
+                    for j in 0..<d { lhs += rMat[i][j] * rls.weights[j] }
+                    #expect(Self.approx(lhs, rhs[i], tol: 1e-10))
+                }
+            }
+        }
+        #expect(rls.observationCount == 1000)
+        let bound = (1.0 / reg) + 1e-6
+        for row in rls.covarianceMatrix {
+            for val in row {
+                #expect(val.isFinite && abs(val) <= bound)
+            }
+        }
+
+        // Unexcited zero feature (e.g. player camping still with vel == 0)
+        var idle = try RecursiveLeastSquares(forgettingFactor: 0.85, regularization: 1.0, fitIntercept: true)
+        for _ in 0..<1000 {
+            try idle.update(OnlineRegressionObservation(features: [0.2, 0.0], target: 0.2))
+        }
+        #expect(idle.observationCount == 1000)
+        for row in idle.covarianceMatrix {
+            for val in row {
+                #expect(val.isFinite && abs(val) <= 1.0 + 1e-6)
+            }
+        }
+    }
+
     @Test("RecursiveLeastSquares enforces restart equivalence and rejects asymmetric/indefinite covariance")
     func rlsPersistenceAndAdversarialLoad() async throws {
         let tempDir = FileManager.default.temporaryDirectory

@@ -114,15 +114,8 @@ public struct OnlineModelStateEnvelope<Payload: Codable & Sendable>: Codable, Se
 extension OnlineModelStateEnvelope: Equatable where Payload: Equatable {}
 
 package extension OnlineModelStateEnvelope {
-    /// Encodes and writes an envelope atomically through ``SecurityScopedFileAccess``.
-    ///
-    /// - Parameters:
-    ///   - envelope: Envelope to serialize.
-    ///   - url: Destination file URL.
-    ///   - maxBytes: Optional serialized byte budget.
-    /// - Throws: ``SwiftMLError/resourceLimitExceeded(resource:detail:)`` if `maxBytes` is exceeded,
-    ///   or an encoding/I/O error.
-    static func save(_ envelope: Self, to url: URL, maxBytes: Int? = nil) throws {
+    /// Encodes an envelope to deterministic `.sortedKeys` JSON bytes, enforcing `maxBytes` when provided.
+    static func encodeData(_ envelope: Self, maxBytes: Int? = nil) throws -> Data {
         if let maxBytes, maxBytes <= 0 {
             throw SwiftMLError.invalidParameter("maxBytes must be > 0, got \(maxBytes)")
         }
@@ -135,27 +128,18 @@ package extension OnlineModelStateEnvelope {
                 detail: "\(envelope.modelKind) serialized state is \(data.count) bytes, exceeding maxBytes \(maxBytes)"
             )
         }
-        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
+        return data
     }
 
-    /// Reads, decodes, and validates an envelope header from `url` through ``SecurityScopedFileAccess``.
-    ///
-    /// - Parameters:
-    ///   - url: Source file URL.
-    ///   - expectedModelKind: Required ``modelKind`` string.
-    ///   - maxBytes: Optional maximum file size in bytes.
-    /// - Returns: Decoded and header-validated envelope.
-    /// - Throws: ``SwiftMLError/unsupportedFormat(_:)``, ``SwiftMLError/invalidParameter(_:)``,
-    ///   or ``SwiftMLError/resourceLimitExceeded(resource:detail:)``.
-    static func load(from url: URL, expectedModelKind: String, maxBytes: Int? = nil) throws -> Self {
+    /// Decodes and header-validates an envelope from in-memory JSON bytes.
+    static func decodeData(_ data: Data, expectedModelKind: String, maxBytes: Int? = nil) throws -> Self {
         if let maxBytes, maxBytes <= 0 {
             throw SwiftMLError.invalidParameter("maxBytes must be > 0, got \(maxBytes)")
         }
-        let data = try SecurityScopedFileAccess.readData(from: url)
         if let maxBytes, data.count > maxBytes {
             throw SwiftMLError.resourceLimitExceeded(
                 resource: .modelSize,
-                detail: "\(expectedModelKind) checkpoint file is \(data.count) bytes, exceeding maxBytes \(maxBytes)"
+                detail: "\(expectedModelKind) checkpoint data is \(data.count) bytes, exceeding maxBytes \(maxBytes)"
             )
         }
         let envelope: Self
@@ -187,5 +171,32 @@ package extension OnlineModelStateEnvelope {
             )
         }
         return envelope
+    }
+
+    /// Encodes and writes an envelope atomically through ``SecurityScopedFileAccess``.
+    ///
+    /// - Parameters:
+    ///   - envelope: Envelope to serialize.
+    ///   - url: Destination file URL.
+    ///   - maxBytes: Optional serialized byte budget.
+    /// - Throws: ``SwiftMLError/resourceLimitExceeded(resource:detail:)`` if `maxBytes` is exceeded,
+    ///   or an encoding/I/O error.
+    static func save(_ envelope: Self, to url: URL, maxBytes: Int? = nil) throws {
+        let data = try encodeData(envelope, maxBytes: maxBytes)
+        try SecurityScopedFileAccess.writeData(data, to: url, options: .atomic)
+    }
+
+    /// Reads, decodes, and validates an envelope header from `url` through ``SecurityScopedFileAccess``.
+    ///
+    /// - Parameters:
+    ///   - url: Source file URL.
+    ///   - expectedModelKind: Required ``modelKind`` string.
+    ///   - maxBytes: Optional maximum file size in bytes.
+    /// - Returns: Decoded and header-validated envelope.
+    /// - Throws: ``SwiftMLError/unsupportedFormat(_:)``, ``SwiftMLError/invalidParameter(_:)``,
+    ///   or ``SwiftMLError/resourceLimitExceeded(resource:detail:)``.
+    static func load(from url: URL, expectedModelKind: String, maxBytes: Int? = nil) throws -> Self {
+        let data = try SecurityScopedFileAccess.readData(from: url)
+        return try decodeData(data, expectedModelKind: expectedModelKind, maxBytes: maxBytes)
     }
 }

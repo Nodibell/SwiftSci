@@ -59,14 +59,14 @@ public struct PrequentialMetrics: Sendable, Codable, Equatable {
 ///
 /// A single evaluator tracks either regression or classification consistently; mixing both modes
 /// without calling ``reset()`` throws ``SwiftMLError/invalidInput(_:)``.
-public struct PrequentialEvaluator: Sendable, Equatable {
-    private enum Mode: Sendable, Equatable {
+public struct PrequentialEvaluator: Sendable, Equatable, Codable {
+    private enum Mode: String, Sendable, Equatable, Codable {
         case unset
         case regression
         case classification
     }
 
-    private struct ClassificationPair: Sendable, Equatable {
+    private struct ClassificationPair: Sendable, Equatable, Codable {
         let predicted: Int
         let actual: Int
     }

@@ -652,6 +652,36 @@ public struct HoeffdingTreeClassifier: IncrementalFittable, Persistable, Sendabl
         return best.key
     }
 
+    package func encodeEnvelopeData() throws -> Data {
+        let envelope = OnlineModelStateEnvelope(
+            modelKind: Self.modelKind,
+            featureCount: featureCount,
+            observationCount: observationCount,
+            payload: PersistedPayload(
+                delta: delta,
+                tieThreshold: tieThreshold,
+                gracePeriod: gracePeriod,
+                maxDepth: maxDepth,
+                maxNodes: maxNodes,
+                criterion: criterion,
+                splitCandidates: splitCandidates,
+                classes: classes,
+                flatNodes: exportFlatTree(),
+                leafIndices: nodes.map(\.leafIndex),
+                leaves: leaves
+            )
+        )
+        return try OnlineModelStateEnvelope.encodeData(envelope)
+    }
+
+    package static func decodeEnvelopeData(_ data: Data) throws -> HoeffdingTreeClassifier {
+        let envelope = try OnlineModelStateEnvelope<PersistedPayload>.decodeData(
+            data,
+            expectedModelKind: Self.modelKind
+        )
+        return try HoeffdingTreeClassifier(validatedEnvelope: envelope)
+    }
+
     /// Saves this tree's versioned state envelope atomically to `url`.
     ///
     /// - Parameter url: Destination file URL.

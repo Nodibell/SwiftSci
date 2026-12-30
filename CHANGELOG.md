@@ -4,7 +4,20 @@ All notable changes to the **SwiftSci** ecosystem will be documented in this fil
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [4.0.0] - Unreleased
+## [4.1.0] - 2026-12-29
+
+Strictly additive minor release (**Local Adaptive Learning**) merged into `main` via PR `#204` (`caed3885006e1b4db290577b014a4b461ba345c9`). Zero breaking changes to `4.0.0`.
+
+### Added
+- **Phase 1 — Foundation (`#201`):** `IncrementalFittable`, `OnlineModelStateEnvelope` (`SwiftDataFrame`), `OnlineStandardScaler` (`SwiftPreprocessing`), `ADWINDetector`, `PageHinkleyDetector`, `DriftStatus`, `DriftPolicy`, `DriftAwareLearner` (`SwiftML`), and `PrequentialEvaluator` (`SwiftOptimize`).
+- **Phase 2 — Incremental Models (`#202`):** `RecursiveLeastSquares`, `OnlineLinearModel` (SGD, PA-I, PA-II), `HoeffdingTreeClassifier` (`SwiftML`), and `OnlineKalmanFilter` (`SwiftForecast`).
+- **Phase 3 — Adaptation Sessions & Streaming Workflows (`#203`):** `AdaptationSession` actor, `AdaptiveClassificationWorkflow`, `AdaptiveRegressionWorkflow`, and `StreamingAnomalyWorkflow` (`SwiftWorkflow`).
+- **Benchmarks & Docs:** Added `Benchmarks/AdaptiveLearning`, `Benchmarks/RESULTS_4_1_ADAPTIVE_M4_PRO.md`, `PERFORMANCE/4.1.0.md`, `Documentation/Handbook-4.1.0.md`, and `4.1.0` Handbook/Cookbook editions.
+
+### Fixed
+- **P0 `RecursiveLeastSquares` Covariance Wind-Up (`#202`):** Replaced unregularized `(1/lambda)` exponential forgetting with exact discounted-ridge exponential forgetting via lower-triangular Cholesky solve of `M = λI + (1 − λ)αP`, bounding `P_t ⪯ (1/α)I` for all `t ≥ 0` while preserving the `O(d²)` fast path when `λ == 1.0`. Verified over 1,000 collinear + 1,000 unexcited ticks (`tol: 1e-10`) and 744 live iPhone ticks in `AetherDrift`.
+
+## [4.0.0] - 2026-12-26
 
 Integration branch `release/4.0.0`. Every 4.0 change lands here through its own pull request; this section collects their entries, and `release/4.0.0` merges into `main` when 4.0.0 is tagged. Breaking changes are listed under **Breaking** and in the 3.x → 4.0 migration guide.
 

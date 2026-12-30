@@ -1,4 +1,4 @@
-# SwiftSci 4.0.0
+# SwiftSci 4.1.0
 
 **SwiftSci** is a native, high-performance, modular scientific computing and machine learning library for Swift. Built from the ground up for Apple Silicon (M-series) Unified Memory Architecture (UMA), SwiftSci is fully compliant with Swift 6 strict concurrency requirements.
 
@@ -29,7 +29,7 @@ Add SwiftSci to your `Package.swift` (requires Swift 6.3+ / Xcode toolchain on O
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "4.0.0")
+    .package(url: "https://github.com/Nodibell/SwiftSci.git", from: "4.1.0")
 ]
 ```
 
@@ -39,7 +39,7 @@ For CPU-only builds or smaller app binaries without `mlx-swift`, disable the def
 dependencies: [
     .package(
         url: "https://github.com/Nodibell/SwiftSci.git",
-        from: "4.0.0",
+        from: "4.1.0",
         traits: []
     )
 ]
@@ -160,6 +160,15 @@ in one versioned JSON artifact. The other 16 modules remain independently usable
 
 ---
 
+## What’s new in v4.1.0 — Local Adaptive Learning
+
+Strictly additive minor release on top of `4.0.0` (zero breaking changes, `3,762/3,762` documented declarations — `100.00%`):
+
+- **Incremental Lifecycle & Persistence**: `IncrementalFittable` protocol and versioned atomic `OnlineModelStateEnvelope` (`SwiftDataFrame`), plus `OnlineStandardScaler` (Welford/Chan moments, `SwiftPreprocessing`).
+- **Online Learners & Drift Detection (`SwiftML` / `SwiftForecast`)**: `RecursiveLeastSquares` (with exact discounted-ridge exponential forgetting via Cholesky solve, bounding `P_t ⪯ (1/α)I`), `OnlineLinearModel` (SGD, PA-I, PA-II), `HoeffdingTreeClassifier`, `OnlineKalmanFilter`, `ADWINDetector`, `PageHinkleyDetector`, `DriftAwareLearner`, and `DriftPolicy`.
+- **Prequential Evaluation & Persisted Sessions (`SwiftOptimize` / `SwiftWorkflow`)**: `PrequentialEvaluator` for test-then-train rolling accuracy, `AdaptationSession` actor (debounced atomic checkpointing & `maxStateBytes` cap), `AdaptiveClassificationWorkflow`, `AdaptiveRegressionWorkflow`, and `StreamingAnomalyWorkflow`.
+- **Real Benchmarks & Field Verification**: CPU-only M4 Pro Release baselines in [`PERFORMANCE/4.1.0.md`](PERFORMANCE/4.1.0.md) (`RLS` `λ=0.88` `3.78 µs/op`, `OnlineStandardScaler` `0.18 µs/op`, `ADWIN` `0.17 µs/op`, `AdaptationSession` `flush()` `0.018 ms`). See [`Documentation/Handbook-4.1.0.md`](Documentation/Handbook-4.1.0.md) and [CHANGELOG.md](CHANGELOG.md).
+
 ## What’s new in v4.0.0
 
 - **Multi-Platform OS 26 & Optional `MLX` Trait**: Minimum targets are **macOS 26**, **iOS 26**, **iPadOS 26**, and **visionOS 26** (Swift 6.3+). GPU acceleration via `mlx-swift` is behind the default-on `MLX` trait (disable with `traits: []` for CPU-only / smaller binaries). MLX runs on macOS and physical iOS/iPadOS devices (measured on iPhone 15 Pro and iPad Pro 11″ M2); the iOS Simulator routes to `.cpu`, and visionOS builds CPU-only in CI (untested on physical Vision Pro hardware).
@@ -168,16 +177,7 @@ in one versioned JSON artifact. The other 16 modules remain independently usable
 - **Full AutoML (`AM1`–`AM4`)**: `SwiftOptimize` adds typed `ParameterSpace`, thermal/Low Power Mode-aware `SearchBudget`, concurrent Grid, Random, Bayesian (Matérn-5/2 GP with EI/UCB), and Hyperband search, leak-free tabular preprocessing & `AutoML.profile`, and top-k `AutoMLEnsemble` blending/stacking with `Persistable` and `CoreMLExportable` support.
 - **On-Device `FoundationModelsLLM`**: `SwiftLLM` adds opt-in `FoundationModelsLLM` (`#if canImport(FoundationModels)`) with `ContextWindowReportingLLMModel` prompt trimming in `ReActAgent`.
 - **Adaptive `SwiftVisualization`**: Adds 6 new chart types (`.area`, `.boxPlot`, `.radar`, `.donut`, `.cartesian`, `.polar`), uncertainty bands, LTTB live decimation, CC0 perceptual colormaps, `SpriteKitChartView` (falling back to `Canvas` on visionOS), and offline SVG/PNG export.
-- **Swift 6 Concurrency & Typed Diagnostics**: Value-type transformers (`OneHotEncoder`, `OrdinalEncoder`, `LabelEncoder`, `ColumnTransformer`, `KDTree`, etc.), lock-backed synchronization for mutable classes, extensible option structs, `SwiftMLError.resourceLimitExceeded`, and elimination of silent fallbacks. See [Migrating to 4.0](Documentation/Migrating-to-4.0.md) and [CHANGELOG.md](CHANGELOG.md).
-
----
-
-## What’s new in v4.0.0
-
-- **OS 26 floor & `MLX` package trait**: Targets `macOS 26+`, `iOS 26+` (`iPadOS 26+`), and `visionOS 26+` (CPU-only; not tested on physical Vision Pro hardware) on **Swift 6.3+** (`swift-tools-version: 6.3`, required by `mlx-swift 0.33.0`). Pass `--disable-default-traits` for CPU-only builds.
-- **Apache-2.0 `YOLOX` & opt-in AGPL-3.0 `SwiftYOLO` split**: Commercial apps can train, evaluate, export Core ML/ONNX, and run live `CVPixelBuffer` camera detection via `YOLOX` in `SwiftVision` under Apache-2.0 without copyleft obligations.
-- **Unified `Fittable` / `Persistable` / `CoreMLExportable` lifecycles, AutoML (`AM1`–`AM4`), and `FoundationModelsLLM`**: Consistent lifecycle contracts, bounded Grid Search, and Apple Intelligence system LLM integration.
-- **Hardened I/O & preprocessing**: `NPYReader` rejects truncated/big-endian payloads with zero silent padding; `NPZReader` enforces aggregate decompression budgets; `ONNXWeightReader` uses throwing bounds/overflow-checked parsing; `StandardScaler` rejects `NaN`/`±Infinity` with `SwiftMLError.invalidInput` (impute first with `Imputer`).
+- **Hardened I/O & Swift 6 Concurrency**: `NPYReader` rejects truncated/big-endian payloads; `NPZReader` enforces aggregate decompression budgets; `ONNXWeightReader` uses bounds/overflow-checked parsing; `StandardScaler` rejects `NaN`/`±Infinity` (impute first with `Imputer`). Value-type transformers, lock-backed synchronization, extensible option structs, and `SwiftMLError.resourceLimitExceeded`. See [Migrating to 4.0](Documentation/Migrating-to-4.0.md) and [CHANGELOG.md](CHANGELOG.md).
 - **Known limitations**: `SwiftDatabase` TLS is not implemented for PostgreSQL/MySQL (`.require` fails closed) and MySQL supports `mysql_native_password` only (no `caching_sha2_password`). Gate 2 (`A-022`) real-weight parity is **`PARTIAL`** (`YOLOX-Nano` 6/6 PASS, `Llama 3.2 Tokenizer` 5/5 PASS, `Gemma 3 1B QAT 4-bit` structural/functional PASS with raw logits `maxDiff = 0.078125 > 1e-3`, Ultralytics `YOLOv8`/`YOLO11` gated).
 - **Verified documentation & benchmarks**: `3,548/3,548` documented declarations (`100.00%`), `255/255` type-checked DocC snippets, `6/6` AC `production-default` comparison campaigns (`10,300` samples, `0` failures), and `39/39` scientific validation workloads. See [PERFORMANCE/4.0.0.md](PERFORMANCE/4.0.0.md) and [Migrating to 4.0](Documentation/Migrating-to-4.0.md).
 
